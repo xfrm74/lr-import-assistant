@@ -1,0 +1,29 @@
+# Exporty konverzací
+chat.txt
+chat-full.txt
+chat*.txt
+
+# Data, která do repozitáře nepatří
+*.lrcat
+*.lrcat-*
+index.db
+index-*.db
+*.db-wal
+*.db-shm
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Vzorky souborů z fotoaparátů (velké, jen lokálně)
+samples/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
