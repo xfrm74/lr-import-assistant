@@ -1,0 +1,83 @@
+package cz.soukr.lrrenamer
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Čas pořízení videa z kontejneru.
+ *
+ * Pozor: u MOV/MP4 je `mvhd` creation time formálně UTC, ale Fuji X100F do něj
+ * zapisuje místní čas (ověřeno na vzorku). Hodnota se proto bere jako místní čas.
+ * U Sony a7c to ještě není ověřeno.
+ */
+object VideoReader {
+
+    private val EPOCH_1904 = LocalDateTime.of(1904, 1, 1, 0, 0)
+    private val IDIT = DateTimeFormatter.ofPattern("EEE MMM d HH:mm:ss yyyy", Locale.ENGLISH)
+    private val EXIF_STYLE = Regex("(\\d{4}):(\\d\\d):(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)")
+
+    fun creationTime(file: File): LocalDateTime? = try {
+        when (file.extension.lowercase()) {
+            "mov", "mp4" -> RandomAccessFile(file, "r").use { mvhd(it) }
+            "avi" -> RandomAccessFile(file, "r").use { avi(it) }
+            else -> null
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun mvhd(raf: RandomAccessFile): LocalDateTime? {
+        val moov = findBox(raf, 0, raf.length(), "moov") ?: return null
+        val mvhd = findBox(raf, moov.first, moov.second, "mvhd") ?: return null
+        raf.seek(mvhd.first)
+        val version = raf.readUnsignedByte()
+        raf.skipBytes(3)
+        val seconds = if (version == 1) raf.readLong() else raf.readInt().toLong() and 0xFFFFFFFFL
+        if (seconds <= 0) return null
+        return EPOCH_1904.plusSeconds(seconds)
+    }
+
+    /** Vrátí [začátek obsahu, konec obsahu] prvního boxu daného typu v rozsahu. */
+    private fun findBox(raf: RandomAccessFile, from: Long, to: Long, type: String): Pair<Long, Long>? {
+        var pos = from
+        while (pos + 8 <= to) {
+            raf.seek(pos)
+            var size = raf.readInt().toLong() and 0xFFFFFFFFL
+            val name = ByteArray(4).also { raf.readFully(it) }.toString(Charsets.ISO_8859_1)
+            var header = 8L
+            if (size == 1L) {
+                size = raf.readLong()
+                header = 16
+            } else if (size == 0L) {
+                size = to - pos
+            }
+            if (size < header) return null
+            if (name == type) return (pos + header) to minOf(pos + size, to)
+            pos += size
+        }
+        return null
+    }
+
+    private fun avi(raf: RandomAccessFile): LocalDateTime? {
+        val buf = ByteArray(minOf(raf.length(), 65536L).toInt())
+        raf.readFully(buf)
+        val text = String(buf, Charsets.ISO_8859_1)
+
+        // Canon: chunk IDIT s textem "Fri Feb  3 15:02:06 2012"
+        val i = text.indexOf("IDIT")
+        if (i >= 0 && i + 8 < text.length) {
+            val len = (buf[i + 4].toInt() and 0xFF) or ((buf[i + 5].toInt() and 0xFF) shl 8)
+            val s = text.substring(i + 8, minOf(i + 8 + len, text.length))
+                .trim('\u0000', '\n', ' ').replace(Regex("\\s+"), " ")
+            runCatching { return LocalDateTime.parse(s, IDIT) }
+        }
+        // Nikon: text ve tvaru "2013:11:01 19:08:49" v hlavičce
+        val m = EXIF_STYLE.find(text) ?: return null
+        val (y, mo, d, h, mi, s) = m.destructured
+        return runCatching { LocalDateTime.of(y.toInt(), mo.toInt(), d.toInt(), h.toInt(), mi.toInt(), s.toInt()) }
+            .getOrNull()
+    }
+}
