@@ -72,10 +72,20 @@ class MainActivity : ComponentActivity() {
             "Žádná výměnná karta."
         } else volumes.joinToString("\n") { v ->
             val scan = CardScanner.scan(v.root)
-            if (scan == null) "Karta ${v.uuid}: není z fotoaparátu"
+            if (scan == null) "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(v.root)}"
             else "Karta ${v.uuid}: ${scan.files.size} souborů"
         }
         return UiState.Ready("$inbox\n\n$cards")
+    }
+
+    /** Co appka na kartě skutečně vidí (pro ladění detekce). */
+    private fun diagnose(root: File): String {
+        fun names(d: File): String =
+            d.listFiles()?.map { it.name }?.sorted()?.take(15)?.joinToString(", ") ?: "nelze číst"
+        val dcim = File(root, "DCIM")
+        return "  cesta: $root (čtení: ${root.canRead()})\n" +
+            "  kořen: ${names(root)}\n" +
+            "  DCIM: " + if (dcim.isDirectory) names(dcim) else "neexistuje"
     }
 
     private fun openPermissionSettings() {
