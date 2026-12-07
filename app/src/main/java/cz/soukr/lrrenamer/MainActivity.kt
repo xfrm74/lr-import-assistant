@@ -41,6 +41,10 @@ class MainActivity : ComponentActivity() {
                         Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        Text(
+                            "LR Renamer ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                         when (val s = state) {
                             UiState.NoPermission -> {
                                 Text("Appka potřebuje přístup ke všem souborům.")
@@ -90,7 +94,7 @@ class MainActivity : ComponentActivity() {
             for (v in volumes) {
                 val scan = CardScanner.scan(v.root)
                 if (scan == null) {
-                    parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(v.root)}"
+                    parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(v)}"
                     publish(gen, inbox, parts.joinToString("\n\n"))
                 } else {
                     parts += "Karta ${v.uuid}: ${scan.files.size} souborů, čtu metadata…"
@@ -110,12 +114,20 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Co appka na kartě skutečně vidí (pro ladění detekce). */
-    private fun diagnose(root: File): String {
+    private fun diagnose(v: RemovableVolume): String {
         fun names(d: File): String =
             d.listFiles()?.map { it.name }?.sorted()?.take(15)?.joinToString(", ") ?: "nelze číst"
-        val dcim = File(root, "DCIM")
-        return "  cesta: $root (čtení: ${root.canRead()})\n" +
-            "  kořen: ${names(root)}\n" +
+        val dcim = File(v.root, "DCIM")
+        return "  použitá cesta: ${v.root} (čtení: ${v.root.canRead()})
+" +
+            "  hlášená Androidem: ${v.reported} (čtení: ${v.reported.canRead()})
+" +
+            "  /storage/${v.uuid}: existuje=${File("/storage", v.uuid).exists()}
+" +
+            "  správa všech souborů: ${Environment.isExternalStorageManager()}, Android SDK ${android.os.Build.VERSION.SDK_INT}
+" +
+            "  kořen: ${names(v.root)}
+" +
             "  DCIM: " + if (dcim.isDirectory) names(dcim) else "neexistuje"
     }
 

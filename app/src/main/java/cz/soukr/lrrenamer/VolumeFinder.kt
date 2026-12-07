@@ -7,7 +7,7 @@ import android.os.storage.StorageVolume
 import java.io.File
 
 /** Připojený výměnný svazek (USB čtečka s kartou). */
-data class RemovableVolume(val uuid: String, val root: File)
+data class RemovableVolume(val uuid: String, val root: File, val reported: File)
 
 object VolumeFinder {
     /**
@@ -23,7 +23,7 @@ object VolumeFinder {
             val dir = v.directory
             val uuid = v.uuid
             if (v.isRemovable && v.state == Environment.MEDIA_MOUNTED && dir != null && uuid != null) {
-                RemovableVolume(uuid, pickRoot(uuid, dir))
+                RemovableVolume(uuid, pickRoot(uuid, dir), dir)
             } else null
         }
     }
