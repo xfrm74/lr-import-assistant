@@ -7,6 +7,7 @@ import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,7 +55,12 @@ class MainActivity : ComponentActivity() {
                             }
                             is UiState.Ready -> {
                                 Text(s.message)
-                                Button(onClick = ::refresh) { Text("Obnovit") }
+                                s.needAccess.forEach { v ->
+                                    Button(onClick = { requestAccess(v) }) {
+                                        Text("Povolit přístup ke kartě ${v.uuid}")
+                                    }
+                                }
+                                Button(onClick = { refresh() }) { Text("Obnovit") }
                             }
                         }
                     }
@@ -69,7 +75,7 @@ class MainActivity : ComponentActivity() {
         refresh()
     }
 
-    private fun refresh() {
+    private fun refresh(note: String? = null) {
         if (!Environment.isExternalStorageManager()) {
             state = UiState.NoPermission
             return
@@ -80,50 +86,83 @@ class MainActivity : ComponentActivity() {
             is InboxFolder.Status.Created -> "Složka vytvořena: ${r.dir}"
             is InboxFolder.Status.Failed -> "Chyba: ${r.reason} (${r.dir})"
         }
+        val header = listOfNotNull(inbox, note).joinToString("\n")
         val gen = ++generation
-        state = UiState.Ready("$inbox\n\nHledám kartu…")
+        state = UiState.Ready("$header\n\nHledám kartu…")
 
         // Čtení karty může trvat (stovky souborů přes USB), proto mimo hlavní vlákno.
         thread {
             val volumes = VolumeFinder.removable(this)
             if (volumes.isEmpty()) {
-                publish(gen, inbox, "Žádná výměnná karta.")
+                publish(gen, header, "Žádná výměnná karta.", emptyList())
                 return@thread
             }
             val parts = mutableListOf<String>()
+            val needAccess = mutableListOf<RemovableVolume>()
             for (v in volumes) {
-                val scan = CardScanner.scan(v.root)
+                val tree = CardAccess.treeUri(this, v.uuid)
+                if (tree == null) {
+                    needAccess += v
+                    parts += "Karta ${v.uuid}: appka zatím nemá přístup. Klepněte na tlačítko níže a v systémovém " +
+                        "výběru potvrďte „Použít tuto složku“ přímo v kořeni karty."
+                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
+                    continue
+                }
+                val rootNode = DocumentNode.root(contentResolver, tree)
+                val scan = try {
+                    CardScanner.scan(rootNode)
+                } catch (e: Exception) {
+                    parts += "Karta ${v.uuid}: chyba při čtení: ${e.message}"
+                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
+                    continue
+                }
                 if (scan == null) {
-                    parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(v)}"
-                    publish(gen, inbox, parts.joinToString("\n\n"))
+                    parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(rootNode)}"
+                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 } else {
                     parts += "Karta ${v.uuid}: ${scan.files.size} souborů, čtu metadata…"
-                    publish(gen, inbox, parts.joinToString("\n\n"))
+                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
                     val preview = CardPreview.build(scan)
                     parts[parts.lastIndex] = "Karta ${v.uuid}: ${scan.files.size} souborů\n\n$preview"
-                    publish(gen, inbox, parts.joinToString("\n\n"))
+                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 }
             }
         }
     }
 
-    private fun publish(gen: Int, inbox: String, cards: String) {
+    private fun publish(gen: Int, header: String, cards: String, needAccess: List<RemovableVolume>) {
+        val snapshot = needAccess.toList()
         runOnUiThread {
-            if (gen == generation) state = UiState.Ready("$inbox\n\n$cards")
+            if (gen == generation) state = UiState.Ready("$header\n\n$cards", snapshot)
         }
     }
 
+    private var pendingVolume: RemovableVolume? = null
+
+    private val pickTree = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val v = pendingVolume ?: return@registerForActivityResult
+        val uri = result.data?.data
+        if (uri == null) {
+            refresh("Výběr karty byl zrušen.")
+        } else if (CardAccess.grant(this, v.uuid, uri)) {
+            refresh()
+        } else {
+            refresh("Vybrali jste jinou složku než kořen karty ${v.uuid}. Zkuste to znovu.")
+        }
+    }
+
+    private fun requestAccess(v: RemovableVolume) {
+        pendingVolume = v
+        pickTree.launch(v.volume.createOpenDocumentTreeIntent())
+    }
+
     /** Co appka na kartě skutečně vidí (pro ladění detekce). */
-    private fun diagnose(v: RemovableVolume): String {
-        fun names(d: File): String =
-            d.listFiles()?.map { it.name }?.sorted()?.take(15)?.joinToString(", ") ?: "nelze číst"
-        val dcim = File(v.root, "DCIM")
-        return "  použitá cesta: ${v.root} (čtení: ${v.root.canRead()})\n" +
-            "  hlášená Androidem: ${v.reported} (čtení: ${v.reported.canRead()})\n" +
-            "  /storage/${v.uuid}: existuje=${File("/storage", v.uuid).exists()}\n" +
-            "  správa všech souborů: ${Environment.isExternalStorageManager()}, Android SDK ${android.os.Build.VERSION.SDK_INT}\n" +
-            "  kořen: ${names(v.root)}\n" +
-            "  DCIM: " + if (dcim.isDirectory) names(dcim) else "neexistuje"
+    private fun diagnose(root: FsNode): String {
+        fun names(d: FsNode?): String =
+            d?.children()?.map { it.name }?.sorted()?.take(15)?.joinToString(", ") ?: "neexistuje"
+        return "  kořen: ${names(root)}\n" +
+            "  DCIM: ${names(root.child("DCIM"))}\n" +
+            "  Android SDK ${android.os.Build.VERSION.SDK_INT}"
     }
 
     private fun openPermissionSettings() {
@@ -138,5 +177,5 @@ class MainActivity : ComponentActivity() {
 
 private sealed interface UiState {
     data object NoPermission : UiState
-    data class Ready(val message: String) : UiState
+    data class Ready(val message: String, val needAccess: List<RemovableVolume> = emptyList()) : UiState
 }

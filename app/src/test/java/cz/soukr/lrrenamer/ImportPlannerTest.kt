@@ -6,7 +6,7 @@ import java.io.File
 import java.time.LocalDateTime
 
 class ImportPlannerTest {
-    private fun src(path: String) = SourceFile(File("/card/$path"), path, 1, 0)
+    private fun src(path: String) = SourceFile(path, 1, 0, LocalFileSource(File("/card/$path")))
 
     @Test fun rawAndJpgShareTimestampFromRaw() {
         val raw = src("DCIM/100_FUJI/DSCF5086.RAF")

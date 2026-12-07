@@ -18,11 +18,11 @@ class CardScannerTest {
 
     @Test fun phoneCardWithoutCameraDirIsNotCamera() {
         touch("DCIM/Camera/IMG_1.jpg")
-        assertNull(CardScanner.scan(tmp.root))
+        assertNull(CardScanner.scan(FileNode(tmp.root)))
     }
 
     @Test fun emptyCardIsNotCamera() {
-        assertNull(CardScanner.scan(tmp.root))
+        assertNull(CardScanner.scan(FileNode(tmp.root)))
     }
 
     @Test fun fujiCardListsRawAndJpgAndVideo() {
@@ -31,7 +31,7 @@ class CardScannerTest {
         touch("DCIM/100_FUJI/DSCF5087.MOV")
         touch("DCIM/100_FUJI/._DSCF5086.RAF")
         touch("DCIM/100_FUJI/Thumbs.db")
-        val scan = CardScanner.scan(tmp.root)!!
+        val scan = CardScanner.scan(FileNode(tmp.root))!!
         assertEquals(
             listOf(
                 "DCIM/100_FUJI/DSCF5086.JPG",
@@ -45,14 +45,14 @@ class CardScannerTest {
     @Test fun nikonAndCanonDirsMatch() {
         touch("DCIM/100NCD90/DSC_0001.NEF")
         touch("DCIM/100CANON/IMG_0001.CR2")
-        assertEquals(2, CardScanner.scan(tmp.root)!!.files.size)
+        assertEquals(2, CardScanner.scan(FileNode(tmp.root))!!.files.size)
     }
 
     @Test fun sonyClipsOutsideDcimAreIncluded() {
         touch("DCIM/100MSDCF/DSC01234.ARW")
         touch("PRIVATE/M4ROOT/CLIP/C0001.MP4")
         touch("PRIVATE/M4ROOT/CLIP/C0001M01.XML")
-        val paths = CardScanner.scan(tmp.root)!!.files.map { it.relativePath }
+        val paths = CardScanner.scan(FileNode(tmp.root))!!.files.map { it.relativePath }
         assertEquals(
             listOf("DCIM/100MSDCF/DSC01234.ARW", "PRIVATE/M4ROOT/CLIP/C0001.MP4"),
             paths,
@@ -61,6 +61,6 @@ class CardScannerTest {
 
     @Test fun sonyVideoOnlyCardIsCamera() {
         touch("PRIVATE/M4ROOT/CLIP/C0001.MP4")
-        assertEquals(1, CardScanner.scan(tmp.root)!!.files.size)
+        assertEquals(1, CardScanner.scan(FileNode(tmp.root))!!.files.size)
     }
 }

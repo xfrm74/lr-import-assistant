@@ -1,7 +1,6 @@
 package cz.soukr.lrrenamer
 
 import java.io.File
-import java.io.RandomAccessFile
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -19,18 +18,20 @@ object VideoReader {
     private val IDIT = DateTimeFormatter.ofPattern("EEE MMM d HH:mm:ss yyyy", Locale.ENGLISH)
     private val EXIF_STYLE = Regex("(\\d{4}):(\\d\\d):(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)")
 
-    fun creationTime(file: File): LocalDateTime? = try {
-        when (file.extension.lowercase()) {
-            "mov", "mp4" -> RandomAccessFile(file, "r").use { mvhd(it) }
-            "avi" -> RandomAccessFile(file, "r").use { avi(it) }
+    fun creationTime(file: File): LocalDateTime? = creationTime(LocalFileSource(file), file.extension)
+
+    fun creationTime(source: FileSource, extension: String): LocalDateTime? = try {
+        when (extension.lowercase()) {
+            "mov", "mp4" -> source.openReader().use { mvhd(it) }
+            "avi" -> source.openReader().use { avi(it) }
             else -> null
         }
     } catch (e: Exception) {
         null
     }
 
-    private fun mvhd(raf: RandomAccessFile): LocalDateTime? {
-        val moov = findBox(raf, 0, raf.length(), "moov") ?: return null
+    private fun mvhd(raf: RandomReader): LocalDateTime? {
+        val moov = findBox(raf, 0, raf.length, "moov") ?: return null
         val mvhd = findBox(raf, moov.first, moov.second, "mvhd") ?: return null
         raf.seek(mvhd.first)
         val version = raf.readUnsignedByte()
@@ -41,7 +42,7 @@ object VideoReader {
     }
 
     /** Vrátí [začátek obsahu, konec obsahu] prvního boxu daného typu v rozsahu. */
-    private fun findBox(raf: RandomAccessFile, from: Long, to: Long, type: String): Pair<Long, Long>? {
+    private fun findBox(raf: RandomReader, from: Long, to: Long, type: String): Pair<Long, Long>? {
         var pos = from
         while (pos + 8 <= to) {
             raf.seek(pos)
@@ -61,8 +62,8 @@ object VideoReader {
         return null
     }
 
-    private fun avi(raf: RandomAccessFile): LocalDateTime? {
-        val buf = ByteArray(minOf(raf.length(), 65536L).toInt())
+    private fun avi(raf: RandomReader): LocalDateTime? {
+        val buf = ByteArray(minOf(raf.length, 65536L).toInt())
         raf.readFully(buf)
         val text = String(buf, Charsets.ISO_8859_1)
 

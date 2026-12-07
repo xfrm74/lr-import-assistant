@@ -15,17 +15,17 @@ object ImportPlanner {
         slug: String,
         read: (SourceFile) -> Metadata = { MetadataReader.read(it) },
     ): List<PlannedFile> {
-        val groups = files.groupBy { it.file.parent to it.file.nameWithoutExtension.lowercase() }
+        val groups = files.groupBy { it.parentPath to it.nameWithoutExtension.lowercase() }
         return groups.values.flatMap { group ->
-            val ordered = group.sortedBy { if (it.file.extension.lowercase() in RAW) 0 else 1 }
+            val ordered = group.sortedBy { if (it.extension.lowercase() in RAW) 0 else 1 }
             val metas = ordered.associateWith(read)
             val lead = metas.entries.firstOrNull { it.value.source != TimeSource.MTIME }
                 ?: metas.entries.first()
             group.map { f ->
                 val at = lead.value.capturedAt
-                val frame = FrameNumber.parse(f.file.name) ?: "0000"
+                val frame = FrameNumber.parse(f.name) ?: "0000"
                 val dest = NameBuilder.directory(at) + "/" +
-                    NameBuilder.fileName(at, frame, slug, f.file.extension)
+                    NameBuilder.fileName(at, frame, slug, f.extension)
                 PlannedFile(f, dest, lead.value.source)
             }
         }.sortedBy { it.source.relativePath }

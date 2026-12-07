@@ -1,7 +1,6 @@
 package cz.soukr.lrrenamer
 
 import java.io.File
-import java.io.RandomAccessFile
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -21,13 +20,15 @@ object ExifReader {
     private val FORMAT = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
 
     /** `null`, pokud soubor není čitelný nebo nemá EXIF. */
-    fun read(file: File): Exif? = try {
-        RandomAccessFile(file, "r").use { read(it) }
+    fun read(file: File): Exif? = read(LocalFileSource(file))
+
+    fun read(source: FileSource): Exif? = try {
+        source.openReader().use { read(it) }
     } catch (e: Exception) {
         null
     }
 
-    private fun read(raf: RandomAccessFile): Exif? {
+    private fun read(raf: RandomReader): Exif? {
         val head = ByteArray(16)
         raf.seek(0)
         if (raf.read(head) < 12) return null
@@ -48,7 +49,7 @@ object ExifReader {
             (h[0] == 'M'.code.toByte() && h[1] == 'M'.code.toByte() && h[2] == 0.toByte() && h[3] == 42.toByte())
 
     /** Vrátí pozici TIFF hlavičky uvnitř APP1 "Exif" segmentu JPEGu, který začíná na [start]. */
-    private fun jpegExifBase(raf: RandomAccessFile, start: Long): Long? {
+    private fun jpegExifBase(raf: RandomReader, start: Long): Long? {
         var pos = start + 2
         repeat(64) {
             raf.seek(pos)
@@ -66,7 +67,7 @@ object ExifReader {
         return null
     }
 
-    private class Tiff(val raf: RandomAccessFile, val base: Long, val little: Boolean) {
+    private class Tiff(val raf: RandomReader, val base: Long, val little: Boolean) {
         fun u16(off: Long): Int {
             raf.seek(base + off)
             val a = raf.readUnsignedByte()
@@ -100,7 +101,7 @@ object ExifReader {
         }
     }
 
-    private fun readTiff(raf: RandomAccessFile, base: Long): Exif? {
+    private fun readTiff(raf: RandomReader, base: Long): Exif? {
         raf.seek(base)
         val bo = ByteArray(2)
         raf.readFully(bo)

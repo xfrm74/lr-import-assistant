@@ -12,11 +12,11 @@ object MetadataReader {
     private val VIDEO = setOf("mov", "mp4", "avi")
 
     fun read(file: SourceFile, zone: ZoneId = ZoneId.systemDefault()): Metadata {
-        val ext = file.file.extension.lowercase()
+        val ext = file.extension.lowercase()
         if (ext in VIDEO) {
-            VideoReader.creationTime(file.file)?.let { return Metadata(it, TimeSource.CONTAINER, null) }
+            VideoReader.creationTime(file.source, ext)?.let { return Metadata(it, TimeSource.CONTAINER, null) }
         } else {
-            val exif = ExifReader.read(file.file)
+            val exif = ExifReader.read(file.source)
             exif?.dateTimeOriginal?.let { return Metadata(it, TimeSource.EXIF, exif.model) }
         }
         val mtime = LocalDateTime.ofInstant(Instant.ofEpochMilli(file.lastModified), zone)

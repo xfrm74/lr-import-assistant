@@ -55,7 +55,7 @@ class MetadataReaderTest {
     private fun file(name: String, bytes: ByteArray): File =
         tmp.newFile(name).also { it.writeBytes(bytes) }
 
-    private fun source(f: File) = SourceFile(f, f.name, f.length(), 0L)
+    private fun source(f: File) = SourceFile(f.name, f.length(), 0L, LocalFileSource(f))
 
     @Test fun tiffRawLittleEndian() {
         val f = file("a.arw", tiff(true, "ILCE-7CM2", "2021:10:16 11:49:41"))
@@ -91,7 +91,7 @@ class MetadataReaderTest {
 
     @Test fun mtimeFallbackWhenNoMetadata() {
         val f = file("a.jpg", ByteArray(64))
-        val m = MetadataReader.read(SourceFile(f, f.name, 64, 0L), java.time.ZoneOffset.UTC)
+        val m = MetadataReader.read(source(f), java.time.ZoneOffset.UTC)
         assertEquals(TimeSource.MTIME, m.source)
         assertEquals(LocalDateTime.of(1970, 1, 1, 0, 0), m.capturedAt)
     }

@@ -19,10 +19,10 @@ object CardPreview {
         return byModel.entries.joinToString("\n\n") { (model, items) ->
             val slug = Slug.normalize(model) ?: "x"
             val lines = items.take(samplesPerModel).joinToString("\n") { (f, m) ->
-                val frame = FrameNumber.parse(f.file.name) ?: "0000"
+                val frame = FrameNumber.parse(f.name) ?: "0000"
                 val name = NameBuilder.directory(m.capturedAt) + "/" +
-                    NameBuilder.fileName(m.capturedAt, frame, slug, f.file.extension)
-                "  ${f.file.name} → $name [${m.source}]"
+                    NameBuilder.fileName(m.capturedAt, frame, slug, f.extension)
+                "  ${f.name} → $name [${m.source}]"
             }
             "$model: ${items.size} souborů\n$lines"
         }
