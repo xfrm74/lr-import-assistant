@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,10 +23,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.io.File
+import kotlin.concurrent.thread
 
 class MainActivity : ComponentActivity() {
 
     private var state by mutableStateOf<UiState>(UiState.NoPermission)
+
+    /** Zahodí výsledky starších (pomalých) skenů, když mezitím proběhl nový. */
+    @Volatile private var generation = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,7 +38,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
                     Column(
-                        Modifier.padding(24.dp),
+                        Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         when (val s = state) {
@@ -44,7 +50,7 @@ class MainActivity : ComponentActivity() {
                             }
                             is UiState.Ready -> {
                                 Text(s.message)
-                                Button(onClick = { state = refresh() }) { Text("Obnovit") }
+                                Button(onClick = ::refresh) { Text("Obnovit") }
                             }
                         }
                     }
@@ -56,26 +62,51 @@ class MainActivity : ComponentActivity() {
     // Při každém spuštění i návratu z nastavení ověř složku.
     override fun onResume() {
         super.onResume()
-        state = refresh()
+        refresh()
     }
 
-    private fun refresh(): UiState {
-        if (!Environment.isExternalStorageManager()) return UiState.NoPermission
+    private fun refresh() {
+        if (!Environment.isExternalStorageManager()) {
+            state = UiState.NoPermission
+            return
+        }
         val root = File(Environment.getExternalStorageDirectory(), InboxFolder.NAME)
         val inbox = when (val r = InboxFolder(root).ensure()) {
             is InboxFolder.Status.Existed -> "Složka existuje: ${r.dir}"
             is InboxFolder.Status.Created -> "Složka vytvořena: ${r.dir}"
             is InboxFolder.Status.Failed -> "Chyba: ${r.reason} (${r.dir})"
         }
-        val volumes = VolumeFinder.removable(this)
-        val cards = if (volumes.isEmpty()) {
-            "Žádná výměnná karta."
-        } else volumes.joinToString("\n") { v ->
-            val scan = CardScanner.scan(v.root)
-            if (scan == null) "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(v.root)}"
-            else "Karta ${v.uuid}: ${scan.files.size} souborů"
+        val gen = ++generation
+        state = UiState.Ready("$inbox\n\nHledám kartu…")
+
+        // Čtení karty může trvat (stovky souborů přes USB), proto mimo hlavní vlákno.
+        thread {
+            val volumes = VolumeFinder.removable(this)
+            if (volumes.isEmpty()) {
+                publish(gen, inbox, "Žádná výměnná karta.")
+                return@thread
+            }
+            val parts = mutableListOf<String>()
+            for (v in volumes) {
+                val scan = CardScanner.scan(v.root)
+                if (scan == null) {
+                    parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(v.root)}"
+                    publish(gen, inbox, parts.joinToString("\n\n"))
+                } else {
+                    parts += "Karta ${v.uuid}: ${scan.files.size} souborů, čtu metadata…"
+                    publish(gen, inbox, parts.joinToString("\n\n"))
+                    val preview = CardPreview.build(scan)
+                    parts[parts.lastIndex] = "Karta ${v.uuid}: ${scan.files.size} souborů\n\n$preview"
+                    publish(gen, inbox, parts.joinToString("\n\n"))
+                }
+            }
         }
-        return UiState.Ready("$inbox\n\n$cards")
+    }
+
+    private fun publish(gen: Int, inbox: String, cards: String) {
+        runOnUiThread {
+            if (gen == generation) state = UiState.Ready("$inbox\n\n$cards")
+        }
     }
 
     /** Co appka na kartě skutečně vidí (pro ladění detekce). */
