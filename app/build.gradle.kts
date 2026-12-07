@@ -1,3 +1,7 @@
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,8 +10,8 @@ plugins {
 
 // Identifikace buildu: v CI hash commitu z GitHubu, lokálně "local".
 val gitSha = (System.getenv("GITHUB_SHA") ?: "local").take(7)
-val buildTime = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC)
-    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'"))
+val buildTime = OffsetDateTime.now(ZoneOffset.UTC)
+    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'"))
 
 android {
     namespace = "cz.soukr.lrrenamer"
