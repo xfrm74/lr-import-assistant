@@ -118,16 +118,11 @@ class MainActivity : ComponentActivity() {
         fun names(d: File): String =
             d.listFiles()?.map { it.name }?.sorted()?.take(15)?.joinToString(", ") ?: "nelze číst"
         val dcim = File(v.root, "DCIM")
-        return "  použitá cesta: ${v.root} (čtení: ${v.root.canRead()})
-" +
-            "  hlášená Androidem: ${v.reported} (čtení: ${v.reported.canRead()})
-" +
-            "  /storage/${v.uuid}: existuje=${File("/storage", v.uuid).exists()}
-" +
-            "  správa všech souborů: ${Environment.isExternalStorageManager()}, Android SDK ${android.os.Build.VERSION.SDK_INT}
-" +
-            "  kořen: ${names(v.root)}
-" +
+        return "  použitá cesta: ${v.root} (čtení: ${v.root.canRead()})\n" +
+            "  hlášená Androidem: ${v.reported} (čtení: ${v.reported.canRead()})\n" +
+            "  /storage/${v.uuid}: existuje=${File("/storage", v.uuid).exists()}\n" +
+            "  správa všech souborů: ${Environment.isExternalStorageManager()}, Android SDK ${android.os.Build.VERSION.SDK_INT}\n" +
+            "  kořen: ${names(v.root)}\n" +
             "  DCIM: " + if (dcim.isDirectory) names(dcim) else "neexistuje"
     }
 
