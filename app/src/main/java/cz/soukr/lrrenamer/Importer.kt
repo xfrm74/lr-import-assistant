@@ -22,6 +22,8 @@ data class Candidate(
     val duplicate: Boolean,
     /** Důvod, proč nejde importovat (nelze pojmenovat, nelze přečíst). */
     val error: String?,
+    /** Soubor se nepodařilo přečíst z karty ani po opakování (typicky výpadek čtečky), ne chyba pojmenování. */
+    val ioFailure: Boolean = false,
 ) {
     val copyable: Boolean get() = !duplicate && error == null
 }
@@ -37,6 +39,8 @@ data class Candidate(
 class Importer(
     private val inbox: File,
     private val log: ImportLog,
+    /** Pauza mezi opakovanými pokusy o přečtení souboru z karty. */
+    private val retryDelayMs: Long = 150,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Při [ignoreLog] se duplicity neberou v úvahu, takže se zkopíruje všechno znovu (nový úplný backup). */
@@ -44,12 +48,33 @@ class Importer(
         val name = planned.destName
             ?: return Candidate(planned, null, false, planned.problem ?: "file cannot be named")
         return try {
-            val fp = Fingerprint.compute(planned.source.source)
+            val fp = retrying { Fingerprint.compute(planned.source.source) }
             val dup = !ignoreLog && fp in log.knownFingerprints(name, planned.source.size)
             Candidate(planned, fp, dup, null)
         } catch (e: Exception) {
-            Candidate(planned, null, false, "fingerprint failed: ${e.javaClass.simpleName}: ${e.message}")
+            Candidate(planned, null, false, "reading from the card failed: ${describe(e)}", ioFailure = true)
         }
+    }
+
+    /** Systémové hlášky o zmizelé kartě jsou kryptické; převede je na srozumitelné. */
+    private fun describe(e: Exception): String {
+        val msg = e.message.orEmpty()
+        return if ("No root for" in msg) "the card is no longer available (removed, or the reader lost contact)"
+        else "${e.javaClass.simpleName}: $msg"
+    }
+
+    /** USB čtečka občas na chvíli vypadne; čtení se zopakuje, než se soubor prohlásí za nečitelný. */
+    private fun <T> retrying(attempts: Int = 3, block: () -> T): T {
+        var last: Exception? = null
+        repeat(attempts) { i ->
+            try {
+                return block()
+            } catch (e: Exception) {
+                last = e
+                if (i < attempts - 1 && retryDelayMs > 0) Thread.sleep(retryDelayMs)
+            }
+        }
+        throw last!!
     }
 
     /** Kontrola duplicit ve více vláknech (čte se jen hlava a konec každého souboru). */

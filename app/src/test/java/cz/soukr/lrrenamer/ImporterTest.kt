@@ -171,4 +171,52 @@ class ImporterTest {
         importer.recordFailure("UUID", c.copy(error = "jiná chyba"))
         assertEquals(2, log.entries.count { it.status == ImportStatus.ERROR })
     }
+
+    /** Zdroj, jehož čtečka N-krát selže a pak funguje (výpadek USB čtečky). */
+    private fun flakyReader(failTimes: Int, bytes: ByteArray): PlannedFile {
+        val f = tmp.newFile().also { it.writeBytes(bytes) }
+        var failures = 0
+        val src = object : FileSource {
+            override fun openReader(): RandomReader {
+                if (failures++ < failTimes) throw IOException("I/O error")
+                return LocalFileSource(f).openReader()
+            }
+            override fun openStream(): InputStream = f.inputStream()
+        }
+        return PlannedFile(SourceFile("DCIM/100/A.ARW", bytes.size.toLong(), 5L, src), "x.arw", TimeSource.EXIF, "X")
+    }
+
+    @Test fun shortReaderGlitchIsRetriedAndDoesNotFail() {
+        val fast = Importer(inbox, log, retryDelayMs = 0) { 1000L }
+        val c = fast.analyze(flakyReader(failTimes = 2, bytes = ByteArray(1000) { 1 }))
+        assertEquals(null, c.error)
+        assertFalse(c.ioFailure)
+        assertTrue(c.copyable)
+    }
+
+    @Test fun persistentReadFailureIsFlaggedAsIoFailure() {
+        val fast = Importer(inbox, log, retryDelayMs = 0) { 1000L }
+        val c = fast.analyze(flakyReader(failTimes = 99, bytes = ByteArray(1000) { 1 }))
+        assertTrue(c.ioFailure)
+        assertTrue(c.error!!.contains("I/O error"))
+        assertFalse(c.copyable)
+    }
+
+    @Test fun namingProblemIsNotAnIoFailure() {
+        val c = importer.analyze(planned(byteArrayOf(1), name = null, problem = "camera model missing in metadata"))
+        assertFalse(c.ioFailure)
+    }
+
+    @Test fun vanishedCardGetsAReadableMessage() {
+        val src = object : FileSource {
+            override fun openReader(): RandomReader =
+                throw IllegalArgumentException("Failed to determine if X is child of Y:: java.io.FileNotFoundException: No root for 3E87-88F2")
+            override fun openStream(): InputStream = throw UnsupportedOperationException()
+        }
+        val p = PlannedFile(SourceFile("DCIM/100/A.ARW", 10, 5L, src), "x.arw", TimeSource.EXIF, "X")
+        val c = Importer(inbox, log, retryDelayMs = 0) { 1000L }.analyze(p)
+        assertTrue(c.ioFailure)
+        assertTrue(c.error!!.contains("no longer available"))
+        assertFalse(c.error!!.contains("IllegalArgumentException"))
+    }
 }

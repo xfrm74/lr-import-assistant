@@ -454,9 +454,11 @@ class MainActivity : ComponentActivity() {
                     "Need ${Bytes.format(r.bytesNeeded)}, free ${Bytes.format(r.bytesFree)}. Nothing was copied. " +
                         "Free up space and tap Save again.", Tone.Error)
             r.outcome == Outcome.CARD_PROBLEM ->
-                Hero(Icons.Default.Warning, "Card removed or unreadable",
-                    "Import stopped after ${Fmt.num(r.copied)} files. Unplug and replug the reader, then Save again; " +
-                        "files already copied are skipped.", Tone.Error)
+                Hero(Icons.Default.Warning, "Cannot read the card",
+                    (if (r.copied == 0) "The app could not read the files from the card (${r.firstProblem ?: "I/O error"}). "
+                    else "Import stopped after ${Fmt.num(r.copied)} files. ") +
+                        "The card may have been removed or the reader lost contact. Unplug the reader from the phone, plug it in " +
+                        "again and tap Save again; files already copied are skipped.", Tone.Error)
             r.outcome == Outcome.TIMEOUT ->
                 Hero(Icons.Default.Info, "Stopped by the system",
                     "Android limits long background transfers. ${Fmt.num(r.copied)} files were copied. " +
@@ -827,12 +829,27 @@ class MainActivity : ComponentActivity() {
 
     private fun onSaveClicked(force: Boolean) {
         pendingForce = force
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)   // po odpovědi se import spustí
-        } else {
-            startImport()
+        val prep = prepared ?: return
+        // Karta mohla mezitím zmizet (vyjmutá, čtečka ztratila spojení) a v paměti zůstala stará příprava.
+        busy = Busy("Checking the card…")
+        thread {
+            val reachable = try { prep.scan.root.children().isNotEmpty() } catch (e: Exception) { false }
+            runOnUiThread {
+                busy = null
+                if (!reachable) {
+                    clearCard()
+                    Session.volumeUuids = null   // další návrat do appky načte kartu znovu
+                    state = UiState.Ready(
+                        CardStatus.Error("The card is no longer available (removed, or the reader lost contact)."),
+                    )
+                } else if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)   // po odpovědi se import spustí
+                } else {
+                    startImport()
+                }
+            }
         }
     }
 

@@ -75,6 +75,7 @@ class ImportService : Service() {
         val duplicates = candidates.count { it.duplicate }
         val problems = candidates.filter { it.error != null }
         problems.forEach { importer.recordFailure(job.cardUuid, it) }
+        val ioFailures = candidates.count { it.ioFailure }
         val toCopy = candidates.filter { it.copyable }
         val bytesTotal = toCopy.sumOf { it.planned.source.size }
         val firstProblem = problems.firstOrNull()?.let { "${it.planned.source.name}: ${it.error}" }
@@ -85,6 +86,12 @@ class ImportService : Service() {
                 bytesNeeded = bytesTotal, bytesFree = free, firstProblem = firstProblem,
                 message = message, force = job.force, outOfRange = outOfRange,
             )
+
+        // Hromadné selhání čtení souborů znamená výpadek čtečky nebo starou kartu, ne chybu v jednotlivých souborech.
+        if (ioFailures >= minOf(3, candidates.size) && ioFailures * 2 >= candidates.size) {
+            publish(ImportProgress(Phase.FINISHED, result = result(Outcome.CARD_PROBLEM, null, 0, 0)))
+            return
+        }
 
         if (toCopy.isNotEmpty()) {
             inbox.mkdirs()
