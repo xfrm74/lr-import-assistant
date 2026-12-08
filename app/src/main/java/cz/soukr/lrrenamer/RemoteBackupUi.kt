@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -40,11 +41,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private const val SYNCTHING_PACKAGE = "com.github.catfriend1.syncthingandroid"
+
 /** Výběr dávek, které se mají zálohovat na Raspberry Pi (zapíše se do `.stignore`, přenos dělá Syncthing). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RemoteBackupSheet(inbox: File, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var batches by remember { mutableStateOf<List<RemoteBackup.Batch>?>(null) }
     val checked = remember { mutableSetOf<String>().toMutableStateList() }
     var saved by remember { mutableStateOf<RemoteBackup.SaveResult?>(null) }
@@ -66,7 +70,14 @@ fun RemoteBackupSheet(inbox: File, onClose: () -> Unit) {
                 .windowInsetsPadding(WindowInsets.navigationBars),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Back up to Raspberry Pi", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Back up to Raspberry Pi", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    val launch = context.packageManager.getLaunchIntentForPackage(SYNCTHING_PACKAGE)
+                    if (launch != null) context.startActivity(launch)
+                    else android.widget.Toast.makeText(context, "Syncthing-Fork is not installed", android.widget.Toast.LENGTH_SHORT).show()
+                }) { Text("Open Syncthing") }
+            }
             Text(
                 "Tick the batches to send. Syncthing does the transfer; nothing is sent unless it is ticked here. " +
                     "Local files are never deleted.",
