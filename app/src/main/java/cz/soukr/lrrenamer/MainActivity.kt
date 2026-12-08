@@ -238,7 +238,7 @@ class MainActivity : ComponentActivity() {
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("Quit") }, onClick = { menu = false; onQuitClicked() })
                     DropdownMenuItem(
-                        text = { Text("Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}", style = MaterialTheme.typography.labelSmall) },
+                        text = { Text("Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}", style = MaterialTheme.typography.labelSmall) },
                         enabled = false, onClick = {},
                     )
                 }
