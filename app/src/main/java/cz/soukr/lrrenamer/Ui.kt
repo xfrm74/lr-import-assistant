@@ -103,6 +103,7 @@ fun CompactHero(
     icon: ImageVector,
     title: String,
     tone: Tone = Tone.Neutral,
+    above: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit = {},
 ) {
     val (container, onContainer) = toneColors(tone)
@@ -117,6 +118,7 @@ fun CompactHero(
                 contentAlignment = Alignment.Center,
             ) { Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                above()
                 Text(title, style = MaterialTheme.typography.titleLarge)
                 content()
             }
@@ -130,9 +132,9 @@ fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
         if (readOnly) {
-            Icon(Icons.Default.Lock, contentDescription = "Write-protected card", modifier = Modifier.size(16.dp))
-        }
-        if (onEdit != null) {
+            // Zamčená karta se nepřejmenovává: místo tužky je zámek.
+            Icon(Icons.Default.Lock, contentDescription = "Write-protected card", modifier = Modifier.size(18.dp))
+        } else if (onEdit != null) {
             IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Default.Edit, contentDescription = "Rename card", modifier = Modifier.size(18.dp))
             }
