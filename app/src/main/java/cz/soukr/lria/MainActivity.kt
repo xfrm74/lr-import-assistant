@@ -242,7 +242,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     HorizontalDivider()
-                    if (!importing) DropdownMenuItem(text = { Text("Eject card…") }, onClick = { menu = false; ejectCard() })
                     DropdownMenuItem(text = { Text("Quit") }, onClick = { menu = false; onQuitClicked() })
                     DropdownMenuItem(
                         text = { Text("Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}", style = MaterialTheme.typography.labelSmall) },
@@ -587,7 +586,6 @@ class MainActivity : ComponentActivity() {
         r.batch?.let {
             Text("Saved to Pictures/lria-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
-        if (isSuccess(r)) TextButton(onClick = { ejectCard() }) { Text("Eject card…") }
         if (r.outOfRange > 0) {
             Text(
                 "${Fmt.num(r.outOfRange)} files outside the selected date range were left on the card.",
@@ -871,23 +869,6 @@ class MainActivity : ComponentActivity() {
     private fun doneToStart(dismiss: () -> Unit) {
         Toast.makeText(this, "Safe to remove the card.", Toast.LENGTH_SHORT).show()
         dismiss()
-    }
-
-    /**
-     * Odpojení svazku nejde z appky vyvolat (systémová akce); otevře se místo, kde se dělá ručně:
-     * nastavení vyměnitelného úložiště, jinak Samsung Moje soubory. Na kartu se nic nezapisuje.
-     */
-    private fun ejectCard() {
-        Toast.makeText(this, "Tap Eject / Disconnect next to the USB storage.", Toast.LENGTH_LONG).show()
-        val options = listOf(
-            android.content.Intent(android.provider.Settings.ACTION_MEMORY_CARD_SETTINGS),
-            packageManager.getLaunchIntentForPackage("com.sec.android.app.myfiles"),
-        )
-        for (intent in options) {
-            if (intent == null) continue
-            try { startActivity(intent); return } catch (_: android.content.ActivityNotFoundException) {}
-        }
-        Toast.makeText(this, "Could not open storage settings. Use Disconnect in the notification.", Toast.LENGTH_LONG).show()
     }
 
     private fun quitNow() {
