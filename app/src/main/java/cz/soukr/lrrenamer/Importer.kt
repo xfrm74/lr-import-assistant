@@ -72,6 +72,8 @@ class Importer(
 
     /** Zapíše do logu soubor, který nešel ani začít kopírovat. */
     fun recordFailure(cardUuid: String, c: Candidate) {
+        val p = c.planned
+        if (log.isErrorLogged(cardUuid, p.source.relativePath, p.source.size, c.error)) return
         record(cardUuid, c.planned, c.planned.destName, null, null, c.fingerprint, ImportStatus.ERROR, c.error)
     }
 

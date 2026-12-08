@@ -27,6 +27,8 @@ interface ImportLog {
     /** Smaže všechny záznamy dané karty; vrací jejich počet. Další import je pak bere jako nové. */
     fun deleteCard(cardUuid: String): Int
     fun countCard(cardUuid: String): Int
+    /** Je už stejná chyba pro tenhle soubor v logu? (aby se neopakovala při každém importu) */
+    fun isErrorLogged(cardUuid: String, sourcePath: String, size: Long, message: String?): Boolean
 }
 
 class MemoryImportLog : ImportLog {
@@ -41,4 +43,9 @@ class MemoryImportLog : ImportLog {
         return n
     }
     override fun countCard(cardUuid: String) = entries.count { it.cardUuid == cardUuid }
+    override fun isErrorLogged(cardUuid: String, sourcePath: String, size: Long, message: String?) =
+        entries.any {
+            it.status == ImportStatus.ERROR && it.cardUuid == cardUuid && it.sourcePath == sourcePath &&
+                it.size == size && it.message == message
+        }
 }

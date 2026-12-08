@@ -81,13 +81,22 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         readableDatabase.rawQuery("SELECT COUNT(*) FROM import_log WHERE card_uuid=?", arrayOf(cardUuid))
             .use { it.moveToFirst(); it.getInt(0) }
 
+    @Synchronized
+    override fun isErrorLogged(cardUuid: String, sourcePath: String, size: Long, message: String?): Boolean =
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM import_log WHERE card_uuid=? AND source_path=? AND size=? AND status='ERROR' " +
+                "AND IFNULL(message,'')=? LIMIT 1",
+            arrayOf(cardUuid, sourcePath, size.toString(), message.orEmpty()),
+        ).use { it.moveToFirst() }
+
     /** Posledních [limit] záznamů jako čitelný text (nejnovější první). */
     @Synchronized
-    fun recent(limit: Int): List<String> {
+    fun recent(limit: Int, errorsOnly: Boolean = false): List<String> {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
+        val where = if (errorsOnly) "WHERE status='ERROR' " else ""
         return readableDatabase.rawQuery(
             "SELECT imported_at, card_uuid, source_path, batch, dest_name, status, message " +
-                "FROM import_log ORDER BY id DESC LIMIT ?",
+                "FROM import_log ${where}ORDER BY id DESC LIMIT ?",
             arrayOf(limit.toString()),
         ).use { c ->
             buildList {

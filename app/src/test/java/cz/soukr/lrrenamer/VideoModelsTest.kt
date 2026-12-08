@@ -54,15 +54,13 @@ class VideoModelsTest {
         assertEquals("neznámá značka (video)", out.getValue(avi).model)
     }
 
-    @Test fun photoWithoutModelGetsPlaceholderSoItCanBeNamed() {
+    @Test fun photoWithoutModelStaysWithoutModelAndIsSkipped() {
         val jpg = src("DCIM/100XXXXX/IMG_0001.JPG")
         val out = VideoModels.resolve(mapOf(jpg to Metadata(t, TimeSource.MTIME, null)))
-        assertEquals(VideoModels.NO_MODEL, out.getValue(jpg).model)
-        // a po zadání slugu se pojmenuje
-        val store = SlugStore(MemoryStore())
-        store.remember(VideoModels.NO_MODEL, "tel")
-        val plan = ImportPlanner.plan(listOf(jpg), store::slugFor) { out.getValue(it) }
-        assertEquals("20260901_100000_0001_tel.jpg", plan.single().destName)
+        assertEquals(null, out.getValue(jpg).model)
+        val plan = ImportPlanner.plan(listOf(jpg), SlugStore(MemoryStore())::slugFor) { out.getValue(it) }
+        assertEquals(null, plan.single().destName)
+        assertEquals("v metadatech chybí model foťáku", plan.single().problem)
     }
 
     @Test fun readErrorKeepsNoModelAndStaysUnnamed() {

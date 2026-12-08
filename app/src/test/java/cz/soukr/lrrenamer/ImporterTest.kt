@@ -160,4 +160,15 @@ class ImporterTest {
         log.deleteCard("AAAA")
         assertEquals(1, log.countCard("BBBB"))
     }
+
+    @Test fun sameErrorIsLoggedOnlyOnce() {
+        val p = planned(byteArrayOf(1), name = null, problem = "v metadatech chybí model foťáku")
+        val c = importer.analyze(p)
+        importer.recordFailure("UUID", c)
+        importer.recordFailure("UUID", c)          // další import téhož souboru
+        assertEquals(1, log.entries.count { it.status == ImportStatus.ERROR })
+        // jiná chyba téhož souboru se zapíše
+        importer.recordFailure("UUID", c.copy(error = "jiná chyba"))
+        assertEquals(2, log.entries.count { it.status == ImportStatus.ERROR })
+    }
 }

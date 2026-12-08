@@ -33,6 +33,7 @@ class ImportService : Service() {
         }
         ImportState.job = null
         ImportState.cancelRequested = false
+        ImportState.stopRequested = false
         running = true
         createChannel()
         startForeground(NOTIF_ID, notification("Připravuji import…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
@@ -90,7 +91,11 @@ class ImportService : Service() {
         var bytesDone = 0L
         var aborted: String? = null
         for ((i, c) in toCopy.withIndex()) {
-            if (ImportState.cancelRequested) { aborted = "Zrušeno uživatelem."; break }
+            if (ImportState.cancelRequested) { aborted = "Import přerušen (vypršel limit služby)."; break }
+            if (ImportState.stopRequested) {
+                aborted = "Import zastaven: rozpracovaný soubor byl dokončen, další se nekopírovaly."
+                break
+            }
             val name = c.planned.destName ?: continue
             publish(ImportProgress("Kopíruji", i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStartedAt = copyStarted))
             val before = bytesDone
@@ -100,7 +105,7 @@ class ImportService : Service() {
                     publishThrottled(ImportProgress("Kopíruji", i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStartedAt = copyStarted))
                 }
             } catch (e: CancellationException) {
-                aborted = "Zrušeno uživatelem."
+                aborted = "Import přerušen (vypršel limit služby)."
                 break
             }
             when (outcome) {

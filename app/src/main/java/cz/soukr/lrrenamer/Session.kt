@@ -42,7 +42,9 @@ internal object Session {
     var prepareInfo by mutableStateOf("")
     var logText by mutableStateOf("")
     var confirmForce by mutableStateOf(false)
-    var confirmDeleteLog by mutableStateOf(false)
+    var confirmForgetCard by mutableStateOf(false)
+    /** Ukončit během importu: po zastavení se appka sama zavře. */
+    var quitAfterStop by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()
 
     /** Výměnné svazky, pro které je [state] platný; změna znamená nové hledání. */

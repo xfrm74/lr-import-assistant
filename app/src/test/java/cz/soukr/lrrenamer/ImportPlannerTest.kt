@@ -31,8 +31,8 @@ class ImportPlannerTest {
         val raw = src("DCIM/100_FUJI/DSCF0001.RAF")
         val jpg = src("DCIM/100_FUJI/DSCF0001.JPG")
         val plan = ImportPlanner.plan(listOf(raw, jpg), { "x" }) { f ->
-            if (f == raw) Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.MTIME, null)
-            else Metadata(LocalDateTime.of(2019, 5, 5, 5, 5, 5), TimeSource.EXIF, null)
+            if (f == raw) Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.MTIME, "X")
+            else Metadata(LocalDateTime.of(2019, 5, 5, 5, 5, 5), TimeSource.EXIF, "X")
         }
         assertEquals(setOf("20190505_050505_0001_x.raf",
             "20190505_050505_0001_x.jpg"), plan.map { it.destName }.toSet())
@@ -42,7 +42,7 @@ class ImportPlannerTest {
         val t = LocalDateTime.of(2020, 1, 1, 12, 0, 0)
         val plan = ImportPlanner.plan(
             listOf(src("DCIM/100_FUJI/DSCF0001.JPG"), src("DCIM/100_FUJI/DSCF0002.JPG")), x100f,
-        ) { Metadata(t, TimeSource.EXIF, null) }
+        ) { Metadata(t, TimeSource.EXIF, "X100F") }
         assertEquals(2, plan.map { it.destName }.toSet().size)
     }
 

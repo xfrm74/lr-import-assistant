@@ -35,5 +35,9 @@ object ImportState {
     /** Předání zadání službě. */
     @Volatile var job: ImportJob? = null
 
+    /** Tvrdé zrušení (vypršel limit služby): kopírování se přeruší i uprostřed souboru. */
     @Volatile var cancelRequested = false
+
+    /** Uživatel chce skončit: dokončí se právě kopírovaný soubor a další se nezačnou. */
+    var stopRequested by mutableStateOf(false)
 }

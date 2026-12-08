@@ -46,7 +46,8 @@ class MainActivity : ComponentActivity() {
     private var prepareInfo by Session::prepareInfo
     private var logText by Session::logText
     private var confirmForce by Session::confirmForce
-    private var confirmDeleteLog by Session::confirmDeleteLog
+    private var confirmForgetCard by Session::confirmForgetCard
+    private var quitAfterStop by Session::quitAfterStop
     private val slugInputs: SnapshotStateMap<String, String> get() = Session.slugInputs
 
     /** Zahodí výsledky starších (pomalých) načtení, když mezitím proběhlo nové. */
@@ -114,10 +115,16 @@ class MainActivity : ComponentActivity() {
 
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = { refresh() }, enabled = !importRunning) { Text("Obnovit") }
-            TextButton(onClick = ::toggleLog) { Text(if (logText.isEmpty()) "Log importu" else "Skrýt log") }
-            TextButton(onClick = { finishAndRemoveTask() }, enabled = !importRunning) { Text("Ukončit") }
+            TextButton(onClick = { toggleLog(errorsOnly = false) }) { Text("Log") }
+            TextButton(onClick = { toggleLog(errorsOnly = true) }) { Text("Chyby") }
+            TextButton(onClick = ::onQuitClicked) { Text("Ukončit") }
         }
         if (logText.isNotEmpty()) Text(logText, style = MaterialTheme.typography.bodySmall)
+
+        // Po „Ukončit" během importu: až se import zastaví, appka se zavře.
+        if (quitAfterStop && !importRunning) {
+            androidx.compose.runtime.LaunchedEffect(Unit) { quitNow() }
+        }
     }
 
     @Composable
@@ -139,6 +146,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (prep != null) Summary(prep)
                 if (prepareInfo.isNotEmpty()) Text(prepareInfo, style = MaterialTheme.typography.bodySmall)
+                val importRunning = ImportState.progress?.let { !it.finished } == true
+                if (lastScan != null && busy == null && !importRunning) {
+                    Text("Nic se nezapisuje, kartu můžete odpojit.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }
@@ -147,7 +158,7 @@ class MainActivity : ComponentActivity() {
     private fun Summary(prep: Prepared) {
         val byModel = prep.metas.entries.groupBy { it.value.model }.toSortedMap(compareBy { it ?: "" })
         byModel.forEach { (model, entries) ->
-            val name = model ?: VideoModels.NO_MODEL
+            val name = model ?: "Bez modelu v EXIF"
             val videos = entries.count { Media.isVideo(it.key.extension) }
             val count = "${entries.size} souborů" + if (videos > 0) ", z toho $videos videí" else ""
             val known = model?.let { slugStore.slugFor(it) }
@@ -168,7 +179,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
-                Text("$name · $count\nNelze přečíst, neimportuje se.")
+                Text("$name · $count\nPřeskočí se a zapíše do logu chyb.")
             }
         }
         val noTime = prep.metas.values.count { it.source == TimeSource.MTIME && it.readError == null }
@@ -190,10 +201,7 @@ class MainActivity : ComponentActivity() {
         TextButton(onClick = { confirmForce = true }, enabled = unresolved.isEmpty() && busy == null) {
             Text("Ulož vše znovu (úplný backup)")
         }
-        TextButton(onClick = { prepare(prep.scan, fresh = true) }, enabled = busy == null) {
-            Text("Vynutit nové čtení karty")
-        }
-        TextButton(onClick = { confirmDeleteLog = true }, enabled = busy == null) { Text("Smazat log této karty") }
+        TextButton(onClick = { confirmForgetCard = true }, enabled = busy == null) { Text("Zapomeň kartu") }
 
         if (confirmForce) {
             val total = prep.scan.files.sumOf { it.size }
@@ -212,28 +220,22 @@ class MainActivity : ComponentActivity() {
                 dismissButton = { TextButton(onClick = { confirmForce = false }) { Text("Zrušit") } },
             )
         }
-        if (confirmDeleteLog) {
+        if (confirmForgetCard) {
             val n = SqliteImportLog.get(this).countCard(prep.cardUuid)
             AlertDialog(
-                onDismissRequest = { confirmDeleteLog = false },
-                title = { Text("Smazat log karty?") },
+                onDismissRequest = { confirmForgetCard = false },
+                title = { Text("Zapomenout kartu?") },
                 text = {
                     Text(
-                        "Smaže se $n záznamů logu karty ${prep.cardUuid}. Další „Ulož“ pak zkopíruje všechny soubory z karty " +
-                            "znovu. Soubory v lr-inbox se nemažou. Nelze vrátit."
+                        "Smaže se log importu této karty ($n záznamů) i uložené údaje o jejích souborech a karta se načte " +
+                            "od začátku. Další „Ulož“ pak zkopíruje všechno znovu. Soubory v lr-inbox se nemažou. " +
+                            "Nelze vrátit."
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = {
-                        confirmDeleteLog = false
-                        val uuid = prep.cardUuid
-                        thread {
-                            val deleted = SqliteImportLog.get(this@MainActivity).deleteCard(uuid)
-                            runOnUiThread { prepareInfo = "Smazáno $deleted záznamů logu karty $uuid."; logText = "" }
-                        }
-                    }) { Text("Smazat") }
+                    TextButton(onClick = { confirmForgetCard = false; forgetCard(prep.cardUuid) }) { Text("Zapomenout") }
                 },
-                dismissButton = { TextButton(onClick = { confirmDeleteLog = false }) { Text("Zrušit") } },
+                dismissButton = { TextButton(onClick = { confirmForgetCard = false }) { Text("Zrušit") } },
             )
         }
     }
@@ -259,7 +261,11 @@ class MainActivity : ComponentActivity() {
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
-                Button(onClick = { ImportState.cancelRequested = true }) { Text("Zrušit") }
+                if (ImportState.stopRequested) {
+                    Text("Zastavuji po dokončení aktuálního souboru…", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Button(onClick = { ImportState.stopRequested = true }) { Text("Zastavit") }
+                }
             }
         }
     }
@@ -278,9 +284,45 @@ class MainActivity : ComponentActivity() {
         prep.metas.values.mapNotNull { it.model }.distinct()
             .filter { slugStore.slugFor(it) == null && Slug.normalize(slugInputs[it].orEmpty()) == null }
 
-    private fun toggleLog() {
-        logText = if (logText.isNotEmpty()) "" else
-            SqliteImportLog.get(this).recent(40).joinToString("\n").ifEmpty { "Log je prázdný." }
+    private fun toggleLog(errorsOnly: Boolean) {
+        val title = if (errorsOnly) "Chyby" else "Log"
+        if (logText.startsWith(title)) { logText = ""; return }
+        val lines = SqliteImportLog.get(this).recent(40, errorsOnly)
+        logText = "$title (posledních ${lines.size}):\n" + lines.joinToString("\n").ifEmpty { "nic" }
+    }
+
+    /** Zapomene kartu: smaže její log i uložená metadata a načte ji od začátku. */
+    private fun forgetCard(uuid: String) {
+        busy = Busy("Zapomínám kartu…")
+        thread {
+            val deleted = SqliteImportLog.get(this).deleteCard(uuid)
+            metadataCache().clear(uuid)
+            runOnUiThread {
+                clearCard()
+                logText = ""
+                refresh("Karta zapomenuta (smazáno $deleted záznamů logu).")
+            }
+        }
+    }
+
+    private fun onQuitClicked() {
+        val running = ImportState.progress?.let { !it.finished } == true
+        if (running) {
+            // Dokončí se rozpracovaný soubor, pak se import zastaví a appka se zavře.
+            quitAfterStop = true
+            ImportState.stopRequested = true
+            android.widget.Toast.makeText(
+                this, "Import se zastaví po dokončení aktuálního souboru.", android.widget.Toast.LENGTH_LONG,
+            ).show()
+        } else {
+            quitNow()
+        }
+    }
+
+    private fun quitNow() {
+        quitAfterStop = false
+        android.widget.Toast.makeText(this, "Nic se nezapisuje, kartu můžete odpojit.", android.widget.Toast.LENGTH_LONG).show()
+        finishAndRemoveTask()
     }
 
     // ---------------------------------------------------------------- životní cyklus a načítání karty

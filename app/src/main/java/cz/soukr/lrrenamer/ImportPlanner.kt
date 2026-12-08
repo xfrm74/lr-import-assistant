@@ -41,7 +41,8 @@ object ImportPlanner {
             group.map { f ->
                 val problem = when {
                     lead.readError != null -> "čtení metadat selhalo: ${lead.readError}"
-                    slug == null -> "chybí slug pro model ${model ?: "(bez modelu)"}"
+                    model == null -> "v metadatech chybí model foťáku"
+                    slug == null -> "chybí slug pro model $model"
                     else -> null
                 }
                 val dest = if (problem != null) null else {
