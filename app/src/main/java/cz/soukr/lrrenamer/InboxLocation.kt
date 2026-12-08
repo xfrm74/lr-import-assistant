@@ -4,7 +4,7 @@ import android.os.Environment
 import java.io.File
 import java.util.Locale
 
-/** Kde leží `lr-inbox`: `Pictures/lr-inbox` v interním úložišti (dříve přímo v kořeni úložiště). */
+/** Kde leží inbox: `Pictures/lria-inbox` (dříve `Pictures/lr-inbox`, ještě dříve `lr-inbox` v kořeni úložiště). */
 object InboxLocation {
 
     sealed interface Migration {
@@ -18,9 +18,17 @@ object InboxLocation {
     @Suppress("DEPRECATION")
     fun dir(): File = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), InboxFolder.NAME)
 
-    fun legacyDir(): File = File(Environment.getExternalStorageDirectory(), InboxFolder.NAME)
+    /** Dřívější umístění od nejnovějšího: `Pictures/lr-inbox`, pak `lr-inbox` v kořeni úložiště. */
+    @Suppress("DEPRECATION")
+    fun legacyDirs(): List<File> = listOf(
+        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), InboxFolder.LEGACY_NAME),
+        File(Environment.getExternalStorageDirectory(), InboxFolder.LEGACY_NAME),
+    )
 
-    fun migrateLegacy(): Migration = migrate(legacyDir(), dir())
+    fun migrateLegacy(): Migration {
+        val legacy = legacyDirs().firstOrNull { it.isDirectory } ?: return Migration.NotNeeded
+        return migrate(legacy, dir())
+    }
 
     /** Jednorázový přesun staré složky do nové (přejmenování na stejném svazku je okamžité a bez kopírování). */
     internal fun migrate(legacy: File, target: File): Migration = when {

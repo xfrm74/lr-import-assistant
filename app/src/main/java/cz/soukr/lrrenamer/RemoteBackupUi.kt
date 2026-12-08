@@ -85,8 +85,8 @@ fun RemoteBackupSheet(inbox: File, onClose: () -> Unit) {
             )
             val list = batches
             when {
-                list == null -> Text("Reading lr-inbox…", style = MaterialTheme.typography.bodyMedium)
-                list.isEmpty() -> Text("No batches in lr-inbox yet.", style = MaterialTheme.typography.bodyMedium)
+                list == null -> Text("Reading lria-inbox…", style = MaterialTheme.typography.bodyMedium)
+                list.isEmpty() -> Text("No batches in lria-inbox yet.", style = MaterialTheme.typography.bodyMedium)
                 else -> LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { it.name }) { b ->
                         val on = b.name in checked

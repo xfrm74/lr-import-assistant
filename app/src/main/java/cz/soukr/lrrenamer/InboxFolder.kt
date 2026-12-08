@@ -2,7 +2,7 @@ package cz.soukr.lrrenamer
 
 import java.io.File
 
-/** Složka `lr-inbox` v kořeni interního úložiště. */
+/** Složka `lria-inbox` (dříve `lr-inbox`). */
 class InboxFolder(private val dir: File) {
 
     sealed interface Status {
@@ -21,6 +21,9 @@ class InboxFolder(private val dir: File) {
     }
 
     companion object {
-        const val NAME = "lr-inbox"
+        const val NAME = "lria-inbox"
+
+        /** Dřívější název složky (do 8. 12. 2026); stará data se z něj přesunou. */
+        const val LEGACY_NAME = "lr-inbox"
     }
 }

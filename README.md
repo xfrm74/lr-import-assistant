@@ -4,7 +4,7 @@ Android aplikace („ukládátko", něco jako ImageTank nebo Hyperdrive), která
 
 > Aplikace je psaná pro jednoho uživatele a jeho tři až čtyři foťáky. Není to obecný nástroj.
 >
-> Technické názvy zůstaly z doby, kdy se appka jmenovala „LR Renamer“ (a krátce „ImageTank“): balíček `cz.soukr.lrrenamer` a složka `lr-inbox`. Repozitář se přejmenoval na `lr-import-assistant`. Změna balíčku by Androidu vypadala jako nová appka (ztratil by se log, přístupy ke kartám i nastavení).
+> Technický název `cz.soukr.lrrenamer` (balíček) zůstal z doby, kdy se appka jmenovala „LR Renamer“ (a krátce „ImageTank“). Repozitář se přejmenoval na `lr-import-assistant` a složka z `lr-inbox` na `lria-inbox` (starou složku appka při spuštění sama přejmenuje, nic se nekopíruje). Změna balíčku by Androidu vypadala jako nová appka (ztratil by se log, přístupy ke kartám i nastavení).
 
 ---
 
@@ -38,7 +38,7 @@ Aplikace ukládá soubory pod jednotným názvem
 
 takže se v Lightroomu **řadí podle času pořízení, nekolidují a vždy je vidět, z jakého foťáku jsou**.
 
-Fotky se ukládají do `Pictures/lr-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní schránka (inbox)**: každé klepnutí na „Save" vytvoří jednu novou složku („dávku") a z ní si fotky vezmete do Lightroomu (import s kopií nebo přesunem, případně se synchronizací do počítače). Aplikace **s Lightroomem sama nemluví** a nic v něm nemění. Jen připravuje soubory.
+Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní schránka (inbox)**: každé klepnutí na „Save" vytvoří jednu novou složku („dávku") a z ní si fotky vezmete do Lightroomu (import s kopií nebo přesunem, případně se synchronizací do počítače). Aplikace **s Lightroomem sama nemluví** a nic v něm nemění. Jen připravuje soubory.
 
 ## 2. Co aplikace dělá a co ne
 
@@ -58,7 +58,7 @@ Fotky se ukládají do `Pictures/lr-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní sc
 - **Nikdy nezapisuje na kartu ani z ní nemaže.** Karta se jen čte. Žádné „přesunout" ani „vyčistit kartu". Přezdívku karty (tužka u názvu, jde přejmenovat každá karta) drží appka **jen v telefonu** podle UUID karty, nic se na kartu nezapisuje.
 - **Nepřepisuje existující soubory.** Při kolizi názvu soubor nezkopíruje a nahlásí chybu.
 - **Neupravuje obsah souborů** (nemění EXIF, nekonvertuje RAW, nemění pixely).
-- **Nemaže nic z `lr-inbox`.** Co tam je, spravujete vy a Lightroom.
+- **Nemaže nic z `lria-inbox`.** Co tam je, spravujete vy a Lightroom.
 - **Nepracuje s cloudem ani s internetem.** Appka nemá oprávnění k síti.
 - **Nepodporuje víc uživatelů, jiné platformy ani Google Play** (instaluje se jako APK).
 - **Neodpojí kartu za vás** (Android to běžným aplikacím neumožňuje). Řekne ale, kdy se nic nezapisuje a odpojit lze.
@@ -103,7 +103,7 @@ Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings
 
 ## 5. Jak se pozná, že soubor už byl uložen
 
-Duplicitu určuje **log**, ne to, jestli soubor ještě leží v `lr-inbox`. Díky tomu můžete soubory po importu do Lightroomu z inboxu smazat a appka je znovu kopírovat nebude.
+Duplicitu určuje **log**, ne to, jestli soubor ještě leží v `lria-inbox`. Díky tomu můžete soubory po importu do Lightroomu z inboxu smazat a appka je znovu kopírovat nebude.
 
 Soubor se přeskočí **jen při shodě všech tří věcí**:
 
@@ -121,7 +121,7 @@ Když chcete znovu zkopírovat všechno (třeba jste smazal dávky): menu → **
 |---|---|
 | **Kotlin + Jetpack Compose + Material 3** | Nativní Android. Přístup k USB, souborům a službám na pozadí je nativně nejpřímější. Compose je dnešní standard pro UI. |
 | **SAF (Storage Access Framework)** pro čtení karty | Android 17 nezpřístupňuje USB čtečku přes obyčejné cesty (`/storage/UUID`) ani s „přístupem ke všem souborům". Zkusili jsme to a nefungovalo. SAF je oficiální cesta: uživatel jednou vybere kořen karty a appka čte přes `ContentResolver`. |
-| **Oprávnění „všechny soubory"** jen pro zápis do `Pictures/lr-inbox` | Zápis do vlastní složky v běžném úložišti. Appka je jen k osobnímu použití (sideload), takže omezení Google Play nevadí. |
+| **Oprávnění „všechny soubory"** jen pro zápis do `Pictures/lria-inbox` | Zápis do vlastní složky v běžném úložišti. Appka je jen k osobnímu použití (sideload), takže omezení Google Play nevadí. |
 | **Vlastní čtečky EXIF a videí** (ne `ExifInterface`) | Jdou testovat na počítači bez Androidu a umí přesně to, co potřebujeme (Fuji RAF, Sony ARW, Nikon NEF, Canon CR2, MOV/MP4/AVI). Ověřeno na skutečných vzorcích. |
 | **Služba na popředí** (`ForegroundService`, typ `dataSync`) | Kopírování desítek GB trvá minuty. Systém by běžný proces v pozadí zabil. Služba má notifikaci a drží procesor vzhůru. |
 | **SQLite** (bez knihoven) pro log | Jednoduchá tabulka, žádné závislosti, menší riziko rozbitého buildu než Room. |
@@ -178,8 +178,8 @@ Všechno je v `app/src/main/java/cz/soukr/lrrenamer/`.
 
 | Soubor | Co dělá |
 |---|---|
-| `InboxFolder.kt` | Ověří/vytvoří složku `lr-inbox`. |
-| `InboxLocation.kt` | Kde `lr-inbox` leží (`Pictures/lr-inbox`), **jednorázový přesun** ze starého umístění, **volné místo** a **úrovně zaplněnosti** (80 %, 90 %). |
+| `InboxFolder.kt` | Ověří/vytvoří složku `lria-inbox`. |
+| `InboxLocation.kt` | Kde `lria-inbox` leží (`Pictures/lria-inbox`), **jednorázový přesun** ze starého umístění, **volné místo** a **úrovně zaplněnosti** (80 %, 90 %). |
 
 ### Obrazovka
 
@@ -198,13 +198,13 @@ Všechno je v `app/src/main/java/cz/soukr/lrrenamer/`.
 
 | Co | Kde | K čemu |
 |---|---|---|
-| Fotky a videa | `Pictures/lr-inbox/YYYYMMDD-HHMMSS/` | výsledek práce |
+| Fotky a videa | `Pictures/lria-inbox/YYYYMMDD-HHMMSS/` | výsledek práce |
 | Log importu | databáze `import-log.db` v datech appky | historie a duplicity |
 | Paměť metadat | `meta-cache/*.tsv` v datech appky (po UUID karty) | rychlé načtení karty |
 | Slugy a poslední volba rozsahu dnů | `SharedPreferences` | pamatování nastavení |
 | Přístup ke kartám | systém (trvalá oprávnění SAF) | nemusí se znovu potvrzovat |
 
-Odinstalace appky smaže log, paměť metadat i uložené přístupy ke kartám. **Soubory v `Pictures/lr-inbox` zůstávají.**
+Odinstalace appky smaže log, paměť metadat i uložené přístupy ke kartám. **Soubory v `Pictures/lria-inbox` zůstávají.**
 
 ## 9. Věci, které nás překvapily
 
@@ -225,7 +225,7 @@ Tohle jsou věci, které nejsou z kódu vidět a které se při vývoji ukázaly
 - **Foťák s chybně nastavenými hodinami** dá souborům špatný čas (appka věří foťáku). Výběr „posledních X dnů" se pak řídí tímto časem.
 - **Soubory bez času v metadatech** dostanou čas ze souboru na kartě (a v souhrnu na to appka upozorní).
 - Pokud proces zemře přesně po přejmenování souboru a před zápisem do logu, příští import soubor zkopíruje do nové dávky znovu (nic se neztratí).
-- **Galerie Samsung** uvidí soubory v `Pictures/lr-inbox` (složka nemá `.nomedia`).
+- **Galerie Samsung** uvidí soubory v `Pictures/lria-inbox` (složka nemá `.nomedia`).
 - Texty v appce jsou **jen anglicky** a napevno v kódu.
 
 ## 11. Sestavení, testy, instalace
@@ -248,7 +248,7 @@ Pak:
 ./gradlew assembleDebug    # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Instalace do telefonu: APK se musí dostat do telefonu (kabel + `adb install -r`, nebo přenos souboru) a povolit „Instalovat neznámé aplikace". Na Samsungu může instalaci blokovat **Auto Blocker**. Při prvním spuštění appka vyžádá „Přístup ke všem souborům" (kvůli složce `Pictures/lr-inbox`) a pro každou kartu jednorázový přístup přes systémový výběr složky (vyberte **kořen karty**).
+Instalace do telefonu: APK se musí dostat do telefonu (kabel + `adb install -r`, nebo přenos souboru) a povolit „Instalovat neznámé aplikace". Na Samsungu může instalaci blokovat **Auto Blocker**. Při prvním spuštění appka vyžádá „Přístup ke všem souborům" (kvůli složce `Pictures/lria-inbox`) a pro každou kartu jednorázový přístup přes systémový výběr složky (vyberte **kořen karty**).
 
 CI (`.github/workflows/build.yml`) po každém pushi spustí testy a sestaví APK jako stažitelný artefakt.
 
@@ -258,7 +258,7 @@ CI (`.github/workflows/build.yml`) po každém pushi spustí testy a sestaví AP
 - **RAW**: nezpracovaný snímek ze senzoru (`.raf` Fuji, `.arw` Sony, `.nef` Nikon, `.cr2` Canon).
 - **EXIF**: metadata uložená v souboru fotky (čas pořízení, model foťáku…).
 - **Slug**: krátká značka foťáku v názvu souboru (`a7c`, `d750`).
-- **Dávka (batch)**: jedna složka `YYYYMMDD-HHMMSS` v `lr-inbox`, vznikne jedním klepnutím na Save.
+- **Dávka (batch)**: jedna složka `YYYYMMDD-HHMMSS` v `lria-inbox`, vznikne jedním klepnutím na Save.
 - **Inbox**: „vstupní schránka", složka, odkud si fotky bere Lightroom.
 - **SAF**: Storage Access Framework, oficiální způsob, jak aplikace čtou soubory z míst, která jim Android sám nezpřístupní (karta ve čtečce).
 - **UUID karty**: jednoznačné číslo souborového systému karty (třeba `5B2E-A632`); podle něj appka kartu pozná.
@@ -266,3 +266,8 @@ CI (`.github/workflows/build.yml`) po každém pushi spustí testy a sestaví AP
 - **CRC32C**: rychlý kontrolní součet pro odhalení změny nebo chyby v datech.
 - **Služba na popředí**: Android komponenta, která smí běžet dlouho i při zavřené appce, pokud ukazuje notifikaci.
 - **Compose**: moderní způsob psaní Android obrazovek v Kotlinu.
+
+
+## Záloha na Raspberry Pi (Syncthing)
+
+V menu **Back up to Raspberry Pi…** zaškrtnete dávky, které se mají zálohovat. Appka výběr zapíše do souboru `.stignore` v `Pictures/lria-inbox` a **přenos dělá Syncthing-Fork**, který tuto složku sdílí jako *Send Only*. Appka sama nemá internet. Na Raspberry Pi je příjmová složka `/media/admin/exos12tb-b/lria-inbox` (*Receive Only*, mazání se neprojeví). ID složky v Syncthingu zůstává `lr-inbox`; na telefonu i na Pi se musí shodovat. Stav přenosu se sleduje v Syncthing-Fork (tlačítko *Open Syncthing*).

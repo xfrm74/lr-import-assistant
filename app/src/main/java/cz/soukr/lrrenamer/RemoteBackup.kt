@@ -4,9 +4,9 @@ import java.io.File
 import java.util.Locale
 
 /**
- * Výběr dávek z `lr-inbox`, které se mají zálohovat na Raspberry Pi.
+ * Výběr dávek z `lria-inbox`, které se mají zálohovat na Raspberry Pi.
  *
- * Appka sama nic neposílá a nemá internet. Výběr zapíše do souboru `.stignore` v `lr-inbox`
+ * Appka sama nic neposílá a nemá internet. Výběr zapíše do souboru `.stignore` v `lria-inbox`
  * a vlastní přenos dělá Syncthing, který tuto složku sdílí (Send Only). Syncthing posílá jen to,
  * co `.stignore` nevylučuje, takže zaškrtnuté dávky se pošlou a ostatní ne.
  */
@@ -18,7 +18,7 @@ object RemoteBackup {
 
     data class Batch(val name: String, val files: Int, val bytes: Long)
 
-    /** Podsložky `lr-inbox` (dávky), nejnovější první. Skryté složky (`.stfolder` apod.) se nezobrazují. */
+    /** Podsložky `lria-inbox` (dávky), nejnovější první. Skryté složky (`.stfolder` apod.) se nezobrazují. */
     fun listBatches(inbox: File): List<Batch> =
         inbox.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty()
             .sortedByDescending { it.name }

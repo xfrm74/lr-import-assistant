@@ -7,7 +7,7 @@ data class ImportEntry(
     val sourcePath: String,
     /** Název nového souboru (bez složky). */
     val destName: String?,
-    /** Složka dávky v lr-inbox. */
+    /** Složka dávky v lria-inbox. */
     val batch: String?,
     val size: Long,
     val sourceModified: Long,

@@ -11,7 +11,7 @@ import android.os.PowerManager
 import java.util.concurrent.CancellationException
 import kotlin.concurrent.thread
 
-/** Import na popředí: kontrola duplicit, kontrola místa a kopírování do `lr-inbox/<dávka>/`. */
+/** Import na popředí: kontrola duplicit, kontrola místa a kopírování do `lria-inbox/<dávka>/`. */
 class ImportService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null

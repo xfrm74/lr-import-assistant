@@ -35,7 +35,7 @@ object Fingerprint {
 object BatchFolder {
     private val FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
-    /** Název složky dávky v `lr-inbox`: okamžik, kdy uživatel řekl „Ulož". */
+    /** Název složky dávky v `lria-inbox`: okamžik, kdy uživatel řekl „Ulož". */
     fun name(epochMillis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         FORMAT.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
 }

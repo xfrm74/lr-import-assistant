@@ -256,7 +256,7 @@ class MainActivity : ComponentActivity() {
         when (screen) {
             Screen.NoPermission -> Hero(
                 Icons.Default.Lock, "Allow file access",
-                "LR Import Assistant needs “All files access” to save photos into Pictures/lr-inbox. It never writes to your card.",
+                "LR Import Assistant needs “All files access” to save photos into Pictures/lria-inbox. It never writes to your card.",
             )
             Screen.NoCard -> {
                 Hero(
@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
                             Text(r.summaryLine(), style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(java.util.Date(r.finishedAt)) +
-                                    (r.batch?.let { " · Pictures/lr-inbox/$it" } ?: ""),
+                                    (r.batch?.let { " · Pictures/lria-inbox/$it" } ?: ""),
                                 fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -557,7 +557,7 @@ class MainActivity : ComponentActivity() {
         // Místo v telefonu se ukáže jen tam, kde je to příčina problému.
         if (r.outcome == Outcome.NO_SPACE) StorageCard(Session.space)
         r.batch?.let {
-            Text("Saved to Pictures/lr-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            Text("Saved to Pictures/lria-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
         if (r.outOfRange > 0) {
             Text(
@@ -592,7 +592,7 @@ class MainActivity : ComponentActivity() {
                         unresolved.isNotEmpty() -> "Enter a name tag for ${unresolved.first()} to continue."
                         sel.size != screen.prep.scan.files.size ->
                             "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${RangeFilter.describe(Session.rangeDays)})"
-                        else -> "Saves to Pictures/lr-inbox · the card stays read-only"
+                        else -> "Saves to Pictures/lria-inbox · the card stays read-only"
                     }
                     if (!short || sel.isEmpty() || unresolved.isNotEmpty()) {
                         Text(
@@ -714,7 +714,7 @@ class MainActivity : ComponentActivity() {
             text = {
                 Text(
                     "This deletes the import history for this card ($n entries) and its cached file data. The card will be " +
-                        "read again from scratch. Files already in lr-inbox are not deleted. This cannot be undone."
+                        "read again from scratch. Files already in lria-inbox are not deleted. This cannot be undone."
                 )
             },
             confirmButton = {
@@ -907,7 +907,7 @@ class MainActivity : ComponentActivity() {
         state = UiState.Ready(CardStatus.Searching, note)
         busy = Busy("Looking for files…")
 
-        // Čtení karty i práce se složkou lr-inbox mohou trvat, proto mimo hlavní vlákno.
+        // Čtení karty i práce se složkou lria-inbox mohou trvat, proto mimo hlavní vlákno.
         thread {
             var notice: String? = note
             try {
@@ -921,12 +921,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Přesune starý `lr-inbox` do `Pictures` a zajistí, že složka existuje; vrací upozornění pro uživatele. */
+    /** Přejmenuje starý `lr-inbox` na `Pictures/lria-inbox` a zajistí, že složka existuje; vrací upozornění pro uživatele. */
     private fun prepareInbox(): String? {
         val moved = when (val m = InboxLocation.migrateLegacy()) {
-            is InboxLocation.Migration.Moved -> "Your existing lr-inbox folder was moved to Pictures/lr-inbox."
+            is InboxLocation.Migration.Moved -> "Your existing lr-inbox folder was renamed to Pictures/lria-inbox."
             is InboxLocation.Migration.BothExist ->
-                "An old lr-inbox folder also exists in the storage root. It was left untouched."
+                "An old lr-inbox folder still exists next to lria-inbox. It was left untouched."
             is InboxLocation.Migration.Failed -> "Could not move the old lr-inbox folder: ${m.reason}"
             InboxLocation.Migration.NotNeeded -> null
         }

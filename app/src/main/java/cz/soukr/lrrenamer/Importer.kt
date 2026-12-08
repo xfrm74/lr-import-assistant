@@ -32,7 +32,7 @@ data class Candidate(
 }
 
 /**
- * Kopíruje soubory z karty do `lr-inbox/<dávka>/` pod novým jménem. Nikdy nepřepisuje a na kartě
+ * Kopíruje soubory z karty do `lria-inbox/<dávka>/` pod novým jménem. Nikdy nepřepisuje a na kartě
  * nic nemění. Kopíruje se do `*.part` a po ověření velikosti se přejmenuje.
  *
  * Duplicitu určuje název + velikost + otisk (ne existence souboru), takže soubory, které jste
