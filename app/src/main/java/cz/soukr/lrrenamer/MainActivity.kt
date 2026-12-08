@@ -87,6 +87,15 @@ class MainActivity : ComponentActivity() {
             Button(onClick = { requestAccess(v) }) { Text("Povolit přístup ke kartě ${v.uuid}") }
         }
         Button(onClick = { refresh() }) { Text("Obnovit") }
+        val importRunning = ImportState.progress?.let { !it.finished } == true
+        if (!Session.volumeUuids.isNullOrEmpty()) {
+            Button(onClick = ::openEject, enabled = !importRunning) { Text("Odpojit kartu (eject)") }
+            Text(
+                if (importRunning) "Probíhá import, s odpojením počkejte, až skončí."
+                else "Appka na kartu nezapisuje. Systémové odpojení provedete v nastavení úložiště.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         Text(
             "Poslední načtení: ${Session.lastRefresh}\nSvazky v systému:\n${Session.volumesInfo}",
             style = MaterialTheme.typography.bodySmall,
@@ -429,6 +438,23 @@ class MainActivity : ComponentActivity() {
         return "  kořen: ${names(root)}\n" +
             "  DCIM: ${names(root.child("DCIM"))}\n" +
             "  Android SDK ${android.os.Build.VERSION.SDK_INT}"
+    }
+
+    /** Obyčejná appka kartu odpojit nemůže; otevře se systémová obrazovka úložiště, kde je „Odpojit/Vysunout". */
+    private fun openEject() {
+        val actions = listOf(
+            Settings.ACTION_MEMORY_CARD_SETTINGS,
+            Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
+            Settings.ACTION_SETTINGS,
+        )
+        for (a in actions) {
+            try {
+                startActivity(Intent(a))
+                return
+            } catch (e: android.content.ActivityNotFoundException) {
+                // zkusit další
+            }
+        }
     }
 
     private fun openPermissionSettings() {
