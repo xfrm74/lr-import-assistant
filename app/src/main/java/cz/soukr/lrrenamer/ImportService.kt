@@ -53,8 +53,8 @@ class ImportService : Service() {
 
         val planned = ImportPlanner.plan(job.files, store::slugFor) { job.metas.getValue(it) }
 
-        publish(ImportProgress("Kontrola duplicit", 0, planned.size))
-        val candidates = importer.analyzeAll(planned) { done, total ->
+        publish(ImportProgress(if (job.force) "Příprava úplného importu" else "Kontrola duplicit", 0, planned.size))
+        val candidates = importer.analyzeAll(planned, ignoreLog = job.force) { done, total ->
             publish(ImportProgress("Kontrola duplicit", done, total))
         }
         val duplicates = candidates.count { it.duplicate }
@@ -105,7 +105,7 @@ class ImportService : Service() {
         }
 
         val summary = buildString {
-            append("Dávka $batch: zkopírováno $copied")
+            append("Dávka $batch${if (job.force) " (úplný import, log ignorován)" else ""}: zkopírováno $copied")
             append(", duplicit přeskočeno $duplicates")
             if (problems.isNotEmpty()) append(", nelze zpracovat ${problems.size}")
             if (failed > 0) append(", chyb při kopírování $failed")

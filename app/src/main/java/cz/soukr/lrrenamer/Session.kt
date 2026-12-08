@@ -34,6 +34,7 @@ internal object Session {
     var prepareText by mutableStateOf("")
     var checkResult by mutableStateOf("")
     var logText by mutableStateOf("")
+    var confirmForce by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()
 
     /** Výměnné svazky, pro které je [state] platný; změna znamená nové hledání. */

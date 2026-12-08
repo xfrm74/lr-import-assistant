@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private var prepared by Session::prepared
     private var prepareText by Session::prepareText
     private var logText by Session::logText
+    private var confirmForce by Session::confirmForce
     private val slugInputs: SnapshotStateMap<String, String> get() = Session.slugInputs
 
     /** Zahodí výsledky starších (pomalých) skenů, když mezitím proběhl nový. */
@@ -159,8 +161,30 @@ class MainActivity : ComponentActivity() {
         }
         val errors = prep.metas.values.count { it.readError != null }
         if (errors > 0) Text("Pozor: u $errors souborů selhalo čtení metadat, ty se neimportují.")
-        Button(onClick = ::onSaveClicked, enabled = unresolved == 0) { Text("Ulož") }
-        TextButton(onClick = { prepare(scan, fresh = true) }) { Text("Znovu přečíst metadata (bez uložených)") }
+        Button(onClick = { onSaveClicked(force = false) }, enabled = unresolved == 0) { Text("Ulož (jen nové)") }
+        TextButton(onClick = { confirmForce = true }, enabled = unresolved == 0) {
+            Text("Ulož vše znovu (úplný backup, ignoruje log)")
+        }
+        TextButton(onClick = { prepare(scan, fresh = true) }) {
+            Text("Vynutit nové čtení karty (rescan bez uložených údajů)")
+        }
+        if (confirmForce) {
+            val total = prep.scan.files.sumOf { it.size }
+            AlertDialog(
+                onDismissRequest = { confirmForce = false },
+                title = { Text("Úplný backup?") },
+                text = {
+                    Text(
+                        "Zkopíruje se všech ${prep.scan.files.size} souborů (${total / (1 shl 20)} MB) znovu do nové dávky, " +
+                            "i když už jsou v logu. Nic se nepřepíše a na kartě se nic nemění."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { confirmForce = false; onSaveClicked(force = true) }) { Text("Zkopírovat vše") }
+                },
+                dismissButton = { TextButton(onClick = { confirmForce = false }) { Text("Zrušit") } },
+            )
+        }
     }
 
     // Při návratu do appky (jiná appka, zámek obrazovky) se karta znovu nečte, pokud se nic nezměnilo;
@@ -296,7 +320,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun onSaveClicked() {
+    private var pendingForce = false
+
+    private fun onSaveClicked(force: Boolean) {
+        pendingForce = force
         if (Build_VERSION_NEEDS_NOTIFICATION_PERMISSION &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -310,7 +337,10 @@ class MainActivity : ComponentActivity() {
         val prep = prepared ?: return
         // Zapamatuj slugy zadané pro nové modely.
         slugInputs.forEach { (model, text) -> if (text.isNotBlank()) slugStore.remember(model, text) }
-        ImportState.job = ImportJob(prep.cardUuid, prep.scan.files, prep.metas, startedAt = System.currentTimeMillis())
+        ImportState.job = ImportJob(
+            prep.cardUuid, prep.scan.files, prep.metas,
+            startedAt = System.currentTimeMillis(), force = pendingForce,
+        )
         ImportState.progress = ImportProgress("Připravuji")
         startForegroundService(Intent(this, ImportService::class.java))
     }

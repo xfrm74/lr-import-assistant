@@ -128,4 +128,19 @@ class ImporterTest {
         val at = java.time.LocalDateTime.of(2026, 12, 8, 1, 2, 3).toInstant(zone).toEpochMilli()
         assertEquals("20261208-010203", BatchFolder.name(at, zone))
     }
+
+    @Test fun forcedFullBackupCopiesAgainIntoNewBatch() {
+        val bytes = ByteArray(5000) { (it * 5).toByte() }
+        val p = planned(bytes)
+        run("UUID", "20260908-010000", p)
+        // běžný import: duplicita
+        assertEquals(ImportOutcome.Duplicate, run("UUID", "20260909-020000", p))
+        // vynucený: zkopíruje se znovu do nové dávky, stará zůstane nedotčená
+        val forced = importer.analyze(p, ignoreLog = true)
+        assertFalse(forced.duplicate)
+        assertEquals(ImportOutcome.Copied, importer.copy("UUID", "20260910-030000", forced))
+        assertTrue(File(inbox, "20260908-010000/20260901_100000_0391_a7c.arw").exists())
+        assertTrue(File(inbox, "20260910-030000/20260901_100000_0391_a7c.arw").exists())
+        assertEquals(2, log.entries.count { it.status == ImportStatus.COPIED })
+    }
 }

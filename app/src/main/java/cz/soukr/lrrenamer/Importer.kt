@@ -39,12 +39,13 @@ class Importer(
     private val log: ImportLog,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
-    fun analyze(planned: PlannedFile): Candidate {
+    /** Při [ignoreLog] se duplicity neberou v úvahu, takže se zkopíruje všechno znovu (nový úplný backup). */
+    fun analyze(planned: PlannedFile, ignoreLog: Boolean = false): Candidate {
         val name = planned.destName
             ?: return Candidate(planned, null, false, planned.problem ?: "soubor nelze pojmenovat")
         return try {
             val fp = Fingerprint.compute(planned.source.source)
-            val dup = fp in log.knownFingerprints(name, planned.source.size)
+            val dup = !ignoreLog && fp in log.knownFingerprints(name, planned.source.size)
             Candidate(planned, fp, dup, null)
         } catch (e: Exception) {
             Candidate(planned, null, false, "otisk selhal: ${e.javaClass.simpleName}: ${e.message}")
@@ -55,13 +56,14 @@ class Importer(
     fun analyzeAll(
         planned: List<PlannedFile>,
         threads: Int = 6,
+        ignoreLog: Boolean = false,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
     ): List<Candidate> {
         val pool = Executors.newFixedThreadPool(threads)
         try {
             val done = AtomicInteger()
             return planned.map { p ->
-                pool.submit(Callable { analyze(p).also { onProgress(done.incrementAndGet(), planned.size) } })
+                pool.submit(Callable { analyze(p, ignoreLog).also { onProgress(done.incrementAndGet(), planned.size) } })
             }.map { it.get() }
         } finally {
             pool.shutdown()

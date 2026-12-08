@@ -11,6 +11,8 @@ class ImportJob(
     val metas: Map<SourceFile, Metadata>,
     /** Okamžik, kdy uživatel klepl na „Ulož"; podle něj se jmenuje složka dávky. */
     val startedAt: Long,
+    /** Úplný backup: ignorovat log a zkopírovat všechno znovu (do nové dávky). */
+    val force: Boolean = false,
 )
 
 data class ImportProgress(
