@@ -249,7 +249,7 @@ class MainActivity : ComponentActivity() {
                 if (tree == null) {
                     needAccess += v
                     parts += "Karta ${v.uuid}: appka zatím nemá přístup. Klepněte na tlačítko níže a v systémovém " +
-                        "výběru potvrďte „Použít tuto složku“ přímo v kořeni karty."
+                        "výběru potvrďte „Použít tuto složku“ přímo v kořeni karty.\n$HINT"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                     continue
                 }
@@ -263,7 +263,9 @@ class MainActivity : ComponentActivity() {
                     continue
                 }
                 if (scan == null) {
-                    parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(rootNode)}"
+                    val empty = rootNode.children().isEmpty()
+                    parts += "Karta ${v.uuid}: " + (if (empty) "je prázdná nebo už ve čtečce není.\n$HINT"
+                        else "není z fotoaparátu") + "\n${diagnose(rootNode)}"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 } else {
                     scannedOk += v.uuid
@@ -292,6 +294,10 @@ class MainActivity : ComponentActivity() {
                 if (gen == generation && lastScanUuid != null && lastScanUuid !in scannedOk) clearCard()
             }
     }
+
+    private val HINT =
+        "Pokud v čtečce karta už není nebo jste ji vyměnili, odpojte čtečku od telefonu a zapojte ji znovu: " +
+            "Android jinak drží starý svazek."
 
     /** Všechny svazky, jak je vidí systém (i ty, které appka nepoužije), pro ladění. */
     private fun describeVolumes(): String =
