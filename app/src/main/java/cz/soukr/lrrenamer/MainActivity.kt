@@ -26,28 +26,23 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.io.File
 import kotlin.concurrent.thread
 
-/** Karta načtená a připravená k importu (metadata všech souborů už jsou přečtená). */
-private class Prepared(val cardUuid: String, val scan: CardScan, val metas: Map<SourceFile, Metadata>)
-
 class MainActivity : ComponentActivity() {
 
-    private var state by mutableStateOf<UiState>(UiState.NoPermission)
-    private var lastScan by mutableStateOf<CardScan?>(null)
-    private var lastScanUuid by mutableStateOf<String?>(null)
-    private var checkResult by mutableStateOf("")
-    private var prepared by mutableStateOf<Prepared?>(null)
-    private var prepareText by mutableStateOf("")
-    private var logText by mutableStateOf("")
-    private val slugInputs: SnapshotStateMap<String, String> = mutableStateMapOf()
+    private var state by Session::state
+    private var lastScan by Session::lastScan
+    private var lastScanUuid by Session::lastScanUuid
+    private var checkResult by Session::checkResult
+    private var prepared by Session::prepared
+    private var prepareText by Session::prepareText
+    private var logText by Session::logText
+    private val slugInputs: SnapshotStateMap<String, String> get() = Session.slugInputs
 
     /** Zahodí výsledky starších (pomalých) skenů, když mezitím proběhl nový. */
     @Volatile private var generation = 0
@@ -166,10 +161,18 @@ class MainActivity : ComponentActivity() {
         Button(onClick = ::onSaveClicked, enabled = unresolved == 0) { Text("Ulož") }
     }
 
-    // Při každém spuštění i návratu z nastavení ověř složku.
+    // Při návratu do appky (jiná appka, zámek obrazovky) se karta znovu nečte, pokud se nic nezměnilo;
+    // jinak by se zahodila už přečtená metadata.
     override fun onResume() {
         super.onResume()
-        refresh()
+        if (needsRefresh()) refresh()
+    }
+
+    private fun needsRefresh(): Boolean {
+        if (!Environment.isExternalStorageManager()) return true
+        if (state !is UiState.Ready) return true
+        val shown = Session.volumeUuids ?: return true
+        return VolumeFinder.removable(this).map { it.uuid }.toSet() != shown
     }
 
     private fun refresh(note: String? = null) {
@@ -190,6 +193,7 @@ class MainActivity : ComponentActivity() {
         // Čtení karty může trvat (stovky souborů přes USB), proto mimo hlavní vlákno.
         thread {
             val volumes = VolumeFinder.removable(this)
+            Session.volumeUuids = volumes.map { it.uuid }.toSet()
             if (volumes.isEmpty()) {
                 runOnUiThread { lastScan = null; prepared = null }
                 publish(gen, header, "Žádná výměnná karta.", emptyList())
@@ -219,7 +223,11 @@ class MainActivity : ComponentActivity() {
                     parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(rootNode)}"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 } else {
-                    runOnUiThread { lastScan = scan; lastScanUuid = v.uuid; prepared = null; prepareText = "" }
+                    runOnUiThread {
+                        // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).
+                        val keep = prepared?.let { it.cardUuid == v.uuid && it.signature == scan.signature() } == true
+                        if (!keep) { lastScan = scan; lastScanUuid = v.uuid; prepared = null; prepareText = "" }
+                    }
                     val tList = (System.nanoTime() - t0) / 1_000_000
                     parts += "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms), čtu ukázky…"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
@@ -250,8 +258,10 @@ class MainActivity : ComponentActivity() {
                 if (done % 20 == 0) runOnUiThread { prepareText = "Čtu metadata… $done/$total" }
             }))
             runOnUiThread {
-                prepared = Prepared(uuid, scan, metas)
-                prepareText = ""
+                if (lastScan === scan) {
+                    prepared = Prepared(uuid, scan, metas, scan.signature())
+                    prepareText = ""
+                }
             }
         }
     }
@@ -325,9 +335,4 @@ class MainActivity : ComponentActivity() {
     private companion object {
         val Build_VERSION_NEEDS_NOTIFICATION_PERMISSION = android.os.Build.VERSION.SDK_INT >= 33
     }
-}
-
-private sealed interface UiState {
-    data object NoPermission : UiState
-    data class Ready(val message: String, val needAccess: List<RemovableVolume> = emptyList()) : UiState
 }
