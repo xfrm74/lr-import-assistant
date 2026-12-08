@@ -4,8 +4,6 @@ import java.io.File
 
 /** Diagnostika: přečte metadata všech souborů na kartě a spočítá, co se nepodařilo a proč. */
 object MetadataCheck {
-    private val VIDEO = setOf("mov", "mp4", "avi")
-
     fun openFileDescriptors(): Int = File("/proc/self/fd").list()?.size ?: -1
 
     fun run(scan: CardScan, onProgress: (done: Int, total: Int) -> Unit): String {
@@ -17,7 +15,7 @@ object MetadataCheck {
         var maxFd = 0
         scan.files.forEachIndexed { i, f ->
             try {
-                val got = if (f.extension.lowercase() in VIDEO) {
+                val got = if (Media.isVideo(f.extension)) {
                     VideoReader.creationTime(f.source, f.extension) != null
                 } else {
                     ExifReader.readOrThrow(f.source)?.dateTimeOriginal != null

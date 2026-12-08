@@ -19,7 +19,7 @@ object CardPreview {
                 val slug = Slug.normalize(m.model ?: ext) ?: "x"
                 val frame = FrameNumber.parse(f.name) ?: "0000"
                 val name = NameBuilder.directory(m.capturedAt) + "/" +
-                    NameBuilder.fileName(m.capturedAt, frame, slug, f.extension)
+                    NameBuilder.forFile(m.capturedAt, frame, slug, f.extension)
                 "  ${f.name} [${m.model ?: "bez modelu"}] → $name [${m.source}]"
             }
             ".${ext.uppercase()}: ${files.size} souborů\n$lines"

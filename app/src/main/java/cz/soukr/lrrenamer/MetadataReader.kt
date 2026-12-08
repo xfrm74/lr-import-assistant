@@ -20,8 +20,6 @@ data class Metadata(
 )
 
 object MetadataReader {
-    private val VIDEO = setOf("mov", "mp4", "avi")
-
     /** Soubor bez metadat je v pořádku (čas z mtime); výjimka se zopakuje a pak nahlásí v `readError`. */
     fun read(file: SourceFile, zone: ZoneId = ZoneId.systemDefault(), attempts: Int = 3): Metadata {
         val ext = file.extension.lowercase()
@@ -29,7 +27,7 @@ object MetadataReader {
         var error: String? = null
         repeat(attempts) {
             try {
-                if (ext in VIDEO) {
+                if (Media.isVideo(ext)) {
                     VideoReader.creationTimeOrThrow(file.source, ext)
                         ?.let { return Metadata(it, TimeSource.CONTAINER, null) }
                     return Metadata(mtime, TimeSource.MTIME, null)
