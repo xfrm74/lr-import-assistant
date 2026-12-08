@@ -4,7 +4,7 @@ Android aplikace („ukládátko", něco jako ImageTank nebo Hyperdrive), která
 
 > Aplikace je psaná pro jednoho uživatele a jeho tři až čtyři foťáky. Není to obecný nástroj.
 >
-> Technické názvy zůstaly z doby, kdy se appka jmenovala „LR Renamer“ (a krátce „ImageTank“): balíček `cz.soukr.lrrenamer`, repozitář `lr-renamer` a složka `lr-inbox`. Změna balíčku by Androidu vypadala jako nová appka (ztratil by se log, přístupy ke kartám i nastavení).
+> Technické názvy zůstaly z doby, kdy se appka jmenovala „LR Renamer“ (a krátce „ImageTank“): balíček `cz.soukr.lrrenamer` a složka `lr-inbox`. Repozitář se přejmenoval na `lr-import-assistant`. Změna balíčku by Androidu vypadala jako nová appka (ztratil by se log, přístupy ke kartám i nastavení).
 
 ---
 
