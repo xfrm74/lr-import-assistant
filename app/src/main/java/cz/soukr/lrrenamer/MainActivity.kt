@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -76,15 +75,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlinx.coroutines.launch
 
 /** Co se právě zobrazuje; odvozuje se ze stavu karty, přípravy a importu. */
 private sealed interface Screen {
@@ -729,13 +727,19 @@ class MainActivity : ComponentActivity() {
     /** Log a chyby: záznamy po blocích (soubor + důvod), s upozorněním na hromadnou příčinu a Copy nahoře. */
     @Composable
     private fun SheetView(content: SheetContent) {
-        val clipboard = LocalClipboardManager.current
+        val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         val rows = content.rows
+        // Seznam se otevře rovnou na celou výšku (bez mezistupně v polovině).
+        val sheetState = androidx.compose.material3.rememberBottomSheetState(
+            initialValue = androidx.compose.material3.SheetValue.Hidden,
+        )
+        androidx.compose.runtime.LaunchedEffect(Unit) { sheetState.expand() }
         val errorMessages = rows.filter { it.status == "ERROR" }.mapNotNull { it.message }
         val top = errorMessages.groupingBy { it }.eachCount().maxByOrNull { it.value }
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetState = sheetState,
         ) {
             Column(
                 Modifier.fillMaxHeight(0.92f).heightIn(max = 720.dp).padding(horizontal = 16.dp)
@@ -745,7 +749,11 @@ class MainActivity : ComponentActivity() {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("${content.title} · ${rows.size}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(content.copyText))
+                        scope.launch {
+                            clipboard.setClipEntry(
+                                androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("log", content.copyText)),
+                            )
+                        }
                         Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
                     }) { Text("Copy") }
                 }

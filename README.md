@@ -129,7 +129,7 @@ Když chcete znovu zkopírovat všechno (třeba jste smazal dávky): menu → **
 | **Čistá logika bez Androidu** | Pojmenování, plánování, dedup, kopírování i parsery jsou psané bez závislosti na Androidu, takže je pokrývá ~100 unit testů, které běží na počítači. |
 | **GitHub Actions** | Při každém pushi se spustí testy a sestaví APK. Lokálně se dá sestavit také (viz [kapitolu 11](#11-sestavení-testy-instalace)). |
 
-Verze: Android Gradle Plugin 8.7.3, Kotlin 2.0.21, Compose BOM 2024.10.01, minSdk 34, targetSdk 35.
+Verze (stav 8. 12. 2026): Android Gradle Plugin 9.5.3 (Kotlin je v něm zabudovaný, plugin Compose 2.4.21), Gradle 9.9.3 (wrapper v repu s kontrolním součtem), Compose BOM 2026.12.00, compileSdk 37.2, minSdk 34, targetSdk 35. V kořenovém `build.gradle.kts` a v `app/build.gradle.kts` jsou vynucené opravené verze několika knihoven uvnitř build nástrojů (BouncyCastle, guava, jdom2…), aby Dependabot nehlásil jejich zranitelnosti. Do APK se nedostanou.
 
 ## 7. Komponenty: co dělá který soubor
 
@@ -230,14 +230,14 @@ Tohle jsou věci, které nejsou z kódu vidět a které se při vývoji ukázaly
 
 ## 11. Sestavení, testy, instalace
 
-Lokálně je potřeba JDK 17 a Android SDK (platforma 35). Například přes Homebrew:
+Lokálně je potřeba JDK 17 a Android SDK (platforma 37.2). Gradle není potřeba instalovat, bere se z wrapperu. Například přes Homebrew:
 
 ```bash
-brew install openjdk@17 gradle@8
+brew install openjdk@17
 brew install --cask android-commandlinetools
 export JAVA_HOME=/opt/homebrew/opt/openjdk@17
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
-sdkmanager "platforms;android-35" "build-tools;35.0.0"
+sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
 echo "sdk.dir=$ANDROID_HOME" > local.properties
 ```
 
