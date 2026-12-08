@@ -18,7 +18,14 @@ class ImportService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** Android 15 omezuje dobu služby typu dataSync; po vypršení import čistě ukončíme. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        ImportState.cancelRequested = true
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Druhé spuštění za běhu (dvojklepnutí) se ignoruje, jinak by běžely dva importy najednou.
+        if (running) return START_NOT_STICKY
         val job = ImportState.job
         if (job == null) {
             stopSelf()
@@ -26,6 +33,7 @@ class ImportService : Service() {
         }
         ImportState.job = null
         ImportState.cancelRequested = false
+        running = true
         createChannel()
         startForeground(NOTIF_ID, notification("Připravuji import…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         thread(name = "import") {
@@ -37,6 +45,7 @@ class ImportService : Service() {
                 publish(ImportProgress("Chyba", finished = true, summary = "Import selhal: ${e.javaClass.simpleName}: ${e.message}"))
             } finally {
                 wake.release()
+                running = false
                 stopForeground(STOP_FOREGROUND_DETACH)
                 finalNotification(ImportState.progress?.summary ?: "Hotovo")
                 stopSelf()
@@ -47,7 +56,7 @@ class ImportService : Service() {
 
     private fun run(job: ImportJob) {
         val store = SlugStore(PrefsStore(this))
-        val log = SqliteImportLog(this)
+        val log = SqliteImportLog.get(this)
         val inbox = File(Environment.getExternalStorageDirectory(), InboxFolder.NAME)
         val importer = Importer(inbox, log)
 
@@ -74,6 +83,7 @@ class ImportService : Service() {
         }
 
         val batch = BatchFolder.name(job.startedAt)
+        val copyStarted = System.currentTimeMillis()
         var copied = 0
         var failed = 0
         var consecutive = 0
@@ -82,12 +92,12 @@ class ImportService : Service() {
         for ((i, c) in toCopy.withIndex()) {
             if (ImportState.cancelRequested) { aborted = "Zrušeno uživatelem."; break }
             val name = c.planned.destName ?: continue
-            publish(ImportProgress("Kopíruji", i, toCopy.size, bytesDone, bytesTotal, name))
+            publish(ImportProgress("Kopíruji", i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStartedAt = copyStarted))
             val before = bytesDone
             val outcome = try {
                 importer.copy(job.cardUuid, batch, c, cancelled = { ImportState.cancelRequested }) { n ->
                     bytesDone += n
-                    publishThrottled(ImportProgress("Kopíruji", i, toCopy.size, bytesDone, bytesTotal, name))
+                    publishThrottled(ImportProgress("Kopíruji", i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStartedAt = copyStarted))
                 }
             } catch (e: CancellationException) {
                 aborted = "Zrušeno uživatelem."
@@ -158,6 +168,7 @@ class ImportService : Service() {
     private fun mb(b: Long) = b / (1024 * 1024)
 
     private companion object {
+        @Volatile var running = false
         const val CHANNEL = "import"
         const val NOTIF_ID = 1001
         const val MARGIN = 200L * 1024 * 1024

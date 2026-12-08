@@ -24,6 +24,8 @@ data class ImportProgress(
     val current: String = "",
     val finished: Boolean = false,
     val summary: String? = null,
+    /** Kdy začalo samotné kopírování (pro rychlost a odhad zbývajícího času), 0 = ještě ne. */
+    val copyStartedAt: Long = 0,
 )
 
 /** Sdílený stav mezi UI a službou (běží ve stejném procesu). */

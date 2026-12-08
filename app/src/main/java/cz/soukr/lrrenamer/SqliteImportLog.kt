@@ -37,6 +37,16 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         onCreate(db)
     }
 
+    companion object {
+        @Volatile private var instance: SqliteImportLog? = null
+
+        /** Jedna instance pro UI i službu, aby se souběžné zápisy a čtení řadily. */
+        fun get(context: Context): SqliteImportLog =
+            instance ?: synchronized(this) {
+                instance ?: SqliteImportLog(context.applicationContext).also { instance = it }
+            }
+    }
+
     @Synchronized
     override fun knownFingerprints(destName: String, size: Long): Set<Long> =
         readableDatabase.rawQuery(
@@ -61,6 +71,15 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
             put("imported_at", entry.importedAt)
         })
     }
+
+    @Synchronized
+    override fun deleteCard(cardUuid: String): Int =
+        writableDatabase.delete("import_log", "card_uuid=?", arrayOf(cardUuid))
+
+    @Synchronized
+    override fun countCard(cardUuid: String): Int =
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM import_log WHERE card_uuid=?", arrayOf(cardUuid))
+            .use { it.moveToFirst(); it.getInt(0) }
 
     /** Posledních [limit] záznamů jako čitelný text (nejnovější první). */
     @Synchronized

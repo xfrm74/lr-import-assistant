@@ -7,8 +7,15 @@ import androidx.compose.runtime.setValue
 
 internal sealed interface UiState {
     data object NoPermission : UiState
-    data class Ready(val message: String, val needAccess: List<RemovableVolume> = emptyList()) : UiState
+    data class Ready(
+        val inbox: String,
+        val cards: String,
+        val needAccess: List<RemovableVolume> = emptyList(),
+    ) : UiState
 }
+
+/** Probíhající načítání s průběhem; [total] = 0 znamená neurčitý průběh. */
+internal data class Busy(val text: String, val done: Int = 0, val total: Int = 0)
 
 /** Karta načtená a připravená k importu (metadata všech souborů už jsou přečtená). */
 internal class Prepared(
@@ -31,12 +38,11 @@ internal object Session {
     var lastScan by mutableStateOf<CardScan?>(null)
     var lastScanUuid by mutableStateOf<String?>(null)
     var prepared by mutableStateOf<Prepared?>(null)
-    var prepareText by mutableStateOf("")
-    var checkResult by mutableStateOf("")
+    var busy by mutableStateOf<Busy?>(null)
+    var prepareInfo by mutableStateOf("")
     var logText by mutableStateOf("")
     var confirmForce by mutableStateOf(false)
-    var lastRefresh by mutableStateOf("-")
-    var volumesInfo by mutableStateOf("")
+    var confirmDeleteLog by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()
 
     /** Výměnné svazky, pro které je [state] platný; změna znamená nové hledání. */

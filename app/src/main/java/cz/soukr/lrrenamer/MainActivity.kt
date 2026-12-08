@@ -20,12 +20,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateMap
@@ -39,17 +41,20 @@ class MainActivity : ComponentActivity() {
     private var state by Session::state
     private var lastScan by Session::lastScan
     private var lastScanUuid by Session::lastScanUuid
-    private var checkResult by Session::checkResult
     private var prepared by Session::prepared
-    private var prepareText by Session::prepareText
+    private var busy by Session::busy
+    private var prepareInfo by Session::prepareInfo
     private var logText by Session::logText
     private var confirmForce by Session::confirmForce
+    private var confirmDeleteLog by Session::confirmDeleteLog
     private val slugInputs: SnapshotStateMap<String, String> get() = Session.slugInputs
 
-    /** Zahodí výsledky starších (pomalých) skenů, když mezitím proběhl nový. */
+    /** Zahodí výsledky starších (pomalých) načtení, když mezitím proběhlo nové. */
     @Volatile private var generation = 0
 
     private val slugStore by lazy { SlugStore(PrefsStore(this)) }
+
+    private var pendingForce = false
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { startImport() }
@@ -60,109 +65,101 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
                     Column(
-                        Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
+                        Modifier.padding(20.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text(
-                            "LR Renamer ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}",
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+                        Text("LR Renamer", style = MaterialTheme.typography.headlineSmall)
                         when (val s = state) {
                             UiState.NoPermission -> {
-                                Text("Appka potřebuje přístup ke všem souborům.")
+                                Text("Appka potřebuje přístup ke všem souborům, aby mohla ukládat do složky lr-inbox.")
                                 Button(onClick = ::openPermissionSettings) { Text("Povolit") }
                             }
                             is UiState.Ready -> ReadyContent(s)
                         }
+                        Text(
+                            "Verze ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}",
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
             }
         }
     }
 
-    @androidx.compose.runtime.Composable
+    // ---------------------------------------------------------------- UI
+
+    @Composable
     private fun ReadyContent(s: UiState.Ready) {
-        Text(s.message)
-        s.needAccess.forEach { v ->
-            Button(onClick = { requestAccess(v) }) { Text("Povolit přístup ke kartě ${v.uuid}") }
-        }
-        Button(onClick = { refresh() }) { Text("Obnovit") }
-        val importRunning = ImportState.progress?.let { !it.finished } == true
-        if (!Session.volumeUuids.isNullOrEmpty()) {
-            Button(onClick = ::openEject, enabled = !importRunning) { Text("Odpojit kartu (eject)") }
-            Text(
-                if (importRunning) "Probíhá import, s odpojením počkejte, až skončí."
-                else "Appka na kartu nezapisuje. Systémové odpojení provedete v nastavení úložiště.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        Text(
-            "Poslední načtení: ${Session.lastRefresh}\nSvazky v systému:\n${Session.volumesInfo}",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
         val progress = ImportState.progress
-        if (progress != null && !progress.finished) {
-            ProgressContent(progress)
+        val importRunning = progress != null && !progress.finished
+        val prep = prepared?.takeIf { it.scan === lastScan }
+
+        Text(s.inbox, style = MaterialTheme.typography.labelMedium)
+
+        CardBlock(s, prep)
+
+        if (importRunning) {
+            ImportProgressBlock(progress!!)
         } else {
-            progress?.summary?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-            lastScan?.let { scan -> ImportSection(scan) }
+            progress?.summary?.let { summary ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Poslední import", style = MaterialTheme.typography.titleMedium)
+                        Text(summary)
+                    }
+                }
+            }
+            if (prep != null) Actions(prep)
         }
 
-        Button(onClick = { logText = SqliteImportLog(this).recent(40).joinToString("\n").ifEmpty { "Log je prázdný." } }) {
-            Text("Zobrazit log importu")
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { refresh() }, enabled = !importRunning) { Text("Obnovit") }
+            TextButton(onClick = ::toggleLog) { Text(if (logText.isEmpty()) "Log importu" else "Skrýt log") }
+            TextButton(onClick = { finishAndRemoveTask() }, enabled = !importRunning) { Text("Ukončit") }
         }
         if (logText.isNotEmpty()) Text(logText, style = MaterialTheme.typography.bodySmall)
-
-        lastScan?.let { scan ->
-            Button(onClick = { runCheck(scan) }) { Text("Přečíst všechny soubory (test)") }
-        }
-        if (checkResult.isNotEmpty()) Text(checkResult)
     }
 
-    @androidx.compose.runtime.Composable
-    private fun ProgressContent(p: ImportProgress) {
-        Text("${p.phase}: ${p.done}/${p.total}" + if (p.current.isNotEmpty()) "\n${p.current}" else "")
-        val fraction = when {
-            p.bytesTotal > 0 -> p.bytesDone.toFloat() / p.bytesTotal
-            p.total > 0 -> p.done.toFloat() / p.total
-            else -> 0f
-        }.coerceIn(0f, 1f)
-        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
-        if (p.bytesTotal > 0) Text("${p.bytesDone / (1 shl 20)} / ${p.bytesTotal / (1 shl 20)} MB")
-        Button(onClick = { ImportState.cancelRequested = true }) { Text("Zrušit") }
-    }
-
-    @androidx.compose.runtime.Composable
-    private fun ImportSection(scan: CardScan) {
-        val prep = prepared
-        if (prep == null || prep.scan !== scan) {
-            Button(onClick = { prepare(scan) }) { Text("Připravit import") }
-            if (prepareText.isNotEmpty()) Text(prepareText)
-            return
-        }
-        if (prepareText.isNotEmpty()) Text(prepareText, style = MaterialTheme.typography.bodySmall)
-        // Souhrn podle modelů; neznámé modely vyžadují slug.
-        val photoModels = prep.metas.entries.groupBy { it.value.model }
-        val videos = prep.metas.keys.count { Media.isVideo(it.extension) }
-        Text("Připraveno: ${prep.scan.files.size} souborů, z toho videí $videos")
-        var unresolved = 0
-        photoModels.forEach { (model, entries) ->
-            if (model == null) {
-                Text("(bez modelu v EXIF): ${entries.size} souborů, nelze pojmenovat a přeskočí se")
-                return@forEach
+    @Composable
+    private fun CardBlock(s: UiState.Ready, prep: Prepared?) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(s.cards.ifEmpty { "Karta" }, style = MaterialTheme.typography.titleMedium)
+                busy?.let { b ->
+                    Text(b.text, style = MaterialTheme.typography.bodyMedium)
+                    if (b.total > 0) {
+                        LinearProgressIndicator(progress = { b.done.toFloat() / b.total }, modifier = Modifier.fillMaxWidth())
+                        Text("${b.done} / ${b.total}", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+                s.needAccess.forEach { v ->
+                    Button(onClick = { requestAccess(v) }) { Text("Povolit přístup ke kartě ${v.uuid}") }
+                }
+                if (prep != null) Summary(prep)
+                if (prepareInfo.isNotEmpty()) Text(prepareInfo, style = MaterialTheme.typography.bodySmall)
             }
-            val known = slugStore.slugFor(model)
+        }
+    }
+
+    @Composable
+    private fun Summary(prep: Prepared) {
+        val byModel = prep.metas.entries.groupBy { it.value.model }.toSortedMap(compareBy { it ?: "" })
+        byModel.forEach { (model, entries) ->
+            val name = model ?: VideoModels.NO_MODEL
+            val videos = entries.count { Media.isVideo(it.key.extension) }
+            val count = "${entries.size} souborů" + if (videos > 0) ", z toho $videos videí" else ""
+            val known = model?.let { slugStore.slugFor(it) }
             if (known != null) {
-                Text("$model → $known (${entries.size})")
-            } else {
-                val typed = Slug.normalize(slugInputs[model].orEmpty())
-                if (typed == null) unresolved++
-                Text("Nový model: $model (${entries.size} souborů). Zadejte slug:")
+                Text("$name → $known · $count")
+            } else if (model != null) {
+                Text("$name · $count\nNový model, zadejte slug pro názvy souborů:")
                 OutlinedTextField(
                     value = slugInputs[model].orEmpty(),
                     onValueChange = { slugInputs[model] = it },
                     singleLine = true,
+                    label = { Text("slug") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row {
@@ -170,17 +167,34 @@ class MainActivity : ComponentActivity() {
                         TextButton(onClick = { slugInputs[model] = k }) { Text(k) }
                     }
                 }
+            } else {
+                Text("$name · $count\nNelze přečíst, neimportuje se.")
             }
         }
+        val noTime = prep.metas.values.count { it.source == TimeSource.MTIME && it.readError == null }
+        if (noTime > 0) Text("$noTime souborů nemá čas pořízení v metadatech, použije se datum souboru.", style = MaterialTheme.typography.bodySmall)
         val errors = prep.metas.values.count { it.readError != null }
-        if (errors > 0) Text("Pozor: u $errors souborů selhalo čtení metadat, ty se neimportují.")
-        Button(onClick = { onSaveClicked(force = false) }, enabled = unresolved == 0) { Text("Ulož (jen nové)") }
-        TextButton(onClick = { confirmForce = true }, enabled = unresolved == 0) {
-            Text("Ulož vše znovu (úplný backup, ignoruje log)")
+        if (errors > 0) Text("U $errors souborů selhalo čtení metadat, ty se neimportují.", style = MaterialTheme.typography.bodySmall)
+    }
+
+    @Composable
+    private fun Actions(prep: Prepared) {
+        val unresolved = unresolvedModels(prep)
+        Button(
+            onClick = { onSaveClicked(force = false) },
+            enabled = unresolved.isEmpty() && busy == null,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Ulož") }
+        if (unresolved.isNotEmpty()) Text("Doplňte slug u nových modelů.", style = MaterialTheme.typography.bodySmall)
+
+        TextButton(onClick = { confirmForce = true }, enabled = unresolved.isEmpty() && busy == null) {
+            Text("Ulož vše znovu (úplný backup)")
         }
-        TextButton(onClick = { prepare(scan, fresh = true) }) {
-            Text("Vynutit nové čtení karty (rescan bez uložených údajů)")
+        TextButton(onClick = { prepare(prep.scan, fresh = true) }, enabled = busy == null) {
+            Text("Vynutit nové čtení karty")
         }
+        TextButton(onClick = { confirmDeleteLog = true }, enabled = busy == null) { Text("Smazat log této karty") }
+
         if (confirmForce) {
             val total = prep.scan.files.sumOf { it.size }
             AlertDialog(
@@ -198,7 +212,78 @@ class MainActivity : ComponentActivity() {
                 dismissButton = { TextButton(onClick = { confirmForce = false }) { Text("Zrušit") } },
             )
         }
+        if (confirmDeleteLog) {
+            val n = SqliteImportLog.get(this).countCard(prep.cardUuid)
+            AlertDialog(
+                onDismissRequest = { confirmDeleteLog = false },
+                title = { Text("Smazat log karty?") },
+                text = {
+                    Text(
+                        "Smaže se $n záznamů logu karty ${prep.cardUuid}. Další „Ulož“ pak zkopíruje všechny soubory z karty " +
+                            "znovu. Soubory v lr-inbox se nemažou. Nelze vrátit."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmDeleteLog = false
+                        val uuid = prep.cardUuid
+                        thread {
+                            val deleted = SqliteImportLog.get(this@MainActivity).deleteCard(uuid)
+                            runOnUiThread { prepareInfo = "Smazáno $deleted záznamů logu karty $uuid."; logText = "" }
+                        }
+                    }) { Text("Smazat") }
+                },
+                dismissButton = { TextButton(onClick = { confirmDeleteLog = false }) { Text("Zrušit") } },
+            )
+        }
     }
+
+    @Composable
+    private fun ImportProgressBlock(p: ImportProgress) {
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(p.phase, style = MaterialTheme.typography.titleMedium)
+                if (p.phase == "Kopíruji" && p.bytesTotal > 0) {
+                    LinearProgressIndicator(
+                        progress = { (p.bytesDone.toFloat() / p.bytesTotal).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("Soubor ${p.done} z ${p.total}: ${p.current}")
+                    Text(transferText(p), style = MaterialTheme.typography.bodySmall)
+                } else if (p.total > 0) {
+                    LinearProgressIndicator(
+                        progress = { (p.done.toFloat() / p.total).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("${p.done} / ${p.total}")
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                Button(onClick = { ImportState.cancelRequested = true }) { Text("Zrušit") }
+            }
+        }
+    }
+
+    private fun transferText(p: ImportProgress): String {
+        val mb = 1024L * 1024
+        val base = "${p.bytesDone / mb} / ${p.bytesTotal / mb} MB"
+        val elapsed = (System.currentTimeMillis() - p.copyStartedAt) / 1000.0
+        if (p.copyStartedAt == 0L || elapsed < 3 || p.bytesDone <= 0) return base
+        val rate = p.bytesDone / elapsed
+        val remaining = ((p.bytesTotal - p.bytesDone) / rate).toLong()
+        return "$base · %.1f MB/s · zbývá %d:%02d".format(rate / mb, remaining / 60, remaining % 60)
+    }
+
+    private fun unresolvedModels(prep: Prepared): List<String> =
+        prep.metas.values.mapNotNull { it.model }.distinct()
+            .filter { slugStore.slugFor(it) == null && Slug.normalize(slugInputs[it].orEmpty()) == null }
+
+    private fun toggleLog() {
+        logText = if (logText.isNotEmpty()) "" else
+            SqliteImportLog.get(this).recent(40).joinToString("\n").ifEmpty { "Log je prázdný." }
+    }
+
+    // ---------------------------------------------------------------- životní cyklus a načítání karty
 
     // Při návratu do appky (jiná appka, zámek obrazovky) se karta znovu nečte, pokud se nic nezměnilo;
     // jinak by se zahodila už přečtená metadata.
@@ -214,109 +299,12 @@ class MainActivity : ComponentActivity() {
         return VolumeFinder.removable(this).map { it.uuid }.toSet() != shown
     }
 
-    private fun refresh(note: String? = null) {
-        if (!Environment.isExternalStorageManager()) {
-            state = UiState.NoPermission
-            return
-        }
-        val root = File(Environment.getExternalStorageDirectory(), InboxFolder.NAME)
-        val inbox = when (val r = InboxFolder(root).ensure()) {
-            is InboxFolder.Status.Existed -> "Složka existuje: ${r.dir}"
-            is InboxFolder.Status.Created -> "Složka vytvořena: ${r.dir}"
-            is InboxFolder.Status.Failed -> "Chyba: ${r.reason} (${r.dir})"
-        }
-        val header = listOfNotNull(inbox, note).joinToString("\n")
-        val gen = ++generation
-        state = UiState.Ready("$header\n\nHledám kartu…")
-
-        // Čtení karty může trvat (stovky souborů přes USB), proto mimo hlavní vlákno.
-        thread {
-            try {
-                refreshBody(gen, header)
-            } catch (e: Throwable) {
-                publish(gen, header, "Chyba při načítání: ${e.javaClass.simpleName}: ${e.message}", emptyList())
-            }
-        }
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val delayedRefresh = Runnable {
+        if (Environment.isExternalStorageManager() && ImportState.progress?.let { !it.finished } != true) refresh()
     }
-
-    private fun refreshBody(gen: Int, header: String) {
-            Session.volumesInfo = describeVolumes()
-            Session.lastRefresh = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
-            val volumes = VolumeFinder.removable(this)
-            Session.volumeUuids = volumes.map { it.uuid }.toSet()
-            // Karta, ze které byl poslední sken, už ve čtečce není: zahodit ho hned.
-            runOnUiThread { if (lastScanUuid != null && lastScanUuid !in volumes.map { it.uuid }) clearCard() }
-            if (volumes.isEmpty()) {
-                publish(gen, header, "Žádná výměnná karta.", emptyList())
-                return
-            }
-            val parts = mutableListOf<String>()
-            val needAccess = mutableListOf<RemovableVolume>()
-            val scannedOk = mutableSetOf<String>()
-            for (v in volumes) {
-                val tree = CardAccess.treeUri(this, v.uuid)
-                if (tree == null) {
-                    needAccess += v
-                    parts += "Karta ${v.uuid}: appka zatím nemá přístup. Klepněte na tlačítko níže a v systémovém " +
-                        "výběru potvrďte „Použít tuto složku“ přímo v kořeni karty.\n$HINT"
-                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
-                    continue
-                }
-                val rootNode = DocumentNode.root(contentResolver, tree)
-                val t0 = System.nanoTime()
-                val scan = try {
-                    CardScanner.scan(rootNode)
-                } catch (e: Exception) {
-                    parts += "Karta ${v.uuid}: chyba při čtení: ${e.message}"
-                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
-                    continue
-                }
-                if (scan == null) {
-                    val empty = rootNode.children().isEmpty()
-                    parts += "Karta ${v.uuid}: " + (if (empty) "je prázdná nebo už ve čtečce není.\n$HINT"
-                        else "není z fotoaparátu") + "\n${diagnose(rootNode)}"
-                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
-                } else {
-                    scannedOk += v.uuid
-                    // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).
-                    val keep = prepared?.let { it.cardUuid == v.uuid && it.signature == scan.signature() } == true
-                    if (!keep) runOnUiThread { lastScan = scan; lastScanUuid = v.uuid; prepared = null; prepareText = "" }
-                    val tList = (System.nanoTime() - t0) / 1_000_000
-                    parts += "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms), čtu ukázky…"
-                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
-                    val t1 = System.nanoTime()
-                    val cached = metadataCache().load(v.uuid)
-                    val preview = CardPreview.build(
-                        scan, slugFor = slugStore::slugFor,
-                        read = { f -> CachedMetadata.lookup(cached, f) ?: MetadataReader.read(f) },
-                    )
-                    val tMeta = (System.nanoTime() - t1) / 1_000_000
-                    parts[parts.lastIndex] =
-                        "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms, náhled ${tMeta} ms)\n\n$preview"
-                    publish(gen, header, parts.joinToString("\n\n"), needAccess)
-                    // Metadata se berou z cache; čte se jen nové nebo změněné. Bez ptaní, běží na pozadí.
-                    if (!keep) prepareBlocking(scan, v.uuid, fresh = false)
-                }
-            }
-            // Karta, ze které byl sken, se už nepodařilo načíst (bez přístupu, vyčištěná, jiný obsah).
-            runOnUiThread {
-                if (gen == generation && lastScanUuid != null && lastScanUuid !in scannedOk) clearCard()
-            }
-    }
-
-    private val HINT =
-        "Pokud v čtečce karta už není nebo jste ji vyměnili, odpojte čtečku od telefonu a zapojte ji znovu: " +
-            "Android jinak drží starý svazek."
-
-    /** Všechny svazky, jak je vidí systém (i ty, které appka nepoužije), pro ladění. */
-    private fun describeVolumes(): String =
-        getSystemService(android.os.storage.StorageManager::class.java).storageVolumes.joinToString("\n") { v ->
-            "• ${v.getDescription(this)}: uuid=${v.uuid}, stav=${v.state}, výměnné=${v.isRemovable}, primární=${v.isPrimary}"
-        }
 
     // Karta po zasunutí prochází stavy (kontrola, připojení); na změnu stavu appka sama načte kartu znovu.
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val delayedRefresh = Runnable { if (Environment.isExternalStorageManager()) refresh() }
     private val storageCallback = object : android.os.storage.StorageManager.StorageVolumeCallback() {
         override fun onStateChanged(volume: android.os.storage.StorageVolume) {
             handler.removeCallbacks(delayedRefresh)
@@ -336,52 +324,140 @@ class MainActivity : ComponentActivity() {
         getSystemService(android.os.storage.StorageManager::class.java).unregisterStorageVolumeCallback(storageCallback)
     }
 
-    /** Zahodí sken, přípravu importu i diagnostiku staré karty. */
+    private fun refresh(note: String? = null) {
+        if (!Environment.isExternalStorageManager()) {
+            state = UiState.NoPermission
+            return
+        }
+        val root = File(Environment.getExternalStorageDirectory(), InboxFolder.NAME)
+        val inbox = when (val r = InboxFolder(root).ensure()) {
+            is InboxFolder.Status.Existed, is InboxFolder.Status.Created -> "Ukládá se do ${r.dir}"
+            is InboxFolder.Status.Failed -> "Chyba: ${r.reason} (${r.dir})"
+        } + (note?.let { "\n$it" } ?: "")
+        val gen = ++generation
+        state = UiState.Ready(inbox, "", emptyList())
+        busy = Busy("Hledám kartu…")
+
+        // Čtení karty může trvat (stovky souborů přes USB), proto mimo hlavní vlákno.
+        thread {
+            try {
+                refreshBody(gen, inbox)
+            } catch (e: Throwable) {
+                publish(gen, inbox, "Chyba při načítání: ${e.javaClass.simpleName}: ${e.message}", emptyList())
+            } finally {
+                runOnUiThread { if (gen == generation) busy = null }
+            }
+        }
+    }
+
+    private fun refreshBody(gen: Int, inbox: String) {
+        val volumes = VolumeFinder.removable(this)
+        Session.volumeUuids = volumes.map { it.uuid }.toSet()
+        // Karta, ze které byl poslední sken, už ve čtečce není: zahodit ho hned.
+        runOnUiThread { if (lastScanUuid != null && lastScanUuid !in volumes.map { it.uuid }) clearCard() }
+        if (volumes.isEmpty()) {
+            publish(gen, inbox, "Žádná výměnná karta", emptyList())
+            return
+        }
+        val lines = mutableListOf<String>()
+        val needAccess = mutableListOf<RemovableVolume>()
+        val scannedOk = mutableSetOf<String>()
+        for (v in volumes) {
+            val tree = CardAccess.treeUri(this, v.uuid)
+            if (tree == null) {
+                needAccess += v
+                lines += "Karta ${v.uuid}: appka zatím nemá přístup. Klepněte na tlačítko a v systémovém výběru " +
+                    "potvrďte „Použít tuto složku“ přímo v kořeni karty.\n$HINT"
+                publish(gen, inbox, lines.joinToString("\n\n"), needAccess)
+                continue
+            }
+            val rootNode = DocumentNode.root(contentResolver, tree)
+            val scan = try {
+                CardScanner.scan(rootNode)
+            } catch (e: Exception) {
+                lines += "Karta ${v.uuid}: chyba při čtení: ${e.message}"
+                publish(gen, inbox, lines.joinToString("\n\n"), needAccess)
+                continue
+            }
+            if (scan == null) {
+                lines += "Karta ${v.uuid}: " +
+                    if (rootNode.children().isEmpty()) "je prázdná nebo už ve čtečce není.\n$HINT"
+                    else "není z fotoaparátu."
+                publish(gen, inbox, lines.joinToString("\n\n"), needAccess)
+                continue
+            }
+            scannedOk += v.uuid
+            lines += "Karta ${v.uuid} · ${scan.files.size} souborů"
+            publish(gen, inbox, lines.joinToString("\n\n"), needAccess)
+            // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).
+            val keep = prepared?.let { it.cardUuid == v.uuid && it.signature == scan.signature() } == true
+            if (!keep) {
+                runOnUiThread { lastScan = scan; lastScanUuid = v.uuid; prepared = null; prepareInfo = "" }
+                // Metadata se berou z uložených údajů; čte se jen nové nebo změněné.
+                prepareBlocking(scan, v.uuid, fresh = false)
+            }
+        }
+        // Karta, ze které byl sken, se už nepodařilo načíst (bez přístupu, vyčištěná, jiný obsah).
+        runOnUiThread {
+            if (gen == generation && lastScanUuid != null && lastScanUuid !in scannedOk) clearCard()
+        }
+    }
+
+    private val HINT =
+        "Pokud v čtečce karta už není nebo jste ji vyměnili, odpojte čtečku od telefonu a zapojte ji znovu: " +
+            "Android jinak drží starý svazek."
+
+    /** Zahodí sken a přípravu importu staré karty. */
     private fun clearCard() {
         lastScan = null
         lastScanUuid = null
         prepared = null
-        prepareText = ""
-        checkResult = ""
+        prepareInfo = ""
     }
 
-    private fun publish(gen: Int, header: String, cards: String, needAccess: List<RemovableVolume>) {
+    private fun publish(gen: Int, inbox: String, cards: String, needAccess: List<RemovableVolume>) {
         val snapshot = needAccess.toList()
         runOnUiThread {
-            if (gen == generation) state = UiState.Ready("$header\n\n$cards", snapshot)
+            if (gen == generation) state = UiState.Ready(inbox, cards, snapshot)
         }
     }
 
     private fun metadataCache() = MetadataCache(File(filesDir, "meta-cache"))
 
-    /** Připraví import: metadata z cache a dočtení jen toho, co v ní chybí. [fresh] cache karty nejdřív smaže. */
-    private fun prepare(scan: CardScan, fresh: Boolean = false) {
+    /** Znovu připraví import; [fresh] nejdřív smaže uložená metadata karty. */
+    private fun prepare(scan: CardScan, fresh: Boolean) {
         val uuid = lastScanUuid ?: return
-        prepareText = "Čtu metadata…"
         thread { prepareBlocking(scan, uuid, fresh) }
     }
 
     private fun prepareBlocking(scan: CardScan, uuid: String, fresh: Boolean) {
-        runOnUiThread { prepareText = "Čtu metadata…" }
-        val cache = metadataCache()
-        if (fresh) cache.clear(uuid)
-        val r = CachedMetadata.readAll(uuid, scan.files, cache, onProgress = { done, total ->
-            if (done % 20 == 0) runOnUiThread { prepareText = "Čtu nové soubory… $done/$total" }
-        })
-        val metas = VideoModels.resolve(r.metas)
-        runOnUiThread {
-            if (lastScan === scan) {
-                prepared = Prepared(uuid, scan, metas, scan.signature())
-                prepareText = "Z uložených údajů ${r.reused}, nově přečteno ${r.read}."
+        busy = Busy("Čtu metadata souborů…")
+        try {
+            val cache = metadataCache()
+            if (fresh) cache.clear(uuid)
+            val r = CachedMetadata.readAll(uuid, scan.files, cache, onProgress = { done, total ->
+                if (done % 10 == 0 || done == total) busy = Busy("Čtu nové soubory…", done, total)
+            })
+            val metas = VideoModels.resolve(r.metas)
+            runOnUiThread {
+                if (lastScan === scan) {
+                    prepared = Prepared(uuid, scan, metas, scan.signature())
+                    prepareInfo = if (r.read == 0) "Údaje karty načteny z paměti."
+                    else "Z paměti ${r.reused}, nově přečteno ${r.read} souborů."
+                }
             }
+        } catch (e: Throwable) {
+            runOnUiThread { prepareInfo = "Čtení metadat selhalo: ${e.javaClass.simpleName}: ${e.message}" }
+        } finally {
+            busy = null
         }
     }
 
-    private var pendingForce = false
+    // ---------------------------------------------------------------- uložení
 
     private fun onSaveClicked(force: Boolean) {
         pendingForce = force
-        if (Build_VERSION_NEEDS_NOTIFICATION_PERMISSION &&
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)   // po odpovědi se import spustí
@@ -391,6 +467,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startImport() {
+        if (ImportState.progress?.let { !it.finished } == true) return   // už běží
         val prep = prepared ?: return
         // Zapamatuj slugy zadané pro nové modely.
         slugInputs.forEach { (model, text) -> if (text.isNotBlank()) slugStore.remember(model, text) }
@@ -402,15 +479,7 @@ class MainActivity : ComponentActivity() {
         startForegroundService(Intent(this, ImportService::class.java))
     }
 
-    private fun runCheck(scan: CardScan) {
-        checkResult = "Čtu…"
-        thread {
-            val text = MetadataCheck.run(scan) { done, total ->
-                runOnUiThread { checkResult = "Čtu… $done/$total" }
-            }
-            runOnUiThread { checkResult = text }
-        }
-    }
+    // ---------------------------------------------------------------- přístup ke kartě
 
     private var pendingVolume: RemovableVolume? = null
 
@@ -431,32 +500,6 @@ class MainActivity : ComponentActivity() {
         pickTree.launch(v.volume.createOpenDocumentTreeIntent())
     }
 
-    /** Co appka na kartě skutečně vidí (pro ladění detekce). */
-    private fun diagnose(root: FsNode): String {
-        fun names(d: FsNode?): String =
-            d?.children()?.map { it.name }?.sorted()?.take(15)?.joinToString(", ") ?: "neexistuje"
-        return "  kořen: ${names(root)}\n" +
-            "  DCIM: ${names(root.child("DCIM"))}\n" +
-            "  Android SDK ${android.os.Build.VERSION.SDK_INT}"
-    }
-
-    /** Obyčejná appka kartu odpojit nemůže; otevře se systémová obrazovka úložiště, kde je „Odpojit/Vysunout". */
-    private fun openEject() {
-        val actions = listOf(
-            Settings.ACTION_MEMORY_CARD_SETTINGS,
-            Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
-            Settings.ACTION_SETTINGS,
-        )
-        for (a in actions) {
-            try {
-                startActivity(Intent(a))
-                return
-            } catch (e: android.content.ActivityNotFoundException) {
-                // zkusit další
-            }
-        }
-    }
-
     private fun openPermissionSettings() {
         startActivity(
             Intent(
@@ -464,9 +507,5 @@ class MainActivity : ComponentActivity() {
                 Uri.parse("package:$packageName"),
             )
         )
-    }
-
-    private companion object {
-        val Build_VERSION_NEEDS_NOTIFICATION_PERMISSION = android.os.Build.VERSION.SDK_INT >= 33
     }
 }

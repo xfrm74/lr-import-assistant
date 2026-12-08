@@ -17,6 +17,9 @@ object VideoModels {
         }
     }
 
+    /** Fotka bez modelu v EXIF (např. upravený JPG): slug se zadá jednou a pamatuje se. */
+    const val NO_MODEL = "(bez modelu)"
+
     fun placeholder(make: String?) = "${make?.trim()?.takeIf { it.isNotEmpty() } ?: "neznámá značka"} (video)"
 
     fun resolve(metas: Map<SourceFile, Metadata>): Map<SourceFile, Metadata> {
@@ -30,7 +33,8 @@ object VideoModels {
             .mapValues { it.value.toSet() }
 
         return metas.mapValues { (f, m) ->
-            if (!Media.isVideo(f.extension) || m.model != null || m.readError != null) m
+            if (m.model != null || m.readError != null) m
+            else if (!Media.isVideo(f.extension)) m.copy(model = NO_MODEL)
             else {
                 // Sony XAVC S videa leží vždy v PRIVATE/M4ROOT.
                 val make = m.make ?: if (f.relativePath.startsWith("PRIVATE/M4ROOT/", ignoreCase = true)) "Sony" else null
