@@ -166,7 +166,7 @@ class ImportService : Service() {
     private fun notification(text: String, done: Int, total: Int): Notification =
         Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("ImageTank")
+            .setContentTitle("LR Import Assistant")
             .setContentText(text)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
@@ -176,7 +176,7 @@ class ImportService : Service() {
     private fun finalNotification(text: String) {
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("ImageTank: import finished")
+            .setContentTitle("LR Import Assistant: import finished")
             .setContentText(text)
             .build()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID + 1, n)

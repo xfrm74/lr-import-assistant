@@ -222,7 +222,7 @@ class MainActivity : ComponentActivity() {
         val importing = screen is Screen.Importing
         val ready = screen is Screen.Ready
         TopAppBar(
-            title = { Text("ImageTank", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("LR Import Assistant", style = MaterialTheme.typography.titleLarge) },
             actions = {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -256,7 +256,7 @@ class MainActivity : ComponentActivity() {
         when (screen) {
             Screen.NoPermission -> Hero(
                 Icons.Default.Lock, "Allow file access",
-                "ImageTank needs “All files access” to save photos into Pictures/lr-inbox. It never writes to your card.",
+                "LR Import Assistant needs “All files access” to save photos into Pictures/lr-inbox. It never writes to your card.",
             )
             Screen.NoCard -> {
                 Hero(
