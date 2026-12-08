@@ -13,14 +13,14 @@ val buildTime = OffsetDateTime.now(ZoneOffset.UTC)
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'"))
 
 android {
-    namespace = "cz.soukr.lrrenamer"
+    namespace = "cz.soukr.lria"
     // Nové knihovny Compose vyžadují API 37.1 a víc (podverze se zadává přes release(...)).
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "cz.soukr.lrrenamer"
+        applicationId = "cz.soukr.lria"
         minSdk = 34
         targetSdk = 35
         versionCode = 1

@@ -4,7 +4,7 @@ Android aplikace („ukládátko", něco jako ImageTank nebo Hyperdrive), která
 
 > Aplikace je psaná pro jednoho uživatele a jeho tři až čtyři foťáky. Není to obecný nástroj.
 >
-> Technický název `cz.soukr.lrrenamer` (balíček) zůstal z doby, kdy se appka jmenovala „LR Renamer“ (a krátce „ImageTank“). Repozitář se přejmenoval na `lr-import-assistant` a složka z `lr-inbox` na `lria-inbox` (starou složku appka při spuštění sama přejmenuje, nic se nekopíruje). Změna balíčku by Androidu vypadala jako nová appka (ztratil by se log, přístupy ke kartám i nastavení).
+> Dřívější názvy: „LR Renamer“ a krátce „ImageTank“. Balíček je `cz.soukr.lria`, repozitář `lr-import-assistant`, složka fotek `lria-inbox`. Starší verze appky s balíčkem `cz.soukr.lrrenamer` je jiná appka a po přechodu se má odinstalovat (nová začíná s prázdným logem).
 
 ---
 
@@ -133,7 +133,7 @@ Verze (stav 8. 12. 2026): Android Gradle Plugin 9.5.3 (Kotlin je v něm zabudova
 
 ## 7. Komponenty: co dělá který soubor
 
-Všechno je v `app/src/main/java/cz/soukr/lrrenamer/`.
+Všechno je v `app/src/main/java/cz/soukr/lria/`.
 
 ### Karta a přístup k ní
 
