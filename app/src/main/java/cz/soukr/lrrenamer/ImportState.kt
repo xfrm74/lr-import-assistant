@@ -9,24 +9,59 @@ class ImportJob(
     val cardUuid: String,
     val files: List<SourceFile>,
     val metas: Map<SourceFile, Metadata>,
-    /** Okamžik, kdy uživatel klepl na „Ulož"; podle něj se jmenuje složka dávky. */
+    /** Okamžik, kdy uživatel klepl na „Save"; podle něj se jmenuje složka dávky. */
     val startedAt: Long,
     /** Úplný backup: ignorovat log a zkopírovat všechno znovu (do nové dávky). */
     val force: Boolean = false,
 )
 
+enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }
+
+enum class Outcome { DONE, STOPPED, NO_SPACE, CARD_PROBLEM, TIMEOUT, FAILED }
+
+/** Výsledek importu pro zobrazení (počty, důvod ukončení). */
+data class ImportResult(
+    val outcome: Outcome,
+    val batch: String?,
+    val copied: Int,
+    val duplicates: Int,
+    /** Soubory, které nešlo pojmenovat nebo přečíst (zapsané do logu chyb). */
+    val problems: Int,
+    /** Soubory, jejichž kopírování selhalo. */
+    val failed: Int,
+    val toCopy: Int,
+    val bytesNeeded: Long = 0,
+    val bytesFree: Long = 0,
+    val firstProblem: String? = null,
+    val message: String? = null,
+    val force: Boolean = false,
+    val finishedAt: Long = System.currentTimeMillis(),
+) {
+    val errors: Int get() = problems + failed
+
+    fun summaryLine(): String = when (outcome) {
+        Outcome.DONE -> "Copied $copied, skipped $duplicates duplicates" + if (errors > 0) ", $errors errors" else ""
+        Outcome.STOPPED -> "Stopped: copied $copied of $toCopy"
+        Outcome.NO_SPACE -> "Not enough space: need ${Bytes.format(bytesNeeded)}, free ${Bytes.format(bytesFree)}"
+        Outcome.CARD_PROBLEM -> "Card removed or unreadable: copied $copied of $toCopy"
+        Outcome.TIMEOUT -> "Stopped by the system: copied $copied of $toCopy"
+        Outcome.FAILED -> "Import failed: ${message ?: "unknown error"}"
+    }
+}
+
 data class ImportProgress(
-    val phase: String,
+    val phase: Phase,
     val done: Int = 0,
     val total: Int = 0,
     val bytesDone: Long = 0,
     val bytesTotal: Long = 0,
     val current: String = "",
-    val finished: Boolean = false,
-    val summary: String? = null,
     /** Kdy začalo samotné kopírování (pro rychlost a odhad zbývajícího času), 0 = ještě ne. */
     val copyStartedAt: Long = 0,
-)
+    val result: ImportResult? = null,
+) {
+    val finished: Boolean get() = phase == Phase.FINISHED
+}
 
 /** Sdílený stav mezi UI a službou (běží ve stejném procesu). */
 object ImportState {

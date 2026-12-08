@@ -15,9 +15,9 @@ class InboxFolder(private val dir: File) {
     /** Ověří, že složka existuje; pokud ne, vytvoří ji. Bezpečné volat opakovaně. */
     fun ensure(): Status = when {
         dir.isDirectory -> Status.Existed(dir)
-        dir.exists() -> Status.Failed(dir, "Existuje soubor stejného jména")
+        dir.exists() -> Status.Failed(dir, "A file with the same name already exists")
         dir.mkdirs() || dir.isDirectory -> Status.Created(dir)
-        else -> Status.Failed(dir, "Složku se nepodařilo vytvořit")
+        else -> Status.Failed(dir, "Could not create the folder")
     }
 
     companion object {

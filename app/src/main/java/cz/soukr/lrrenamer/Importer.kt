@@ -42,13 +42,13 @@ class Importer(
     /** Při [ignoreLog] se duplicity neberou v úvahu, takže se zkopíruje všechno znovu (nový úplný backup). */
     fun analyze(planned: PlannedFile, ignoreLog: Boolean = false): Candidate {
         val name = planned.destName
-            ?: return Candidate(planned, null, false, planned.problem ?: "soubor nelze pojmenovat")
+            ?: return Candidate(planned, null, false, planned.problem ?: "file cannot be named")
         return try {
             val fp = Fingerprint.compute(planned.source.source)
             val dup = !ignoreLog && fp in log.knownFingerprints(name, planned.source.size)
             Candidate(planned, fp, dup, null)
         } catch (e: Exception) {
-            Candidate(planned, null, false, "otisk selhal: ${e.javaClass.simpleName}: ${e.message}")
+            Candidate(planned, null, false, "fingerprint failed: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
@@ -88,14 +88,14 @@ class Importer(
         val p = c.planned
         val name = p.destName
         if (name == null || c.error != null) {
-            val reason = c.error ?: "soubor nelze pojmenovat"
+            val reason = c.error ?: "file cannot be named"
             recordFailure(cardUuid, c)
             return ImportOutcome.Failed(reason)
         }
         val dir = File(inbox, batch)
         val dest = File(dir, name)
         if (dest.exists()) {
-            return fail(cardUuid, c, batch, "cíl už existuje (kolize názvu v dávce), nepřepisuji")
+            return fail(cardUuid, c, batch, "target already exists (name collision in this batch), not overwriting")
         }
         val part = File(dir, "$name.part")
         try {
@@ -104,11 +104,11 @@ class Importer(
             val crc = p.source.source.openStream().use { copyWithCrc(it, part, cancelled, onBytes) }
             if (part.length() != p.source.size) {
                 part.delete()
-                return fail(cardUuid, c, batch, "velikost po kopii nesedí (${part.length()} ≠ ${p.source.size})")
+                return fail(cardUuid, c, batch, "size mismatch after copy (${part.length()} != ${p.source.size})")
             }
             if (!part.renameTo(dest)) {
                 part.delete()
-                return fail(cardUuid, c, batch, "nepodařilo se přejmenovat dočasný soubor")
+                return fail(cardUuid, c, batch, "could not rename the temporary file")
             }
             record(cardUuid, p, name, batch, crc, c.fingerprint, ImportStatus.COPIED, null)
             return ImportOutcome.Copied
@@ -126,7 +126,7 @@ class Importer(
         val buf = ByteArray(1 shl 20)
         out.outputStream().use { o ->
             while (true) {
-                if (cancelled()) throw CancellationException("zrušeno")
+                if (cancelled()) throw CancellationException("cancelled")
                 val n = input.read(buf)
                 if (n < 0) break
                 o.write(buf, 0, n)

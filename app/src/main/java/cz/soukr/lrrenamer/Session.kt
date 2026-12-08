@@ -5,13 +5,20 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
+/** Co se ví o připojené kartě (jedna z možností se zobrazí jako hlavní stav obrazovky). */
+internal sealed interface CardStatus {
+    data object Searching : CardStatus
+    data object NoCard : CardStatus
+    data class NeedAccess(val volumes: List<RemovableVolume>) : CardStatus
+    data class NotCamera(val uuid: String, val empty: Boolean) : CardStatus
+    data class Error(val message: String) : CardStatus
+    data class Found(val uuid: String, val fileCount: Int) : CardStatus
+}
+
 internal sealed interface UiState {
     data object NoPermission : UiState
-    data class Ready(
-        val inbox: String,
-        val cards: String,
-        val needAccess: List<RemovableVolume> = emptyList(),
-    ) : UiState
+    /** [notice] je jednorázové upozornění (přesunutá složka, špatně vybraná složka karty). */
+    data class Ready(val card: CardStatus, val notice: String? = null) : UiState
 }
 
 /** Probíhající načítání s průběhem; [total] = 0 znamená neurčitý průběh. */
@@ -29,6 +36,9 @@ internal class Prepared(
 internal fun CardScan.signature(): Int =
     files.fold(files.size) { acc, f -> 31 * acc + f.relativePath.hashCode() + f.size.hashCode() }
 
+/** Obsah spodního listu s logem. */
+internal data class SheetContent(val title: String, val text: String)
+
 /**
  * Stav obrazovky mimo Activity: přežije přepnutí do jiné appky, zámek obrazovky i znovuvytvoření
  * Activity (otočení). Ztratí se až se zabije proces.
@@ -39,11 +49,13 @@ internal object Session {
     var lastScanUuid by mutableStateOf<String?>(null)
     var prepared by mutableStateOf<Prepared?>(null)
     var busy by mutableStateOf<Busy?>(null)
-    var prepareInfo by mutableStateOf("")
-    var logText by mutableStateOf("")
+    var cacheInfo by mutableStateOf("")
+    var sheet by mutableStateOf<SheetContent?>(null)
     var confirmForce by mutableStateOf(false)
     var confirmForgetCard by mutableStateOf(false)
-    /** Ukončit během importu: po zastavení se appka sama zavře. */
+    /** Čas výsledku importu, který už uživatel odklikl („Save again"). */
+    var dismissedResultAt by mutableStateOf(0L)
+    /** Quit během importu: po zastavení se appka sama zavře. */
     var quitAfterStop by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()
 

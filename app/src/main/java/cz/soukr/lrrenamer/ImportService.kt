@@ -6,10 +6,8 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Environment
 import android.os.IBinder
 import android.os.PowerManager
-import java.io.File
 import java.util.concurrent.CancellationException
 import kotlin.concurrent.thread
 
@@ -36,19 +34,22 @@ class ImportService : Service() {
         ImportState.stopRequested = false
         running = true
         createChannel()
-        startForeground(NOTIF_ID, notification("Připravuji import…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        startForeground(NOTIF_ID, notification("Preparing…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         thread(name = "import") {
             val wake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lrrenamer:import").apply { acquire(6 * 60 * 60 * 1000L) }
             try {
                 run(job)
             } catch (e: Throwable) {
-                publish(ImportProgress("Chyba", finished = true, summary = "Import selhal: ${e.javaClass.simpleName}: ${e.message}"))
+                publish(ImportProgress(Phase.FINISHED, result = ImportResult(
+                    Outcome.FAILED, null, 0, 0, 0, 0, 0,
+                    message = "${e.javaClass.simpleName}: ${e.message}", force = job.force,
+                )))
             } finally {
                 wake.release()
                 running = false
                 stopForeground(STOP_FOREGROUND_DETACH)
-                finalNotification(ImportState.progress?.summary ?: "Hotovo")
+                finalNotification(ImportState.progress?.result?.summaryLine() ?: "Finished")
                 stopSelf()
             }
         }
@@ -58,27 +59,34 @@ class ImportService : Service() {
     private fun run(job: ImportJob) {
         val store = SlugStore(PrefsStore(this))
         val log = SqliteImportLog.get(this)
-        val inbox = File(Environment.getExternalStorageDirectory(), InboxFolder.NAME)
+        val inbox = InboxLocation.dir()
         val importer = Importer(inbox, log)
 
         val planned = ImportPlanner.plan(job.files, store::slugFor) { job.metas.getValue(it) }
 
-        publish(ImportProgress(if (job.force) "Příprava úplného importu" else "Kontrola duplicit", 0, planned.size))
+        publish(ImportProgress(Phase.CHECKING, 0, planned.size))
         val candidates = importer.analyzeAll(planned, ignoreLog = job.force) { done, total ->
-            publish(ImportProgress("Kontrola duplicit", done, total))
+            publish(ImportProgress(Phase.CHECKING, done, total))
         }
         val duplicates = candidates.count { it.duplicate }
         val problems = candidates.filter { it.error != null }
         problems.forEach { importer.recordFailure(job.cardUuid, it) }
         val toCopy = candidates.filter { it.copyable }
         val bytesTotal = toCopy.sumOf { it.planned.source.size }
+        val firstProblem = problems.firstOrNull()?.let { "${it.planned.source.name}: ${it.error}" }
+
+        fun result(outcome: Outcome, batch: String?, copied: Int, failed: Int, free: Long = 0, message: String? = null) =
+            ImportResult(
+                outcome, batch, copied, duplicates, problems.size, failed, toCopy.size,
+                bytesNeeded = bytesTotal, bytesFree = free, firstProblem = firstProblem,
+                message = message, force = job.force,
+            )
 
         if (toCopy.isNotEmpty()) {
             inbox.mkdirs()
             val free = inbox.usableSpace
             if (bytesTotal + MARGIN > free) {
-                publish(ImportProgress("Málo místa", finished = true, summary =
-                    "Nedostatek místa: potřeba ${mb(bytesTotal)} MB, volno ${mb(free)} MB. Nic se nekopírovalo."))
+                publish(ImportProgress(Phase.FINISHED, result = result(Outcome.NO_SPACE, null, 0, 0, free)))
                 return
             }
         }
@@ -89,46 +97,33 @@ class ImportService : Service() {
         var failed = 0
         var consecutive = 0
         var bytesDone = 0L
-        var aborted: String? = null
+        var outcome = Outcome.DONE
         for ((i, c) in toCopy.withIndex()) {
-            if (ImportState.cancelRequested) { aborted = "Import přerušen (vypršel limit služby)."; break }
-            if (ImportState.stopRequested) {
-                aborted = "Import zastaven: rozpracovaný soubor byl dokončen, další se nekopírovaly."
-                break
-            }
+            if (ImportState.cancelRequested) { outcome = Outcome.TIMEOUT; break }
+            if (ImportState.stopRequested) { outcome = Outcome.STOPPED; break }
             val name = c.planned.destName ?: continue
-            publish(ImportProgress("Kopíruji", i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStartedAt = copyStarted))
+            publish(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted))
             val before = bytesDone
-            val outcome = try {
+            val res = try {
                 importer.copy(job.cardUuid, batch, c, cancelled = { ImportState.cancelRequested }) { n ->
                     bytesDone += n
-                    publishThrottled(ImportProgress("Kopíruji", i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStartedAt = copyStarted))
+                    publishThrottled(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted))
                 }
             } catch (e: CancellationException) {
-                aborted = "Import přerušen (vypršel limit služby)."
+                outcome = Outcome.TIMEOUT
                 break
             }
-            when (outcome) {
+            when (res) {
                 ImportOutcome.Copied -> { copied++; consecutive = 0 }
                 is ImportOutcome.Failed -> {
                     failed++; consecutive++
                     bytesDone = before + c.planned.source.size
-                    if (consecutive >= 5) { aborted = "5 chyb po sobě, import přerušen (odpojená karta?)."; break }
+                    if (consecutive >= 5) { outcome = Outcome.CARD_PROBLEM; break }
                 }
                 ImportOutcome.Duplicate -> {}
             }
         }
-
-        val summary = buildString {
-            append("Dávka $batch${if (job.force) " (úplný import, log ignorován)" else ""}: zkopírováno $copied")
-            append(", duplicit přeskočeno $duplicates")
-            if (problems.isNotEmpty()) append(", nelze zpracovat ${problems.size}")
-            if (failed > 0) append(", chyb při kopírování $failed")
-            if (aborted != null) append("\n$aborted")
-            val first = problems.firstOrNull()
-            if (first != null) append("\nPrvní problém: ${first.planned.source.name}: ${first.error}")
-        }
-        publish(ImportProgress("Hotovo", copied, toCopy.size, bytesDone, bytesTotal, finished = true, summary = summary))
+        publish(ImportProgress(Phase.FINISHED, result = result(outcome, if (copied > 0 || failed > 0) batch else null, copied, failed)))
     }
 
     private var lastPublish = 0L
@@ -140,14 +135,18 @@ class ImportService : Service() {
     private fun publish(p: ImportProgress) {
         ImportState.progress = p
         if (!p.finished) {
-            val text = "${p.phase}: ${p.done}/${p.total}" + if (p.current.isNotEmpty()) " ${p.current}" else ""
+            val text = when (p.phase) {
+                Phase.CHECKING -> "Checking duplicates ${p.done}/${p.total}"
+                Phase.COPYING -> "Copying ${p.done}/${p.total} ${p.current}"
+                else -> "Preparing…"
+            }
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(text, p.done, p.total))
         }
     }
 
     private fun createChannel() {
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Import z karty", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel(CHANNEL, "Card import", NotificationManager.IMPORTANCE_LOW))
     }
 
     private fun notification(text: String, done: Int, total: Int): Notification =
@@ -163,14 +162,11 @@ class ImportService : Service() {
     private fun finalNotification(text: String) {
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("LR Renamer: import dokončen")
-            .setContentText(text.lineSequence().first())
-            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentTitle("LR Renamer: import finished")
+            .setContentText(text)
             .build()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID + 1, n)
     }
-
-    private fun mb(b: Long) = b / (1024 * 1024)
 
     private companion object {
         @Volatile var running = false

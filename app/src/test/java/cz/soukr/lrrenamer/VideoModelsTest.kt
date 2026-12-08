@@ -51,7 +51,7 @@ class VideoModelsTest {
     @Test fun unknownBrandStillGetsPlaceholder() {
         val avi = src("DCIM/100XXXXX/A.AVI")
         val out = VideoModels.resolve(mapOf(avi to Metadata(t, TimeSource.CONTAINER, null)))
-        assertEquals("neznámá značka (video)", out.getValue(avi).model)
+        assertEquals("unknown make (video)", out.getValue(avi).model)
     }
 
     @Test fun photoWithoutModelStaysWithoutModelAndIsSkipped() {
@@ -60,7 +60,7 @@ class VideoModelsTest {
         assertEquals(null, out.getValue(jpg).model)
         val plan = ImportPlanner.plan(listOf(jpg), SlugStore(MemoryStore())::slugFor) { out.getValue(it) }
         assertEquals(null, plan.single().destName)
-        assertEquals("v metadatech chybí model foťáku", plan.single().problem)
+        assertEquals("camera model missing in metadata", plan.single().problem)
     }
 
     @Test fun readErrorKeepsNoModelAndStaysUnnamed() {

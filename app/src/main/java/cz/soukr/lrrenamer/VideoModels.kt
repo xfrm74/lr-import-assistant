@@ -17,7 +17,7 @@ object VideoModels {
         }
     }
 
-    fun placeholder(make: String?) = "${make?.trim()?.takeIf { it.isNotEmpty() } ?: "neznámá značka"} (video)"
+    fun placeholder(make: String?) = "${make?.trim()?.takeIf { it.isNotEmpty() } ?: "unknown make"} (video)"
 
     fun resolve(metas: Map<SourceFile, Metadata>): Map<SourceFile, Metadata> {
         val modelsByBrand: Map<String, Set<String>> = metas.entries
