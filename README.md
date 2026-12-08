@@ -55,7 +55,7 @@ Fotky se ukládají do `Pictures/lr-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní sc
 
 ### Nedělá
 
-- **Import nikdy nezapisuje na kartu ani z ní nemaže.** Karta se při importu jen čte. Žádné „přesunout" ani „vyčistit kartu". **Jediná výjimka:** když kartu sami přejmenujete (tužka u názvu), zapíše se do kořene karty jeden malý skrytý soubor `.imagetank-name` s názvem. Funguje to jen u odemčených karet (u zamčené je místo tužky zámek).
+- **Nikdy nezapisuje na kartu ani z ní nemaže.** Karta se jen čte. Žádné „přesunout" ani „vyčistit kartu". Přezdívku karty (tužka u názvu, jen u odemčených karet; u zamčené je zámek) drží appka **jen v telefonu** podle UUID karty, nic se na kartu nezapisuje.
 - **Nepřepisuje existující soubory.** Při kolizi názvu soubor nezkopíruje a nahlásí chybu.
 - **Neupravuje obsah souborů** (nemění EXIF, nekonvertuje RAW, nemění pixely).
 - **Nemaže nic z `lr-inbox`.** Co tam je, spravujete vy a Lightroom.

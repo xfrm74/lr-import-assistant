@@ -246,7 +246,7 @@ class MainActivity : ComponentActivity() {
         when (screen) {
             Screen.NoPermission -> Hero(
                 Icons.Default.Lock, "Allow file access",
-                "ImageTank needs “All files access” to save photos into Pictures/lr-inbox. It only writes to a card if you rename it.",
+                "ImageTank needs “All files access” to save photos into Pictures/lr-inbox. It never writes to your card.",
             )
             Screen.NoCard -> {
                 Hero(
@@ -636,8 +636,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
-                        "The name is saved on this phone and written to the card (a small hidden file, .imagetank-name), " +
-                            "so it follows the card to other phones. Import never writes anything to the card.",
+                        "The name is stored only on this phone. Nothing is ever written to the card.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -648,7 +647,6 @@ class MainActivity : ComponentActivity() {
                     CardNames.set(this@MainActivity, uuid, clean)
                     if (clean.isEmpty()) Session.cardNames.remove(uuid) else Session.cardNames[uuid] = clean
                     Session.renameTarget = null
-                    saveNameToCard(uuid, clean)
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { Session.renameTarget = null }) { Text("Cancel") } },
@@ -922,10 +920,6 @@ class MainActivity : ComponentActivity() {
                 continue
             }
             scannedOk += v.uuid
-            // Název zapsaný na kartě má přednost před přezdívkou uloženou v telefonu.
-            CardNameFile.read(rootNode)?.let { fn ->
-                runOnUiThread { Session.cardNames[v.uuid] = fn; CardNames.set(this, v.uuid, fn) }
-            }
             val f = CardStatus.Found(v.uuid, scan.files.size, v.readOnly, v.volume.getDescription(this))
             found = f
             publish(gen, f, notice)
@@ -1035,42 +1029,9 @@ class MainActivity : ComponentActivity() {
         if (uri == null) {
             refresh(note = "Card selection was cancelled.")
         } else if (CardAccess.grant(this, v.uuid, uri)) {
-            pendingRename?.let { (u, n) -> if (u == v.uuid) writeNameToCard(u, n) }
-            pendingRename = null
             refresh()
         } else {
             refresh(note = "That was not the card root. Try again.")
-        }
-    }
-
-    /** Název, který čeká na udělení zápisového oprávnění ke kartě (UUID → název). */
-    private var pendingRename: Pair<String, String>? = null
-
-    /** Zapíše název na kartu (jen odemčená karta); bez zápisového oprávnění nejdřív požádá o přístup znovu. */
-    private fun saveNameToCard(uuid: String, name: String) {
-        val v = VolumeFinder.removable(this).firstOrNull { it.uuid == uuid } ?: return
-        if (v.readOnly) return
-        if (!CardAccess.canWrite(this, uuid)) {
-            pendingRename = uuid to name
-            Toast.makeText(this, "Grant access to the card again to write its name.", Toast.LENGTH_LONG).show()
-            requestAccess(v)
-        } else {
-            writeNameToCard(uuid, name)
-        }
-    }
-
-    private fun writeNameToCard(uuid: String, name: String) {
-        val tree = CardAccess.treeUri(this, uuid) ?: return
-        thread {
-            val error = CardNameFile.write(contentResolver, DocumentNode.root(contentResolver, tree), tree, name)
-            runOnUiThread {
-                Toast.makeText(
-                    this,
-                    if (error == null) "Name saved on the card and on this phone."
-                    else "Name saved on this phone only: $error",
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
         }
     }
 
