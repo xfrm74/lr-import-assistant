@@ -27,16 +27,21 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # Gradle dodá tato akce v pevné verzi (v repu je i wrapper pro lokální build).
+      # Gradle se bere z wrapperu v repu (pevná verze s kontrolním součtem), akce jen zajistí cache.
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
-        with:
-          gradle-version: 8.10.2
+
+      # Platforma, proti které se appka překládá (nové knihovny Compose vyžadují API 37.1+).
+      - name: Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-37.2" "build-tools;36.0.0"
 
       - name: Unit testy
-        run: gradle test --stacktrace
+        run: ./gradlew test --stacktrace
 
       - name: Debug APK
-        run: gradle assembleDebug --stacktrace
+        run: ./gradlew assembleDebug --stacktrace
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
