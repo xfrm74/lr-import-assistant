@@ -10,9 +10,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
-    <!-- Jen aby šlo zjistit a otevřít appku Syncthing-Fork (odkaz v nabídce zálohování). -->
+    <!-- Jen aby šlo zjistit a otevřít appku Syncthing-Fork (odkaz v nabídce zálohování) a Samsung Moje soubory (Eject card). -->
     <queries>
         <package android:name="com.github.catfriend1.syncthingandroid" />
+        <package android:name="com.sec.android.app.myfiles" />
     </queries>
 
     <application
