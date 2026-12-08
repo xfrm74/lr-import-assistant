@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
         }
 
         sheet?.let { SheetView(it) }
+        if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         Session.renameTarget?.let { RenameCardDialog(it) }
         if (confirmForce && prep != null) ConfirmSaveAll(prep)
         if (confirmForgetCard && prep != null) ConfirmForget(prep)
@@ -225,6 +226,7 @@ class MainActivity : ComponentActivity() {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (!importing) DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; refresh(manual = true) })
+                    DropdownMenuItem(text = { Text("Back up to Raspberry Pi…") }, onClick = { menu = false; Session.remoteBackup = true })
                     DropdownMenuItem(text = { Text("View log") }, onClick = { menu = false; showLog(errorsOnly = false) })
                     DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
                     if (!importing) {

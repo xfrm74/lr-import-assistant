@@ -1,0 +1,113 @@
+package cz.soukr.lrrenamer
+
+import java.io.File
+import java.util.Locale
+
+/**
+ * Výběr dávek z `lr-inbox`, které se mají zálohovat na Raspberry Pi.
+ *
+ * Appka sama nic neposílá a nemá internet. Výběr zapíše do souboru `.stignore` v `lr-inbox`
+ * a vlastní přenos dělá Syncthing, který tuto složku sdílí (Send Only). Syncthing posílá jen to,
+ * co `.stignore` nevylučuje, takže zaškrtnuté dávky se pošlou a ostatní ne.
+ */
+object RemoteBackup {
+
+    const val FILE_NAME = ".stignore"
+    const val BACKUP_NAME = ".stignore.lria-backup"
+    private const val MARKER = "# LR Import Assistant: výběr dávek k zálohování na Raspberry Pi (neupravujte ručně)"
+
+    data class Batch(val name: String, val files: Int, val bytes: Long)
+
+    /** Podsložky `lr-inbox` (dávky), nejnovější první. Skryté složky (`.stfolder` apod.) se nezobrazují. */
+    fun listBatches(inbox: File): List<Batch> =
+        inbox.listFiles { f -> f.isDirectory && !f.name.startsWith(".") }.orEmpty()
+            .sortedByDescending { it.name }
+            .map { dir ->
+                var files = 0
+                var bytes = 0L
+                dir.walkTopDown().filter { it.isFile }.forEach { files++; bytes += it.length() }
+                Batch(dir.name, files, bytes)
+            }
+
+    /** Znaky se zvláštním významem v `.stignore` se escapují, aby název dávky nikdy nezměnil pravidlo. */
+    internal fun escape(name: String): String = buildString {
+        for (c in name) {
+            if (c in "\\*?[]{}!#") append('\\')
+            append(c)
+        }
+    }
+
+    /**
+     * Obsah `.stignore`: zaškrtnuté dávky se povolí, všechno ostatní se ignoruje.
+     * Pravidla se čtou shora a první shoda vyhrává, proto je `*` až na konci.
+     */
+    fun buildIgnore(selected: Collection<String>): String = buildString {
+        appendLine(MARKER)
+        for (name in selected.toSortedSet()) {
+            require(name.isNotEmpty() && '/' !in name && name != "." && name != "..") { "Bad batch name" }
+            appendLine("!/${escape(name)}")
+            appendLine("!/${escape(name)}/**")
+        }
+        appendLine("*")
+    }
+
+    /** Které dávky jsou podle obsahu `.stignore` vybrané. Cizí soubor (bez naší značky) = nic vybráno. */
+    fun parseSelected(text: String?): Set<String> {
+        if (text == null || !text.lineSequence().any { it == MARKER }) return emptySet()
+        return text.lineSequence()
+            .filter { it.startsWith("!/") && !it.endsWith("/**") }
+            .map { unescape(it.removePrefix("!/")) }
+            .toSet()
+    }
+
+    private fun unescape(s: String): String = buildString {
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) i++
+            append(s[i]); i++
+        }
+    }
+
+    sealed interface SaveResult {
+        data class Saved(val count: Int, val keptForeign: Boolean) : SaveResult
+        data class Failed(val reason: String) : SaveResult
+    }
+
+    fun load(inbox: File): Set<String> {
+        val f = File(inbox, FILE_NAME)
+        return try { if (f.isFile) parseSelected(f.readText()) else emptySet() } catch (_: Exception) { emptySet() }
+    }
+
+    /**
+     * Zapíše výběr. Pokud v `.stignore` už je něco, co nenapsala appka, uloží se to jednou do
+     * `.stignore.lria-backup`, aby se cizí pravidla neztratila.
+     */
+    fun save(inbox: File, selected: Collection<String>): SaveResult = try {
+        val target = File(inbox, FILE_NAME)
+        var kept = false
+        if (target.isFile) {
+            val old = target.readText()
+            if (old.isNotBlank() && old.lineSequence().none { it == MARKER }) {
+                val backup = File(inbox, BACKUP_NAME)
+                if (!backup.exists()) target.copyTo(backup)
+                kept = true
+            }
+        }
+        val tmp = File(inbox, "$FILE_NAME.tmp")
+        tmp.writeText(buildIgnore(selected))
+        java.nio.file.Files.move(
+            tmp.toPath(), target.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+        )
+        SaveResult.Saved(selected.size, kept)
+    } catch (e: Exception) {
+        SaveResult.Failed("${e.javaClass.simpleName}: ${e.message}")
+    }
+
+    /** `20261208-101500` → `2026-12-08 10:15`; jiné názvy se vrátí beze změny. */
+    fun prettyName(name: String): String {
+        val m = Regex("""(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})""").matchEntire(name) ?: return name
+        val (y, mo, d, h, mi) = m.destructured
+        return String.format(Locale.ROOT, "%s-%s-%s %s:%s", y, mo, d, h, mi)
+    }
+}

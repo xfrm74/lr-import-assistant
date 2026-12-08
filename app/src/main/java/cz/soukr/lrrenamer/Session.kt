@@ -56,6 +56,7 @@ internal object Session {
     var busy by mutableStateOf<Busy?>(null)
     var cacheInfo by mutableStateOf("")
     var sheet by mutableStateOf<SheetContent?>(null)
+    var remoteBackup by mutableStateOf(false)
     var confirmForce by mutableStateOf(false)
     var confirmForgetCard by mutableStateOf(false)
     /** Čas výsledku importu, který už uživatel odklikl („Save again"). */
