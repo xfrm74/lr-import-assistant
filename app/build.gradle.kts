@@ -8,6 +8,8 @@ plugins {
 }
 
 // Identifikace buildu: v CI hash commitu z GitHubu, lokálně "local".
+// Verze appky; podle ní se jmenuje i soubor lria_<verze>.apk.
+val appVersion = "0.2"
 val gitSha = (System.getenv("GITHUB_SHA") ?: "local").take(7)
 val buildTime = OffsetDateTime.now(ZoneOffset.UTC)
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'"))
@@ -23,8 +25,8 @@ android {
         applicationId = "cz.soukr.lria"
         minSdk = 34
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = appVersion
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
@@ -63,3 +65,11 @@ dependencies {
         ).forEach { add("androidLintTool", it) }
     }
 }
+
+// Po sestavení ladicího APK vznikne kopie s čitelným názvem: app/build/outputs/lria/lria_<verze>.apk
+val copyLriaApk = tasks.register<Copy>("copyLriaApk") {
+    from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+    into(layout.buildDirectory.dir("outputs/lria"))
+    rename { "lria_$appVersion.apk" }
+}
+tasks.configureEach { if (name == "assembleDebug") finalizedBy(copyLriaApk) }
