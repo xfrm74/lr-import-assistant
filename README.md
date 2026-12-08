@@ -1,1 +1,266 @@
-# lr-renamer
+# LR Renamer
+
+Android aplikace („ukládátko", něco jako ImageTank nebo Hyperdrive), která **přenese fotky a videa z karty foťáku do telefonu, přejmenuje je a připraví je pro import do Lightroomu**. Běží na Samsungu S26 Ultra (Android 17) a karta se připojuje USB čtečkou.
+
+> Aplikace je psaná pro jednoho uživatele a jeho tři až čtyři foťáky. Není to obecný nástroj.
+
+---
+
+## Obsah
+
+1. [K čemu to je (a jak to zapadá do Lightroomu)](#1-k-čemu-to-je)
+2. [Co aplikace dělá a co ne](#2-co-aplikace-dělá-a-co-ne)
+3. [Jak vypadá jedno použití](#3-jak-vypadá-jedno-použití)
+4. [Jak se soubory pojmenovávají](#4-jak-se-soubory-pojmenovávají)
+5. [Jak se pozná, že soubor už byl uložen (duplicity)](#5-jak-se-pozná-že-soubor-už-byl-uložen)
+6. [Technologie a proč právě ty](#6-technologie-a-proč-právě-ty)
+7. [Komponenty: co dělá který soubor](#7-komponenty-co-dělá-který-soubor)
+8. [Co se ukládá a kde](#8-co-se-ukládá-a-kde)
+9. [Věci, které nás překvapily („magie" v pozadí)](#9-věci-které-nás-překvapily)
+10. [Známá omezení](#10-známá-omezení)
+11. [Sestavení, testy, instalace](#11-sestavení-testy-instalace)
+12. [Slovníček](#12-slovníček)
+
+---
+
+## 1. K čemu to je
+
+Při focení z víc foťáků mají soubory názvy jako `DSCF5086.RAF`, `DSC01234.ARW` nebo `_DSC0261.NEF`. Čísla se po 9999 snímcích opakují, foťáky se v nich nepoznají a po sloučení do jedné knihovny vzniká chaos.
+
+Aplikace ukládá soubory pod jednotným názvem
+
+```
+20190827_153012_5086_x100f.raf
+ datum  čas   snímek foťák
+```
+
+takže se v Lightroomu **řadí podle času pořízení, nekolidují a vždy je vidět, z jakého foťáku jsou**.
+
+Fotky se ukládají do `Pictures/lr-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní schránka (inbox)**: každé klepnutí na „Save" vytvoří jednu novou složku („dávku") a z ní si fotky vezmete do Lightroomu (import s kopií nebo přesunem, případně se synchronizací do počítače). Aplikace **s Lightroomem sama nemluví** a nic v něm nemění. Jen připravuje soubory.
+
+## 2. Co aplikace dělá a co ne
+
+### Dělá
+
+- Pozná, že připojená karta je **z foťáku** (složky `DCIM/100_FUJI`, `100NIKON`, `100MSDCF`…, u Sony videa `PRIVATE/M4ROOT/CLIP`).
+- U každého souboru přečte z metadat **čas pořízení** a **model foťáku** (RAW, JPG, videa).
+- Podle modelu určí **slug** (`a7c`, `d750`, `x100f`, `d90`, `g9`…). Neznámý model se zeptá jednou a pamatuje si odpověď.
+- **Zkopíruje** soubory z karty do telefonu pod novým názvem.
+- **Přeskočí to, co už uložilo dřív** (i po výměně karty nebo po smazání souborů z inboxu).
+- Umí uložit jen **posledních X dnů** (podle data pořízení), případně **všechno znovu** (úplný backup).
+- Ukazuje **průběh, rychlost a odhad zbývajícího času**, **zaplněnost telefonu** (od 80 % oranžově, od 90 % červeně) a po dokončení řekne, že **kartu můžete bezpečně vyjmout**.
+- Vede **log importu** (která karta, odkud, kam, kontrolní součet, stav) a log chyb.
+
+### Nedělá
+
+- **Nikdy nezapisuje na kartu ani z ní nemaže.** Karta se jen čte. Žádné „přesunout" ani „vyčistit kartu".
+- **Nepřepisuje existující soubory.** Při kolizi názvu soubor nezkopíruje a nahlásí chybu.
+- **Neupravuje obsah souborů** (nemění EXIF, nekonvertuje RAW, nemění pixely).
+- **Nemaže nic z `lr-inbox`.** Co tam je, spravujete vy a Lightroom.
+- **Nepracuje s cloudem ani s internetem.** Appka nemá oprávnění k síti.
+- **Nepodporuje víc uživatelů, jiné platformy ani Google Play** (instaluje se jako APK).
+- **Neodpojí kartu za vás** (Android to běžným aplikacím neumožňuje). Řekne ale, kdy se nic nezapisuje a odpojit lze.
+
+## 3. Jak vypadá jedno použití
+
+```
+ zapojíte čtečku s kartou
+          │
+          ▼
+ appka rozpozná kartu ──(poprvé)──► vyžádá přístup ke kartě (systémový výběr složky, jednou)
+          │
+          ▼
+ přečte seznam souborů a metadata (z paměti, co už zná; nové dočte)
+          │
+          ▼
+ ukáže souhrn: modely → slugy, počty, velikost, rozsah dnů, zaplněnost telefonu
+          │   (u nového modelu se zeptá na slug)
+          ▼
+ Save ──► kontrola duplicit ──► kontrola místa ──► kopírování (služba na popředí s notifikací)
+          │
+          ▼
+ „Done. Safe to remove the card" + počty (copied / skipped / errors)
+```
+
+Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings, Grant access, Refresh, Save, Stop, Done). Vedlejší akce jsou v menu vpravo nahoře: Refresh, Log, Errors, Save all again, Forget card, Quit.
+
+**Poznámka ke čtečce:** po výměně karty ve čtečce je potřeba čtečku **odpojit od telefonu a zapojit znovu**. Jinak si Android pamatuje starou kartu (viz [kapitolu 9](#9-věci-které-nás-překvapily)).
+
+## 4. Jak se soubory pojmenovávají
+
+| Druh | Formát | Příklad |
+|---|---|---|
+| Fotka (RAW i JPG) | `YYYYMMDD_HHMMSS_NNNN_slug.přípona` | `20210213_025408_6546_d90.nef` |
+| Video | stejně jako fotka | `20260901_103058_0001_a7c.mp4` |
+
+- **Čas** je čas pořízení z metadat souboru, v místním čase foťáku. U RAW+JPG dvojice mají **oba soubory stejný čas** (bere se z RAWu), aby se dvojice v Lightroomu nerozdělila.
+- **NNNN** je **posledních 4 číslice** z původního názvu: `DSCF5086` → `5086`, `DSC01234` (Sony, 5 číslic) → `1234`, `C0001.MP4` → `0001`.
+- **Slug** je malými písmeny a odvozuje se **z modelu každého souboru**, ne z celé karty (na jedné kartě mohou být dva foťáky). Výchozí: `ILCE-7CM2→a7c`, `X100F→x100f`, `NIKON D90→d90`, `NIKON D750→d750`, `Canon PowerShot G9→g9`.
+- **Přípona** je vždy malými písmeny.
+- **Fotka bez modelu v EXIF** se **přeskočí** a zapíše do logu chyb (nehádá se).
+
+## 5. Jak se pozná, že soubor už byl uložen
+
+Duplicitu určuje **log**, ne to, jestli soubor ještě leží v `lr-inbox`. Díky tomu můžete soubory po importu do Lightroomu z inboxu smazat a appka je znovu kopírovat nebude.
+
+Soubor se přeskočí **jen při shodě všech tří věcí**:
+
+1. stejný **nový název** (už obsahuje čas, číslo snímku a slug),
+2. stejná **velikost**,
+3. stejný **otisk** = kontrolní součet CRC32C z prvních a posledních 256 KB souboru.
+
+Proč tři: falešná shoda by znamenala **ztracenou fotku**, což je mnohem horší než zbytečný duplikát. Plný kontrolní součet celého souboru se počítá při kopírování a ukládá do logu (jako důkaz integrity), ale pro dedup se nepoužívá, protože by znamenal přečíst celou kartu přes USB.
+
+Když chcete znovu zkopírovat všechno (třeba jste smazal dávky): menu → **Save all again**, nebo menu → **Forget card** (smaže log a uložená data té karty a načte ji od začátku).
+
+## 6. Technologie a proč právě ty
+
+| Volba | Proč |
+|---|---|
+| **Kotlin + Jetpack Compose + Material 3** | Nativní Android. Přístup k USB, souborům a službám na pozadí je nativně nejpřímější. Compose je dnešní standard pro UI. |
+| **SAF (Storage Access Framework)** pro čtení karty | Android 17 nezpřístupňuje USB čtečku přes obyčejné cesty (`/storage/UUID`) ani s „přístupem ke všem souborům". Zkusili jsme to a nefungovalo. SAF je oficiální cesta: uživatel jednou vybere kořen karty a appka čte přes `ContentResolver`. |
+| **Oprávnění „všechny soubory"** jen pro zápis do `Pictures/lr-inbox` | Zápis do vlastní složky v běžném úložišti. Appka je jen k osobnímu použití (sideload), takže omezení Google Play nevadí. |
+| **Vlastní čtečky EXIF a videí** (ne `ExifInterface`) | Jdou testovat na počítači bez Androidu a umí přesně to, co potřebujeme (Fuji RAF, Sony ARW, Nikon NEF, Canon CR2, MOV/MP4/AVI). Ověřeno na skutečných vzorcích. |
+| **Služba na popředí** (`ForegroundService`, typ `dataSync`) | Kopírování desítek GB trvá minuty. Systém by běžný proces v pozadí zabil. Služba má notifikaci a drží procesor vzhůru. |
+| **SQLite** (bez knihoven) pro log | Jednoduchá tabulka, žádné závislosti, menší riziko rozbitého buildu než Room. |
+| **CRC32C** místo SHA-256 | Je zabudovaný v Javě, hardwarově zrychlený a pro detekci náhodných chyb a dedup úplně stačí. Rychlost řeší hlavně to, **kolik se čte**, ne hash. |
+| **Čistá logika bez Androidu** | Pojmenování, plánování, dedup, kopírování i parsery jsou psané bez závislosti na Androidu, takže je pokrývá ~100 unit testů, které běží na počítači. |
+| **GitHub Actions** | Při každém pushi se spustí testy a sestaví APK. Lokálně se dá sestavit také (viz [kapitolu 11](#11-sestavení-testy-instalace)). |
+
+Verze: Android Gradle Plugin 8.7.3, Kotlin 2.0.21, Compose BOM 2024.10.01, minSdk 34, targetSdk 35.
+
+## 7. Komponenty: co dělá který soubor
+
+Všechno je v `app/src/main/java/cz/soukr/lrrenamer/`.
+
+### Karta a přístup k ní
+
+| Soubor | Co dělá |
+|---|---|
+| `VolumeFinder.kt` | Najde připojené **výměnné svazky** (karta ve čtečce) přes `StorageManager`. |
+| `DocumentTree.kt` | Čtení karty přes **SAF**: `DocumentNode` (strom složek), `DocumentSource` (otevření souboru) a `CardAccess` (pamatuje si, ke které kartě, podle UUID, uživatel udělil přístup). |
+| `Storage.kt` | Základní **abstrakce**: `RandomReader` (čtení souboru s přeskakováním), `FileSource` (zdroj souboru), `FsNode` (uzel stromu složek). Díky tomu jedna logika funguje nad SAF i nad obyčejnými soubory (v testech). `ChannelReader` má malou cache, protože čtení po bajtech přes USB je pomalé. |
+| `CardScanner.kt` | Pozná **kartu z foťáku** a vypíše soubory k importu (`SourceFile`). Hledá složky `100_FUJI`, `100NIKON`, `100MSDCF`… a Sony klipy. K Sony videu přiřadí doprovodné XML (`C0001M01.XML`). |
+
+### Čtení metadat
+
+| Soubor | Co dělá |
+|---|---|
+| `ExifReader.kt` | **Vlastní čtečka EXIF**: JPG, RAW založený na TIFF (NEF, ARW, CR2, DNG) a Fuji RAF (JPEG uvnitř RAFu). Vrací čas pořízení, model a značku. |
+| `VideoReader.kt` | Čas a **značka/model z videa**: MOV/MP4 (blok `mvhd`, u Fuji text v `moov`), AVI (Canon, Nikon) a Sony sidecar XML (`CreationDate`, `modelName`). |
+| `MetadataReader.kt` | Spojí fotky a videa do jednoho `Metadata`. **Opakuje čtení při chybě** (USB občas vypadne) a chybu nikdy nezamění za „čas ze souboru". Také čte víc souborů **paralelně** (6 vláken), protože každý soubor přes SAF má velkou režii. |
+| `MetadataCache.kt` | **Paměť přečtených metadat** po kartách (podle UUID). Platí, dokud sedí cesta, velikost a čas změny souboru. Příště se čte jen nové a změněné, takže karta s 1500 snímky se načte okamžitě. |
+| `VideoModels.kt` | Dohledá **model videa**, který v souboru není (Canon AVI, Sony MP4 bez sidecaru): z fotek téže značky na kartě, nebo zástupný model „Canon (video)", na který se zeptá. |
+
+### Pojmenování a plánování
+
+| Soubor | Co dělá |
+|---|---|
+| `NameBuilder.kt` | Skládá **názvy souborů** a obsahuje pravidla: `NameBuilder` (formát), `FrameNumber` (posledních 4 číslice), `Slug` (normalizace), `Media` (co je video). |
+| `Slugs.kt` | `SlugStore`: **model → slug**, výchozí hodnoty plus to, co jste zadal. |
+| `PrefsStore.kt` | Ukládá slugy do `SharedPreferences`. |
+| `ImportPlanner.kt` | Pro každý soubor spočítá **nový název**. Řeší **dvojice RAW+JPG** (stejný čas), chybějící slug a model. Vrací buď název, nebo důvod, proč soubor nejde importovat. |
+| `RangeFilter.kt` | Výběr **posledních X dnů** (kalendářní dny, podle data pořízení). |
+
+### Kopírování a log
+
+| Soubor | Co dělá |
+|---|---|
+| `Fingerprint.kt` | **Otisk** souboru (CRC32C z hlavy a konce) a `BatchFolder` (název složky dávky `YYYYMMDD-HHMMSS`). |
+| `Importer.kt` | Samotné **kopírování**: kontrola duplicit, kopie do `.part`, ověření velikosti, přejmenování, CRC celého souboru, zápis do logu. Nikdy nepřepisuje. Při chybě nebo zrušení smaže nedokončený soubor. |
+| `ImportLog.kt` / `SqliteImportLog.kt` | **Log importu** v SQLite (karta, zdroj → cíl, dávka, velikost, CRC, otisk, stav, zpráva). Slouží i k deduplikaci. Rozhraní má i verzi v paměti pro testy. |
+| `ImportService.kt` | **Služba na popředí**: spojuje plánování, kontrolu duplicit a místa a kopírování. Nahlašuje průběh, umí se **zastavit po dokončení souboru** a ohlídá systémový limit délky služby. |
+| `ImportState.kt` | **Sdílený stav** mezi obrazovkou a službou (zadání, průběh, výsledek). |
+
+### Umístění a místo
+
+| Soubor | Co dělá |
+|---|---|
+| `InboxFolder.kt` | Ověří/vytvoří složku `lr-inbox`. |
+| `InboxLocation.kt` | Kde `lr-inbox` leží (`Pictures/lr-inbox`), **jednorázový přesun** ze starého umístění, **volné místo** a **úrovně zaplněnosti** (80 %, 90 %). |
+
+### Obrazovka
+
+| Soubor | Co dělá |
+|---|---|
+| `MainActivity.kt` | **Jediná obrazovka** a řízení: z toho, co víme o kartě, přípravě a importu, odvodí aktuální stav a zobrazí ho. Obsahuje i hledání karty a spouštění importu. |
+| `Session.kt` | **Stav obrazovky mimo Activity** (přežije přepnutí do jiné appky i zámek displeje). |
+| `Ui.kt` | Opakovaně použité **komponenty**: velká stavová karta, progress, dlaždice výsledků, spodní lišta, **graf zaplněnosti**. |
+| `Theme.kt` | Barvy: **dynamické** podle systému, plus zelená (úspěch) a oranžová (zaplněnost). |
+
+### Testy a build
+
+`app/src/test/…`: jednotkové testy (`./gradlew test`). `SamplesTest` ověřuje čtení na **skutečných souborech z foťáků** ze složky `samples/` (není v gitu, na jiném počítači se přeskočí). `.github/workflows/build.yml` spouští testy a build při každém pushi.
+
+## 8. Co se ukládá a kde
+
+| Co | Kde | K čemu |
+|---|---|---|
+| Fotky a videa | `Pictures/lr-inbox/YYYYMMDD-HHMMSS/` | výsledek práce |
+| Log importu | databáze `import-log.db` v datech appky | historie a duplicity |
+| Paměť metadat | `meta-cache/*.tsv` v datech appky (po UUID karty) | rychlé načtení karty |
+| Slugy a poslední volba rozsahu dnů | `SharedPreferences` | pamatování nastavení |
+| Přístup ke kartám | systém (trvalá oprávnění SAF) | nemusí se znovu potvrzovat |
+
+Odinstalace appky smaže log, paměť metadat i uložené přístupy ke kartám. **Soubory v `Pictures/lr-inbox` zůstávají.**
+
+## 9. Věci, které nás překvapily
+
+Tohle jsou věci, které nejsou z kódu vidět a které se při vývoji ukázaly:
+
+- **Android 17 nepustí aplikaci na USB čtečku „po cestě".** Svazek se hlásí jako `/mnt/media_rw/UUID` (nepřístupný) a `/storage/UUID` neexistuje. Proto SAF.
+- **Čtečka nehlásí výměnu karty.** Android pak dál drží starý svazek. Pomůže odpojit čtečku od telefonu a zapojit znovu. Appka na to upozorní.
+- **Čas ve videu není všude stejný.** Fuji MOV zapisuje místní čas, Sony MP4 čas v UTC (aplikace ho převádí do místního času telefonu, nebo použije `CreationDate` ze sidecaru XML). Nikon AVI má o sekundu jiný čas než název souboru, který jsme měli dřív.
+- **Čtení souborů přes SAF je pomalé na soubor, ne na bajt.** 1400 souborů trvalo ~90 s jednoho po druhém. Proto paralelní čtení a paměť metadat.
+- **První verze appky při výpadku čtení potichu použila čas ze souboru.** Tím by vznikly špatné názvy. Dnes se čtení zopakuje a při selhání se soubor neimportuje.
+- **Repozitář používá SHA-256 hashe v gitu.** GitHub s tím umí pracovat, ale standardní `actions/checkout` ne, takže workflow dělá checkout ručně.
+
+## 10. Známá omezení
+
+- **Kolize názvu v jedné dávce** (dva různé soubory se stejným časem, číslem a slugem): druhý se nezkopíruje a objeví se v chybách.
+- **Změna slugu** u stejného modelu (třeba `a7c` → `a7c2`) znamená jiné názvy, takže se stejné fotky zkopírují znovu.
+- **Čas Sony videa bez sidecaru** se převádí podle časové zóny telefonu. Při importu v jiné zóně než ve které se natáčelo se čas může lišit od fotek.
+- **Foťák s chybně nastavenými hodinami** dá souborům špatný čas (appka věří foťáku). Výběr „posledních X dnů" se pak řídí tímto časem.
+- **Soubory bez času v metadatech** dostanou čas ze souboru na kartě (a v souhrnu na to appka upozorní).
+- Pokud proces zemře přesně po přejmenování souboru a před zápisem do logu, příští import soubor zkopíruje do nové dávky znovu (nic se neztratí).
+- **Galerie Samsung** uvidí soubory v `Pictures/lr-inbox` (složka nemá `.nomedia`).
+- Texty v appce jsou **jen anglicky** a napevno v kódu.
+
+## 11. Sestavení, testy, instalace
+
+Lokálně je potřeba JDK 17 a Android SDK (platforma 35). Například přes Homebrew:
+
+```bash
+brew install openjdk@17 gradle@8
+brew install --cask android-commandlinetools
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17
+export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
+sdkmanager "platforms;android-35" "build-tools;35.0.0"
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+```
+
+Pak:
+
+```bash
+./gradlew test             # unit testy (běží na počítači)
+./gradlew assembleDebug    # APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+Instalace do telefonu: APK se musí dostat do telefonu (kabel + `adb install -r`, nebo přenos souboru) a povolit „Instalovat neznámé aplikace". Na Samsungu může instalaci blokovat **Auto Blocker**. Při prvním spuštění appka vyžádá „Přístup ke všem souborům" (kvůli složce `Pictures/lr-inbox`) a pro každou kartu jednorázový přístup přes systémový výběr složky (vyberte **kořen karty**).
+
+CI (`.github/workflows/build.yml`) po každém pushi spustí testy a sestaví APK jako stažitelný artefakt.
+
+## 12. Slovníček
+
+- **Lightroom (LR)**: Adobe Lightroom, katalog a editor fotek.
+- **RAW**: nezpracovaný snímek ze senzoru (`.raf` Fuji, `.arw` Sony, `.nef` Nikon, `.cr2` Canon).
+- **EXIF**: metadata uložená v souboru fotky (čas pořízení, model foťáku…).
+- **Slug**: krátká značka foťáku v názvu souboru (`a7c`, `d750`).
+- **Dávka (batch)**: jedna složka `YYYYMMDD-HHMMSS` v `lr-inbox`, vznikne jedním klepnutím na Save.
+- **Inbox**: „vstupní schránka", složka, odkud si fotky bere Lightroom.
+- **SAF**: Storage Access Framework, oficiální způsob, jak aplikace čtou soubory z míst, která jim Android sám nezpřístupní (karta ve čtečce).
+- **UUID karty**: jednoznačné číslo souborového systému karty (třeba `5B2E-A632`); podle něj appka kartu pozná.
+- **Dedup**: rozpoznání, že soubor už byl uložen, a jeho přeskočení.
+- **CRC32C**: rychlý kontrolní součet pro odhalení změny nebo chyby v datech.
+- **Služba na popředí**: Android komponenta, která smí běžet dlouho i při zavřené appce, pokud ukazuje notifikaci.
+- **Compose**: moderní způsob psaní Android obrazovek v Kotlinu.
