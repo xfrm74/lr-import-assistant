@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "lr-renamer"
+rootProject.name = "lr-import-assistant"
 include(":app")

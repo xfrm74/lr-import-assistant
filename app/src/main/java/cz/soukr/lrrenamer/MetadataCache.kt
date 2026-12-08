@@ -17,7 +17,7 @@ class MetadataCache(private val dir: File) {
         val f = file(uuid)
         if (!f.isFile) return emptyMap()
         val lines = try { f.readLines() } catch (e: Exception) { return emptyMap() }
-        if (lines.firstOrNull() != HEADER) return emptyMap()
+        if (lines.firstOrNull() != HEADER && lines.firstOrNull() != OLD_HEADER) return emptyMap()
         return lines.drop(1).mapNotNull(::parse).associateBy { it.path }
     }
 
@@ -44,7 +44,11 @@ class MetadataCache(private val dir: File) {
         null
     }
 
-    private companion object { const val HEADER = "lr-renamer-metadata-v1" }
+    private companion object {
+        const val HEADER = "lria-metadata-v1"
+        /** Dřívější značka souboru (appka se jmenovala LR Renamer); čte se dál, nová cache se zapisuje s novou. */
+        const val OLD_HEADER = "lr-renamer-metadata-v1"
+    }
 }
 
 /** Čtení metadat všech souborů s využitím [MetadataCache]: čte se jen to, co v cache není nebo se změnilo. */
