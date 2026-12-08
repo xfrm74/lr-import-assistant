@@ -1,5 +1,6 @@
 package cz.soukr.lrrenamer
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +36,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -126,19 +136,45 @@ fun CompactHero(
     }
 }
 
-/** Název karty (přezdívka nebo jmenovka · UUID) s ikonou zámku u zamčené karty a tužkou pro přejmenování. */
+/**
+ * Symbol zámku, vždy jeden ze dvou: zamčený (karta chráněná proti zápisu), nebo odemčený. Kreslí se ručně,
+ * protože odemčený zámek v základní sadě ikon není.
+ */
+@Composable
+fun LockGlyph(locked: Boolean, modifier: Modifier = Modifier.size(22.dp), tint: Color = LocalContentColor.current) {
+    val description = if (locked) "Card is write-protected (locked)" else "Card is not write-protected (unlocked)"
+    Canvas(modifier.semantics { contentDescription = description }) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Round)
+        // tělo zámku
+        drawRoundRect(tint, Offset(w * 0.16f, h * 0.46f), Size(w * 0.68f, h * 0.46f), CornerRadius(w * 0.09f))
+        // krček: u zamčeného zapadá do těla na obou stranách, u odemčeného je pravá strana vytažená nahoru
+        val shackle = Path().apply {
+            moveTo(w * 0.32f, h * 0.46f)
+            lineTo(w * 0.32f, h * 0.32f)
+            arcTo(Rect(w * 0.32f, h * 0.08f, w * 0.68f, h * 0.56f), 180f, 180f, false)
+            lineTo(w * 0.68f, if (locked) h * 0.46f else h * 0.24f)
+        }
+        drawPath(shackle, tint, style = stroke)
+    }
+}
+
+/**
+ * Název karty (přezdívka nebo jmenovka · UUID) s tužkou pro přejmenování u všech karet a symbolem zámku
+ * (zamčená / odemčená) stranou na pravém okraji.
+ */
 @Composable
 fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
-        if (readOnly) {
-            // Zamčená karta se nepřejmenovává: místo tužky je zámek.
-            Icon(Icons.Default.Lock, contentDescription = "Write-protected card", modifier = Modifier.size(18.dp))
-        } else if (onEdit != null) {
+        if (onEdit != null) {
             IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                 Icon(Icons.Default.Edit, contentDescription = "Rename card", modifier = Modifier.size(18.dp))
             }
         }
+        Spacer(Modifier.weight(1f))
+        LockGlyph(locked = readOnly)
     }
 }
 

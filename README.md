@@ -55,7 +55,7 @@ Fotky se ukládají do `Pictures/lr-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní sc
 
 ### Nedělá
 
-- **Nikdy nezapisuje na kartu ani z ní nemaže.** Karta se jen čte. Žádné „přesunout" ani „vyčistit kartu". Přezdívku karty (tužka u názvu, jen u odemčených karet; u zamčené je zámek) drží appka **jen v telefonu** podle UUID karty, nic se na kartu nezapisuje.
+- **Nikdy nezapisuje na kartu ani z ní nemaže.** Karta se jen čte. Žádné „přesunout" ani „vyčistit kartu". Přezdívku karty (tužka u názvu, jde přejmenovat každá karta) drží appka **jen v telefonu** podle UUID karty, nic se na kartu nezapisuje. Vedle názvu je symbol zámku (zamčená / odemčená karta).
 - **Nepřepisuje existující soubory.** Při kolizi názvu soubor nezkopíruje a nahlásí chybu.
 - **Neupravuje obsah souborů** (nemění EXIF, nekonvertuje RAW, nemění pixely).
 - **Nemaže nic z `lr-inbox`.** Co tam je, spravujete vy a Lightroom.
