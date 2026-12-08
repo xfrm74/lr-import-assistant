@@ -2,6 +2,7 @@ package cz.soukr.lrrenamer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -121,5 +122,22 @@ class MetadataReaderTest {
     @Test fun aviNikonTextStamp() {
         val f = file("a.avi", "RIFF....AVI nctg 2013:11:01 19:08:49 ".toByteArray())
         assertEquals(LocalDateTime.of(2013, 11, 1, 19, 8, 49), VideoReader.creationTime(f))
+    }
+
+    @Test fun exceptionIsRetriedAndThenReportedNotSilentlyMtime() {
+        var opens = 0
+        val failing = SourceFile("a.jpg", 10, 0L, object : FileSource {
+            override fun openReader(): RandomReader { opens++; throw java.io.IOException("USB výpadek") }
+            override fun openStream() = throw UnsupportedOperationException()
+        })
+        val m = MetadataReader.read(failing, java.time.ZoneOffset.UTC)
+        assertEquals(3, opens)
+        assertTrue(m.readError!!.contains("USB výpadek"))
+    }
+
+    @Test fun readAllReturnsEveryFileInParallel() {
+        val files = (1..40).map { SourceFile("f$it.jpg", 1, 0L, LocalFileSource(File("/x/$it"))) }
+        val result = MetadataReader.readAll(files, threads = 4) { Metadata(at, TimeSource.EXIF, null) }
+        assertEquals(40, result.size)
     }
 }

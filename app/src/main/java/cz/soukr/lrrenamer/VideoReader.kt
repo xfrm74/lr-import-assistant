@@ -21,14 +21,18 @@ object VideoReader {
     fun creationTime(file: File): LocalDateTime? = creationTime(LocalFileSource(file), file.extension)
 
     fun creationTime(source: FileSource, extension: String): LocalDateTime? = try {
+        creationTimeOrThrow(source, extension)
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Jako [creationTime], ale výjimky nepolyká. */
+    fun creationTimeOrThrow(source: FileSource, extension: String): LocalDateTime? =
         when (extension.lowercase()) {
             "mov", "mp4" -> source.openReader().use { mvhd(it) }
             "avi" -> source.openReader().use { avi(it) }
             else -> null
         }
-    } catch (e: Exception) {
-        null
-    }
 
     private fun mvhd(raf: RandomReader): LocalDateTime? {
         val moov = findBox(raf, 0, raf.length, "moov") ?: return null
