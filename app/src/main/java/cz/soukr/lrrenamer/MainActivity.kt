@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
             if (prepareText.isNotEmpty()) Text(prepareText)
             return
         }
+        if (prepareText.isNotEmpty()) Text(prepareText, style = MaterialTheme.typography.bodySmall)
         // Souhrn podle modelů; neznámé modely vyžadují slug.
         val photoModels = prep.metas.entries.groupBy { it.value.model }
         val videos = prep.metas.keys.count { Media.isVideo(it.extension) }
@@ -159,6 +160,7 @@ class MainActivity : ComponentActivity() {
         val errors = prep.metas.values.count { it.readError != null }
         if (errors > 0) Text("Pozor: u $errors souborů selhalo čtení metadat, ty se neimportují.")
         Button(onClick = ::onSaveClicked, enabled = unresolved == 0) { Text("Ulož") }
+        TextButton(onClick = { prepare(scan, fresh = true) }) { Text("Znovu přečíst metadata (bez uložených)") }
     }
 
     // Při návratu do appky (jiná appka, zámek obrazovky) se karta znovu nečte, pokud se nic nezměnilo;
@@ -226,20 +228,24 @@ class MainActivity : ComponentActivity() {
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 } else {
                     scannedOk += v.uuid
-                    runOnUiThread {
-                        // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).
-                        val keep = prepared?.let { it.cardUuid == v.uuid && it.signature == scan.signature() } == true
-                        if (!keep) { lastScan = scan; lastScanUuid = v.uuid; prepared = null; prepareText = "" }
-                    }
+                    // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).
+                    val keep = prepared?.let { it.cardUuid == v.uuid && it.signature == scan.signature() } == true
+                    if (!keep) runOnUiThread { lastScan = scan; lastScanUuid = v.uuid; prepared = null; prepareText = "" }
                     val tList = (System.nanoTime() - t0) / 1_000_000
                     parts += "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms), čtu ukázky…"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                     val t1 = System.nanoTime()
-                    val preview = CardPreview.build(scan, slugFor = slugStore::slugFor)
+                    val cached = metadataCache().load(v.uuid)
+                    val preview = CardPreview.build(
+                        scan, slugFor = slugStore::slugFor,
+                        read = { f -> CachedMetadata.lookup(cached, f) ?: MetadataReader.read(f) },
+                    )
                     val tMeta = (System.nanoTime() - t1) / 1_000_000
                     parts[parts.lastIndex] =
                         "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms, náhled ${tMeta} ms)\n\n$preview"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
+                    // Metadata se berou z cache; čte se jen nové nebo změněné. Bez ptaní, běží na pozadí.
+                    if (!keep) prepareBlocking(scan, v.uuid, fresh = false)
                 }
             }
             // Karta, ze které byl sken, se už nepodařilo načíst (bez přístupu, vyčištěná, jiný obsah).
@@ -265,19 +271,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Přečte metadata všech souborů (paralelně), aby šlo zjistit modely a naplánovat názvy. */
-    private fun prepare(scan: CardScan) {
+    private fun metadataCache() = MetadataCache(File(filesDir, "meta-cache"))
+
+    /** Připraví import: metadata z cache a dočtení jen toho, co v ní chybí. [fresh] cache karty nejdřív smaže. */
+    private fun prepare(scan: CardScan, fresh: Boolean = false) {
         val uuid = lastScanUuid ?: return
         prepareText = "Čtu metadata…"
-        thread {
-            val metas = VideoModels.resolve(MetadataReader.readAll(scan.files, onProgress = { done, total ->
-                if (done % 20 == 0) runOnUiThread { prepareText = "Čtu metadata… $done/$total" }
-            }))
-            runOnUiThread {
-                if (lastScan === scan) {
-                    prepared = Prepared(uuid, scan, metas, scan.signature())
-                    prepareText = ""
-                }
+        thread { prepareBlocking(scan, uuid, fresh) }
+    }
+
+    private fun prepareBlocking(scan: CardScan, uuid: String, fresh: Boolean) {
+        runOnUiThread { prepareText = "Čtu metadata…" }
+        val cache = metadataCache()
+        if (fresh) cache.clear(uuid)
+        val r = CachedMetadata.readAll(uuid, scan.files, cache, onProgress = { done, total ->
+            if (done % 20 == 0) runOnUiThread { prepareText = "Čtu nové soubory… $done/$total" }
+        })
+        val metas = VideoModels.resolve(r.metas)
+        runOnUiThread {
+            if (lastScan === scan) {
+                prepared = Prepared(uuid, scan, metas, scan.signature())
+                prepareText = "Z uložených údajů ${r.reused}, nově přečteno ${r.read}."
             }
         }
     }
