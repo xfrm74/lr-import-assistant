@@ -240,4 +240,70 @@ class ImporterTest {
         assertFalse(File(inbox, "B1/x.arw.part").exists())
         assertEquals(ImportStatus.ERROR, log.entries.single().status)
     }
+
+    /** Zdroj, jehož stream selže při čtení prvních [failOpens]-krát (výpadek čtečky uprostřed kopírování). */
+    private fun dropoutSource(failOpens: Int, bytes: ByteArray, counter: IntArray = IntArray(1)): PlannedFile {
+        val f = tmp.newFile().also { it.writeBytes(bytes) }
+        val src = object : FileSource {
+            override fun openReader(): RandomReader = LocalFileSource(f).openReader()
+            override fun openStream(): InputStream = object : InputStream() {
+                val real = f.inputStream()
+                val fail = counter[0]++ < failOpens
+                override fun read(): Int = throw IOException("unused")
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    if (fail) throw IOException("read failed: EIO (I/O error)")
+                    return real.read(b, off, len)
+                }
+                override fun close() = real.close()
+            }
+        }
+        return PlannedFile(SourceFile("DCIM/100/A.ARW", bytes.size.toLong(), 5L, src), "20260901_100000_0391_a7c.arw", TimeSource.EXIF, "X")
+    }
+
+    private fun quick(waits: Int = 2) =
+        Importer(inbox, log, retryDelayMs = 0, copyRetryDelaysMs = listOf(0L, 0L), waitRounds = waits) { 1000L }
+
+    @Test fun copyRetriesAfterShortDropoutAndLogsOnlySuccess() {
+        val bytes = ByteArray(3000) { it.toByte() }
+        val p = dropoutSource(failOpens = 2, bytes = bytes)
+        val imp = quick()
+        val c = imp.analyze(p)
+        var net = 0L
+        assertEquals(ImportOutcome.Copied, imp.copy("U", "20260908-010000", c) { net += it })
+        assertEquals(3000L, net)                                       // neúspěšné pokusy se nezapočítaly
+        assertEquals(listOf(ImportStatus.COPIED), log.entries.map { it.status })
+        assertFalse(File(inbox, "20260908-010000").listFiles().orEmpty().any { it.name.endsWith(".part") })
+    }
+
+    @Test fun copyWaitsForCardWhenQuickRetriesAreNotEnough() {
+        val p = dropoutSource(failOpens = 3, bytes = ByteArray(2000) { 5 })
+        val imp = quick()
+        val c = imp.analyze(p)
+        val rounds = mutableListOf<Int>()
+        val out = imp.copy("U", "20260908-010000", c, recover = { rounds += it; true })
+        assertEquals(ImportOutcome.Copied, out)
+        assertEquals(listOf(0), rounds)
+    }
+
+    @Test fun copyGivesUpWhenRecoverSaysNo() {
+        val p = dropoutSource(failOpens = 99, bytes = ByteArray(2000) { 5 })
+        val imp = quick()
+        val c = imp.analyze(p)
+        val out = imp.copy("U", "20260908-010000", c, recover = { false })
+        assertTrue(out is ImportOutcome.Failed)
+        assertTrue((out as ImportOutcome.Failed).reason.contains("after 3 attempts"))
+        assertEquals(listOf(ImportStatus.ERROR), log.entries.map { it.status })
+        assertFalse(File(inbox, "20260908-010000").listFiles().orEmpty().any { it.name.endsWith(".part") })
+    }
+
+    @Test fun copyStopsAfterAllWaitRounds() {
+        val p = dropoutSource(failOpens = 99, bytes = ByteArray(2000) { 5 })
+        val imp = quick(waits = 2)
+        val c = imp.analyze(p)
+        var calls = 0
+        val out = imp.copy("U", "20260908-010000", c, recover = { calls++; true })
+        assertTrue(out is ImportOutcome.Failed)
+        assertEquals(2, calls)
+        assertTrue((out as ImportOutcome.Failed).reason.contains("after 5 attempts"))
+    }
 }

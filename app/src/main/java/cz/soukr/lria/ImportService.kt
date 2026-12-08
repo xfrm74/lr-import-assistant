@@ -63,6 +63,7 @@ class ImportService : Service() {
         val log = SqliteImportLog.get(this)
         val inbox = InboxLocation.dir()
         val importer = Importer(inbox, log)
+        cardGone = false
 
         val allPlanned = ImportPlanner.plan(job.files, store::slugFor) { job.metas.getValue(it) }
         // Jen zvolený rozsah dnů; ostatní soubory se nechají na kartě a nehlásí se jako chyby.
@@ -119,7 +120,10 @@ class ImportService : Service() {
             publish(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted))
             val before = bytesDone
             val res = try {
-                importer.copy(job.cardUuid, batch, c, cancelled = { ImportState.cancelRequested }) { n ->
+                importer.copy(
+                    job.cardUuid, batch, c, cancelled = { ImportState.cancelRequested },
+                    recover = { awaitCard(c, i + 1, toCopy.size, bytesDone, bytesTotal, copyStarted) },
+                ) { n ->
                     bytesDone += n
                     publishThrottled(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted))
                 }
@@ -132,12 +136,36 @@ class ImportService : Service() {
                 is ImportOutcome.Failed -> {
                     failed++; consecutive++
                     bytesDone = before + c.planned.source.size
-                    if (consecutive >= 5) { outcome = Outcome.CARD_PROBLEM; break }
+                    if (cardGone || consecutive >= 5) { outcome = Outcome.CARD_PROBLEM; break }
                 }
                 ImportOutcome.Duplicate -> {}
             }
         }
         publish(ImportProgress(Phase.FINISHED, result = result(outcome, if (copied > 0 || failed > 0) batch else null, copied, failed)))
+    }
+
+    /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
+    private var cardGone = false
+
+    /**
+     * Čeká (nejvýš [CARD_WAIT_MS]), až bude karta zase čitelná. USB čtečka na chvíli vypadne a vrátí se sama
+     * nebo po přepojení. Vrací `true`, když karta odpovídá; `false`, když se import ruší/zastavuje nebo čas vypršel.
+     */
+    private fun awaitCard(c: Candidate, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long): Boolean {
+        if (cardGone) return false
+        val deadline = System.currentTimeMillis() + CARD_WAIT_MS
+        while (System.currentTimeMillis() < deadline) {
+            if (ImportState.cancelRequested || ImportState.stopRequested) return false
+            publish(ImportProgress(Phase.COPYING, index, total, bytesDone, bytesTotal, "Waiting for the card… check the reader", startedAt))
+            val readable = try {
+                c.planned.source.source.openStream().use { it.read(ByteArray(4096)) }
+                true
+            } catch (_: Exception) { false }
+            if (readable) return true
+            Thread.sleep(3_000)
+        }
+        cardGone = true
+        return false
     }
 
     private var lastPublish = 0L
@@ -187,5 +215,6 @@ class ImportService : Service() {
         const val CHANNEL = "import"
         const val NOTIF_ID = 1001
         const val MARGIN = 200L * 1024 * 1024
+        const val CARD_WAIT_MS = 120_000L
     }
 }

@@ -2,6 +2,7 @@ package cz.soukr.lria
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
@@ -44,6 +45,10 @@ class Importer(
     private val log: ImportLog,
     /** Pauza mezi opakovanými pokusy o přečtení souboru z karty. */
     private val retryDelayMs: Long = 150,
+    /** Pauzy mezi rychlými opakováními kopírování jednoho souboru po chybě čtení z karty. */
+    private val copyRetryDelaysMs: List<Long> = listOf(2_000L, 5_000L),
+    /** Kolikrát se po rychlých pokusech ještě čeká na návrat karty (viz `recover` v [copy]). */
+    private val waitRounds: Int = 2,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Při [ignoreLog] se duplicity neberou v úvahu, takže se zkopíruje všechno znovu (nový úplný backup). */
@@ -110,6 +115,11 @@ class Importer(
         batch: String,
         c: Candidate,
         cancelled: () -> Boolean = { false },
+        /**
+         * Volá se po vyčerpání rychlých opakování při chybě čtení z karty; má počkat, až bude karta zase čitelná,
+         * a vrátit `true` (zkusit znovu), nebo `false` (vzdát to). Parametr je pořadí čekání od 0.
+         */
+        recover: (round: Int) -> Boolean = { false },
         onBytes: (Long) -> Unit = {},
     ): ImportOutcome {
         if (c.duplicate) return ImportOutcome.Duplicate
@@ -126,35 +136,62 @@ class Importer(
             return fail(cardUuid, c, batch, "target already exists (name collision in this batch), not overwriting")
         }
         val part = File(dir, "$name.part")
-        try {
-            dir.mkdirs()
-            part.delete()
-            val crc = p.source.source.openStream().use { copyWithCrc(it, part, cancelled, onBytes) }
-            if (part.length() != p.source.size) {
-                part.delete()
-                return fail(cardUuid, c, batch, "size mismatch after copy (${part.length()} != ${p.source.size})")
-            }
-            // Co je na disku, musí odpovídat tomu, co se přečetlo z karty (jinak by log tvrdil „zkopírováno" u vadné kopie).
-            if (crcOfFile(part) != crc) {
-                part.delete()
-                return fail(cardUuid, c, batch, "verification failed: the copy on the phone differs from the data read from the card")
-            }
-            // Přesun bez přepsání: když cíl mezitím vznikl, selže místo tichého přepsání.
+        var failures = 0
+        while (true) {
+            var written = 0L
             try {
-                Files.move(part.toPath(), dest.toPath())
-            } catch (e: FileAlreadyExistsException) {
+                dir.mkdirs()
                 part.delete()
-                return fail(cardUuid, c, batch, "target appeared during the copy, not overwriting")
+                val crc = p.source.source.openStream().use {
+                    copyWithCrc(it, part, cancelled) { n -> written += n; onBytes(n) }
+                }
+                if (part.length() != p.source.size) {
+                    part.delete()
+                    return fail(cardUuid, c, batch, "size mismatch after copy (${part.length()} != ${p.source.size})")
+                }
+                // Co je na disku, musí odpovídat tomu, co se přečetlo z karty (jinak by log tvrdil „zkopírováno" u vadné kopie).
+                if (crcOfFile(part) != crc) {
+                    part.delete()
+                    return fail(cardUuid, c, batch, "verification failed: the copy on the phone differs from the data read from the card")
+                }
+                // Přesun bez přepsání: když cíl mezitím vznikl, selže místo tichého přepsání.
+                try {
+                    Files.move(part.toPath(), dest.toPath())
+                } catch (e: FileAlreadyExistsException) {
+                    part.delete()
+                    return fail(cardUuid, c, batch, "target appeared during the copy, not overwriting")
+                }
+                record(cardUuid, p, name, batch, crc, c.fingerprint, ImportStatus.COPIED, null)
+                return ImportOutcome.Copied
+            } catch (e: CancellationException) {
+                part.delete()
+                throw e
+            } catch (e: IOException) {
+                part.delete()
+                onBytes(-written)       // nedokončený pokus se nezapočítává do průběhu
+                val retriable = !isNoSpace(e)
+                if (retriable && failures < copyRetryDelaysMs.size) {
+                    val d = copyRetryDelaysMs[failures]
+                    if (d > 0) Thread.sleep(d)
+                } else if (retriable && failures < copyRetryDelaysMs.size + waitRounds &&
+                    recover(failures - copyRetryDelaysMs.size)
+                ) {
+                    // karta se vrátila, zkusí se znovu
+                } else {
+                    val attempts = failures + 1
+                    return fail(cardUuid, c, batch, "${describe(e)}" + if (attempts > 1) " (after $attempts attempts)" else "")
+                }
+                failures++
+            } catch (e: Exception) {
+                part.delete()
+                return fail(cardUuid, c, batch, "${e.javaClass.simpleName}: ${e.message}")
             }
-            record(cardUuid, p, name, batch, crc, c.fingerprint, ImportStatus.COPIED, null)
-            return ImportOutcome.Copied
-        } catch (e: CancellationException) {
-            part.delete()
-            throw e
-        } catch (e: Exception) {
-            part.delete()
-            return fail(cardUuid, c, batch, "${e.javaClass.simpleName}: ${e.message}")
         }
+    }
+
+    private fun isNoSpace(e: Exception): Boolean {
+        val m = e.message.orEmpty()
+        return "ENOSPC" in m || "No space left" in m
     }
 
     private fun copyWithCrc(input: InputStream, out: File, cancelled: () -> Boolean, onBytes: (Long) -> Unit): Long {
