@@ -197,6 +197,10 @@ fun StorageCard(space: StorageSpace, adding: Long = 0, addingNote: String = "aft
 }
 
 object Fmt {
+    /** `NIKON D750 · 5B2E-A632`, nebo jen UUID, když jmenovka chybí. */
+    fun cardLabel(name: String?, uuid: String?): String =
+        listOfNotNull(name?.trim()?.takeIf { it.isNotEmpty() }, uuid).joinToString(" · ")
+
     /** `1284` → `1 284` (nezlomitelná mezera), čte se lépe než čárka. */
     fun num(n: Int): String = n.toString().reversed().chunked(3).joinToString(" ").reversed()
 

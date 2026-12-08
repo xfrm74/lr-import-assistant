@@ -78,7 +78,7 @@ private sealed interface Screen {
     data object NoCard : Screen
     data class NeedAccess(val volumes: List<RemovableVolume>) : Screen
     data class Problem(val title: String, val body: String, val tone: Tone) : Screen
-    data object Scanning : Screen
+    data class Scanning(val card: CardStatus.Found?) : Screen
     data class Ready(val prep: Prepared, val card: CardStatus.Found) : Screen
     data class Importing(val progress: ImportProgress) : Screen
     data class Finished(val result: ImportResult) : Screen
@@ -151,8 +151,8 @@ class MainActivity : ComponentActivity() {
                     "${card.message}\nThe card may be damaged or the reader lost power. Reconnect the reader and tap Refresh.",
                     Tone.Error,
                 )
-                CardStatus.Searching -> Screen.Scanning
-                is CardStatus.Found -> if (prep != null) Screen.Ready(prep, card) else Screen.Scanning
+                CardStatus.Searching -> Screen.Scanning(null)
+                is CardStatus.Found -> if (prep != null) Screen.Ready(prep, card) else Screen.Scanning(card)
             }
         }
 
@@ -248,8 +248,7 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Last import", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                listOfNotNull(r.cardName?.trim()?.takeIf { it.isNotEmpty() }, r.cardUuid).joinToString(" · ")
-                                    .ifEmpty { "Unknown card" },
+                                Fmt.cardLabel(r.cardName, r.cardUuid).ifEmpty { "Unknown card" },
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(r.summaryLine(), style = MaterialTheme.typography.bodyMedium)
@@ -271,7 +270,7 @@ class MainActivity : ComponentActivity() {
                 if (screen.tone == Tone.Error) Icons.Default.Warning else Icons.Default.Info,
                 screen.title, screen.body, screen.tone,
             )
-            Screen.Scanning -> ScanningBody()
+            is Screen.Scanning -> ScanningBody(screen.card)
             is Screen.Ready -> ReadyBody(screen, space)
             is Screen.Importing -> ImportingBody(screen.progress, space)
             is Screen.Finished -> FinishedBody(screen.result)
@@ -279,9 +278,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ScanningBody() {
+    private fun ScanningBody(card: CardStatus.Found?) {
         val b = busy
-        Hero(Icons.Default.Refresh, "Reading card…", "Reading photo metadata. Nothing is written to the card.") {
+        Hero(
+            Icons.Default.Refresh, "Reading card…",
+            (card?.let { Fmt.cardLabel(it.name, it.uuid) + "\n" } ?: "") +
+                "Reading photo metadata. Nothing is written to the card.",
+        ) {
             if (b != null && b.total > 0) {
                 Text("${Fmt.num(b.done)} / ${Fmt.num(b.total)}", style = MaterialTheme.typography.displaySmall)
                 ThickProgress(b.done.toFloat() / b.total, "Reading metadata, ${b.done * 100 / b.total} percent")
@@ -305,9 +308,9 @@ class MainActivity : ComponentActivity() {
             if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
             else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
             (if (tight)
-                "Card ${prep.cardUuid}. Not enough free space for everything on the card; " +
+                "Card ${Fmt.cardLabel(s.card.name, prep.cardUuid)}. Not enough free space for everything on the card; " +
                     "files already saved are skipped, so it may still fit."
-            else "Card ${prep.cardUuid}") +
+            else "Card ${Fmt.cardLabel(s.card.name, prep.cardUuid)}") +
                 (if (s.card.readOnly) "\nWrite-protected (locked) card: that is fine, the app only reads." else ""),
             if (tight) Tone.Warning else Tone.Neutral,
         )
@@ -517,7 +520,7 @@ class MainActivity : ComponentActivity() {
                         Text(if (screen.volumes.size > 1) "Grant access: ${v.uuid}" else "Grant access")
                     }
                 }
-                Screen.Scanning -> Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Save") }
+                is Screen.Scanning -> Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Save") }
                 is Screen.Ready -> {
                     val unresolved = unresolvedModels(screen.prep)
                     val sel = selected(screen.prep)
@@ -784,7 +787,7 @@ class MainActivity : ComponentActivity() {
                 continue
             }
             scannedOk += v.uuid
-            val f = CardStatus.Found(v.uuid, scan.files.size, v.readOnly)
+            val f = CardStatus.Found(v.uuid, scan.files.size, v.readOnly, v.volume.getDescription(this))
             found = f
             publish(gen, f, notice)
             // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).
