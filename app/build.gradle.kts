@@ -8,8 +8,13 @@ plugins {
 }
 
 // Identifikace buildu: v CI hash commitu z GitHubu, lokálně "local".
-// Verze appky; podle ní se jmenuje i soubor lria_<verze>.apk.
-val appVersion = "0.2"
+// Verze appky = <hlavní>.<číslo sestavení>, číslo sestavení je počet commitů (roste samo).
+// Podle ní se jmenuje i soubor lria_<verze>.apk. Hlavní číslo se mění jen při větší změně.
+val appMajor = "0.2"
+val buildNumber = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(0)
+val appVersion = "$appMajor.$buildNumber"
 val gitSha = (System.getenv("GITHUB_SHA") ?: "local").take(7)
 val buildTime = OffsetDateTime.now(ZoneOffset.UTC)
     .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC'"))
@@ -25,7 +30,7 @@ android {
         applicationId = "cz.soukr.lria"
         minSdk = 34
         targetSdk = 35
-        versionCode = 2
+        versionCode = maxOf(buildNumber, 1)
         versionName = appVersion
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")

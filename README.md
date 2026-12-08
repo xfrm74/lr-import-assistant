@@ -245,7 +245,7 @@ Pak:
 
 ```bash
 ./gradlew test             # unit testy (běží na počítači)
-./gradlew assembleDebug    # APK: app/build/outputs/lria/lria_<verze>.apk (verze je appVersion v app/build.gradle.kts)
+./gradlew assembleDebug    # APK: app/build/outputs/lria/lria_<verze>.apk (verze 0.2.<počet commitů>, hlavní číslo je appMajor v app/build.gradle.kts)
 ```
 
 Instalace do telefonu: APK se musí dostat do telefonu (kabel + `adb install -r`, nebo přenos souboru) a povolit „Instalovat neznámé aplikace". Na Samsungu může instalaci blokovat **Auto Blocker**. Při prvním spuštění appka vyžádá „Přístup ke všem souborům" (kvůli složce `Pictures/lria-inbox`) a pro každou kartu jednorázový přístup přes systémový výběr složky (vyberte **kořen karty**).
