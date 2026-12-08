@@ -15,6 +15,8 @@ class ImportJob(
     val force: Boolean = false,
     /** Jen soubory pořízené v posledních N dnech (kalendářních), `null` = všechny. */
     val sinceDays: Int? = null,
+    /** Jmenovka svazku, jak ji vidí systém (např. „NIKON D750"); jen pro zobrazení. */
+    val cardName: String? = null,
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }
@@ -41,6 +43,7 @@ data class ImportResult(
     val outOfRange: Int = 0,
     /** Karta, ze které se importovalo; po jejím vyjmutí se výsledek automaticky odloží. */
     val cardUuid: String? = null,
+    val cardName: String? = null,
     val finishedAt: Long = System.currentTimeMillis(),
 ) {
     val errors: Int get() = problems + failed

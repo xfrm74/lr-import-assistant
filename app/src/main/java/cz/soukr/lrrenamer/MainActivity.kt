@@ -243,11 +243,22 @@ class MainActivity : ComponentActivity() {
                         "If the card is in the reader but not detected, unplug the reader from the phone and plug it in again.",
                 )
                 StorageCard(space)
-                ImportState.progress?.result?.let {
+                ImportState.progress?.result?.let { r ->
                     Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Last import", style = MaterialTheme.typography.titleSmall)
-                            Text(it.summaryLine(), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                listOfNotNull(r.cardName?.trim()?.takeIf { it.isNotEmpty() }, r.cardUuid).joinToString(" · ")
+                                    .ifEmpty { "Unknown card" },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(r.summaryLine(), style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(java.util.Date(r.finishedAt)) +
+                                    (r.batch?.let { " · Pictures/lr-inbox/$it" } ?: ""),
+                                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -866,6 +877,7 @@ class MainActivity : ComponentActivity() {
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
+            cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
         startForegroundService(Intent(this, ImportService::class.java))
