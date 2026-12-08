@@ -89,6 +89,23 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
             arrayOf(cardUuid, sourcePath, size.toString(), message.orEmpty()),
         ).use { it.moveToFirst() }
 
+    /** Posledních [limit] záznamů jako data (nejnovější první), pro přehledné zobrazení. */
+    @Synchronized
+    fun rows(limit: Int, errorsOnly: Boolean = false): List<LogRow> {
+        val where = if (errorsOnly) "WHERE status='ERROR' " else ""
+        return readableDatabase.rawQuery(
+            "SELECT imported_at, card_uuid, source_path, batch, dest_name, status, message " +
+                "FROM import_log ${where}ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.toString()),
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    add(LogRow(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getString(5), c.getString(6)))
+                }
+            }
+        }
+    }
+
     /** Posledních [limit] záznamů jako čitelný text (nejnovější první). */
     @Synchronized
     fun recent(limit: Int, errorsOnly: Boolean = false): List<String> {

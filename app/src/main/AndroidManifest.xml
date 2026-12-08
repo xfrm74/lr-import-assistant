@@ -12,7 +12,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="LR Renamer"
+        android:label="ImageTank"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service
             android:name=".ImportService"

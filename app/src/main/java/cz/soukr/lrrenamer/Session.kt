@@ -42,8 +42,8 @@ internal class Prepared(
 internal fun CardScan.signature(): Int =
     files.fold(files.size) { acc, f -> 31 * acc + f.relativePath.hashCode() + f.size.hashCode() }
 
-/** Obsah spodního listu s logem. */
-internal data class SheetContent(val title: String, val text: String)
+/** Obsah spodního listu s logem: strukturované řádky plus celý text ke zkopírování. */
+internal data class SheetContent(val title: String, val rows: List<LogRow>, val copyText: String)
 
 /**
  * Stav obrazovky mimo Activity: přežije přepnutí do jiné appky, zámek obrazovky i znovuvytvoření
@@ -64,6 +64,12 @@ internal object Session {
     /** Quit během importu: po zastavení se appka sama zavře. */
     var quitAfterStop by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()
+
+    /** Přezdívky karet (UUID → název), uložené v appce. */
+    val cardNames = mutableStateMapOf<String, String>()
+    @Volatile var cardNamesLoaded = false
+    /** UUID karty, kterou uživatel právě přejmenovává (otevřený dialog). */
+    var renameTarget by mutableStateOf<String?>(null)
 
     /** Volné místo telefonu; obnovuje se průběžně, dokud je appka na obrazovce. */
     var space by mutableStateOf(StorageSpace.of(InboxLocation.dir()))

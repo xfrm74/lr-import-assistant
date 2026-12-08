@@ -13,6 +13,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -116,6 +124,10 @@ class MainActivity : ComponentActivity() {
             Session.rangeLoaded = true
             Session.rangeDays = getSharedPreferences("settings", MODE_PRIVATE).getInt("range_days", -1).takeIf { it > 0 }
         }
+        if (!Session.cardNamesLoaded) {
+            Session.cardNamesLoaded = true
+            Session.cardNames.putAll(CardNames.loadAll(this))
+        }
         setContent { LrTheme { App() } }
     }
 
@@ -139,7 +151,7 @@ class MainActivity : ComponentActivity() {
                 is CardStatus.NotCamera ->
                     if (card.empty) Screen.Problem(
                         "Card not detected",
-                        "The card is empty or no longer in the reader. Android may still hold the old card: unplug the reader from the phone, then plug it in again.",
+                        "The card is empty or no longer in the reader. Android may still hold the old card: unplug the reader from the phone, then reconnect it.",
                         Tone.Warning,
                     ) else Screen.Problem(
                         "Not a camera card",
@@ -147,7 +159,7 @@ class MainActivity : ComponentActivity() {
                         Tone.Warning,
                     )
                 is CardStatus.Error -> Screen.Problem(
-                    "Cannot read the card",
+                    "Card not readable",
                     "${card.message}\nThe card may be damaged or the reader lost power. Reconnect the reader and tap Refresh.",
                     Tone.Error,
                 )
@@ -174,6 +186,7 @@ class MainActivity : ComponentActivity() {
         }
 
         sheet?.let { SheetView(it) }
+        Session.renameTarget?.let { RenameCardDialog(it) }
         if (confirmForce && prep != null) ConfirmSaveAll(prep)
         if (confirmForgetCard && prep != null) ConfirmForget(prep)
         if (quitAfterStop && !importRunning) LaunchedEffect(Unit) { quitNow() }
@@ -187,6 +200,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Přezdívka karty, jinak jmenovka svazku ze systému (může chybět). */
+    private fun cardDisplayName(uuid: String, systemName: String?): String? =
+        Session.cardNames[uuid]?.takeIf { it.isNotBlank() } ?: systemName
+
     // ---------------------------------------------------------------- horní lišta a menu
 
     @Composable
@@ -195,22 +212,13 @@ class MainActivity : ComponentActivity() {
         val importing = screen is Screen.Importing
         val ready = screen is Screen.Ready
         TopAppBar(
-            title = {
-                Column {
-                    Text("LR Renamer", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "v${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
+            title = { Text("ImageTank", style = MaterialTheme.typography.titleLarge) },
             actions = {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (!importing) DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; refresh(manual = true) })
-                    DropdownMenuItem(text = { Text("Log") }, onClick = { menu = false; showLog(errorsOnly = false) })
-                    DropdownMenuItem(text = { Text("Errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
+                    DropdownMenuItem(text = { Text("View log") }, onClick = { menu = false; showLog(errorsOnly = false) })
+                    DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
                     if (!importing) {
                         DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
                         HorizontalDivider()
@@ -221,6 +229,10 @@ class MainActivity : ComponentActivity() {
                     }
                     HorizontalDivider()
                     DropdownMenuItem(text = { Text("Quit") }, onClick = { menu = false; onQuitClicked() })
+                    DropdownMenuItem(
+                        text = { Text("Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA}", style = MaterialTheme.typography.labelSmall) },
+                        enabled = false, onClick = {},
+                    )
                 }
             },
         )
@@ -234,13 +246,13 @@ class MainActivity : ComponentActivity() {
         when (screen) {
             Screen.NoPermission -> Hero(
                 Icons.Default.Lock, "Allow file access",
-                "LR Renamer needs “All files access” to save photos into Pictures/lr-inbox. It never writes to your card.",
+                "ImageTank needs “All files access” to save photos into Pictures/lr-inbox. It never writes to your card.",
             )
             Screen.NoCard -> {
                 Hero(
                     Icons.Default.Search, "Insert a card",
                     "Connect a card reader with a camera card. The app detects it automatically.\n\n" +
-                        "If the card is in the reader but not detected, unplug the reader from the phone and plug it in again.",
+                        "If the card is in the reader but not detected, unplug the reader from the phone and reconnect it.",
                 )
                 StorageCard(space)
                 ImportState.progress?.result?.let { r ->
@@ -248,7 +260,8 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Last import", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                Fmt.cardLabel(r.cardName, r.cardUuid).ifEmpty { "Unknown card" },
+                                Fmt.cardLabel(r.cardUuid?.let { cardDisplayName(it, r.cardName) } ?: r.cardName, r.cardUuid)
+                                    .ifEmpty { "Unknown card" },
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(r.summaryLine(), style = MaterialTheme.typography.bodyMedium)
@@ -280,11 +293,13 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ScanningBody(card: CardStatus.Found?) {
         val b = busy
-        Hero(
-            Icons.Default.Refresh, "Reading card…",
-            (card?.let { Fmt.cardLabel(it.name, it.uuid) + "\n" } ?: "") +
-                "Reading photo metadata. Nothing is written to the card.",
-        ) {
+        Hero(Icons.Default.Refresh, "Reading card…", "Reading photo metadata. Nothing is written to the card.") {
+            if (card != null) {
+                CardLabelRow(
+                    Fmt.cardLabel(cardDisplayName(card.uuid, card.name), card.uuid), card.readOnly,
+                    onEdit = { Session.renameTarget = card.uuid },
+                )
+            }
             if (b != null && b.total > 0) {
                 Text("${Fmt.num(b.done)} / ${Fmt.num(b.total)}", style = MaterialTheme.typography.displaySmall)
                 ThickProgress(b.done.toFloat() / b.total, "Reading metadata, ${b.done * 100 / b.total} percent")
@@ -292,10 +307,13 @@ class MainActivity : ComponentActivity() {
                 Text(b?.text ?: "Looking for files…", style = MaterialTheme.typography.bodyMedium)
                 ThickProgress(null, "Looking for files")
             }
-            if (cacheInfo.isNotEmpty()) Text(cacheInfo, style = MaterialTheme.typography.bodySmall)
         }
     }
 
+    /**
+     * Pořadí: kompaktní hlavička, vše co blokuje Save (nový model, soubory bez modelu, varování), známé modely,
+     * rozsah dnů a nakonec místo v telefonu. Zapamatované volby jsou nahoře, aby se nedostaly pod okraj obrazovky.
+     */
     @Composable
     private fun ReadyBody(s: Screen.Ready, space: StorageSpace) {
         val prep = s.prep
@@ -303,27 +321,30 @@ class MainActivity : ComponentActivity() {
         val total = sel.sumOf { it.key.size }
         val tight = total > space.free
         val filtered = sel.size != prep.scan.files.size
-        Hero(
+        CompactHero(
             if (tight) Icons.Default.Warning else Icons.Default.Check,
             if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
             else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
-            (if (tight)
-                "Card ${Fmt.cardLabel(s.card.name, prep.cardUuid)}. Not enough free space for everything on the card; " +
-                    "files already saved are skipped, so it may still fit."
-            else "Card ${Fmt.cardLabel(s.card.name, prep.cardUuid)}") +
-                (if (s.card.readOnly) "\nWrite-protected (locked) card: that is fine, the app only reads." else ""),
             if (tight) Tone.Warning else Tone.Neutral,
-        )
-        StorageCard(space, adding = total)
-
-        RangeCard(prep)
+        ) {
+            CardLabelRow(
+                Fmt.cardLabel(cardDisplayName(prep.cardUuid, s.card.name), prep.cardUuid), s.card.readOnly,
+                onEdit = { Session.renameTarget = prep.cardUuid },
+            )
+            if (s.card.readOnly) Text("Write-protected card: fine, the app only reads.", style = MaterialTheme.typography.bodySmall)
+            if (tight) Text(
+                "Not enough free space for everything. Files already saved are skipped, so it may still fit.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
 
         val byModel = sel.groupBy { it.value.model }
-        byModel.filterKeys { it != null }.toSortedMap(compareBy { it }).forEach { (model, entries) -> ModelCard(model!!, entries) }
+        val models = byModel.filterKeys { it != null }.toSortedMap(compareBy { it })
+        // 1) co blokuje Save: nové modely se slugem, soubory bez modelu, upozornění
+        models.filterKeys { slugStore.slugFor(it!!) == null }.forEach { (m, e) -> ModelCard(m!!, e) }
         byModel[null]?.let { entries ->
             Banner("No camera model · ${Fmt.num(entries.size)} files · will be skipped", Tone.Error)
         }
-
         val noTime = sel.count { it.value.source == TimeSource.MTIME && it.value.readError == null }
         val unreadable = sel.count { it.value.readError != null }
         if (noTime > 0 || unreadable > 0) {
@@ -335,11 +356,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        Text(
-            "Saves into Pictures/lr-inbox/YYYYMMDD-HHMMSS.\nThe card is read-only: you can remove it safely.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (cacheInfo.isNotEmpty()) Text(cacheInfo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // 2) známé modely, 3) rozsah dnů, 4) místo v telefonu
+        models.filterKeys { slugStore.slugFor(it!!) != null }.forEach { (m, e) -> ModelCard(m!!, e) }
+        RangeRow(prep)
+        StorageCard(space, adding = total, compact = true)
     }
 
     /** Soubory v právě zvoleném rozsahu dnů. */
@@ -353,26 +373,32 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences("settings", MODE_PRIVATE).edit().putInt("range_days", days ?: -1).apply()
     }
 
+    /** Rozsah dnů jako jeden řádek s posuvnými čipy; vysvětlení se ukáže jen při zúženém výběru. */
     @Composable
-    private fun RangeCard(prep: Prepared) {
-        Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Date range", style = MaterialTheme.typography.titleMedium)
+    private fun RangeRow(prep: Prepared) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                Text("Range", style = MaterialTheme.typography.labelLarge)
+                RangeFilter.OPTIONS.forEach { days ->
+                    val cutoff = RangeFilter.cutoff(days)
+                    val count = prep.metas.values.count { RangeFilter.within(cutoff, it.capturedAt) }
+                    FilterChip(
+                        selected = Session.rangeDays == days,
+                        onClick = { setRange(days) },
+                        label = { Text("${RangeFilter.label(days)} · ${Fmt.num(count)}") },
+                    )
+                }
+            }
+            val outside = prep.scan.files.size - selected(prep).size
+            if (outside > 0) {
                 Text(
-                    "By capture date. Older files stay on the card, untouched.",
+                    "${Fmt.num(outside)} files outside this range stay on the card.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RangeFilter.OPTIONS.forEach { days ->
-                        val cutoff = RangeFilter.cutoff(days)
-                        val count = prep.metas.values.count { RangeFilter.within(cutoff, it.capturedAt) }
-                        FilterChip(
-                            selected = Session.rangeDays == days,
-                            onClick = { setRange(days) },
-                            label = { Text("${RangeFilter.label(days)} · ${Fmt.num(count)}") },
-                        )
-                    }
-                }
             }
         }
     }
@@ -383,20 +409,26 @@ class MainActivity : ComponentActivity() {
         val known = slugStore.slugFor(model)
         val typed = slugInputs[model].orEmpty()
         val preview = known ?: Slug.normalize(typed) ?: "a7c"
+        val count = "${Fmt.num(entries.size)} files" + if (videos > 0) " · $videos videos" else ""
         Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(model, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    if (known == null) AssistChip(onClick = {}, label = { Text("New model") })
+            if (known != null) {
+                // Známý model: jeden kompaktní řádek.
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(model, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("→ $known", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleSmall)
+                    Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    if (known != null) Text("→ $known", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${Fmt.num(entries.size)} files" + if (videos > 0) " · $videos videos" else "",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (known == null) {
+            } else {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(model, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        AssistChip(onClick = {}, label = { Text("New model") })
+                    }
+                    Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
                         value = typed,
                         onValueChange = { slugInputs[model] = it },
@@ -453,117 +485,173 @@ class MainActivity : ComponentActivity() {
         return " · %.0f MB/s · %s left".format(Locale.ROOT, rate / (1024 * 1024), Fmt.duration(left))
     }
 
+    /** Je výsledek „v pořádku" (zelená, Done je hlavní tlačítko), nebo je potřeba něco zkontrolovat či zopakovat? */
+    private fun isSuccess(r: ImportResult) = r.outcome == Outcome.DONE && r.errors == 0
+
     @Composable
     private fun FinishedBody(r: ImportResult) {
         when {
-            r.outcome == Outcome.DONE && r.errors == 0 ->
-                Hero(Icons.Default.Check, "Done. Safe to remove the card", "Nothing was written to the card.", Tone.Success)
-            r.outcome == Outcome.DONE ->
+            isSuccess(r) && r.copied == 0 && r.duplicates > 0 ->
+                Hero(Icons.Default.Check, "Done", "Nothing new to save: everything on the card was already saved. Safe to remove the card.", Tone.Success)
+            isSuccess(r) ->
+                Hero(Icons.Default.Check, "Done", "Safe to remove the card. Nothing was written to it.", Tone.Success)
+            r.outcome == Outcome.DONE && r.copied > 0 ->
                 Hero(Icons.Default.Warning, "Done with ${r.errors} errors",
-                    "The card was only read, so it is safe to remove. Check the errors first.", Tone.Warning)
+                    "Nothing was written to the card, so you can remove it. Review the errors below.", Tone.Warning)
+            r.outcome == Outcome.DONE ->
+                Hero(Icons.Default.Warning, "Nothing was saved",
+                    "${Fmt.num(r.errors)} files could not be saved. Nothing was written to the card, so you can remove it. " +
+                        "Review the errors below.", Tone.Error)
             r.outcome == Outcome.STOPPED ->
-                Hero(Icons.Default.Info, "Stopped. ${Fmt.num(r.copied)} of ${Fmt.num(r.toCopy)} copied",
-                    "It is safe to remove the card. Run Save again later to copy the rest.", Tone.Warning)
+                Hero(Icons.Default.Info, "Stopped · ${Fmt.num(r.copied)} of ${Fmt.num(r.toCopy)} copied",
+                    "It is safe to remove the card. Tap Save again later to copy the rest.", Tone.Info)
             r.outcome == Outcome.NO_SPACE ->
                 Hero(Icons.Default.Warning, "Phone storage is full",
                     "Need ${Bytes.format(r.bytesNeeded)}, free ${Bytes.format(r.bytesFree)}. Nothing was copied. " +
                         "Free up space and tap Save again.", Tone.Error)
             r.outcome == Outcome.CARD_PROBLEM ->
-                Hero(Icons.Default.Warning, "Cannot read the card",
-                    (if (r.copied == 0) "The app could not read the files from the card (${r.firstProblem ?: "I/O error"}). "
+                Hero(Icons.Default.Warning, "Card not readable",
+                    (if (r.copied == 0) "The app could not read the files from the card. "
                     else "Import stopped after ${Fmt.num(r.copied)} files. ") +
-                        "The card may have been removed or the reader lost contact. Unplug the reader from the phone, plug it in " +
-                        "again and tap Save again; files already copied are skipped.", Tone.Error)
+                        "The card may have been removed or the reader lost contact. Unplug the reader from the phone, " +
+                        "reconnect it and tap Refresh; files already copied are skipped.", Tone.Error)
             r.outcome == Outcome.TIMEOUT ->
                 Hero(Icons.Default.Info, "Stopped by the system",
                     "Android limits long background transfers. ${Fmt.num(r.copied)} files were copied. " +
-                        "Tap Save again to continue; copied files are skipped.", Tone.Warning)
+                        "Tap Save again to continue; copied files are skipped.", Tone.Info)
             else -> Hero(Icons.Default.Warning, "Something went wrong", r.message ?: "Unknown error", Tone.Error)
         }
         if (r.outcome == Outcome.DONE || r.outcome == Outcome.STOPPED || r.outcome == Outcome.CARD_PROBLEM || r.outcome == Outcome.TIMEOUT) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile(r.copied, "Copied", Tone.Neutral, Modifier.weight(1f))
-                StatTile(r.duplicates, "Skipped (duplicates)", Tone.Neutral, Modifier.weight(1f))
+                StatTile(r.duplicates, "Skipped", Tone.Neutral, Modifier.weight(1f))
                 StatTile(
                     r.errors, "Errors", if (r.errors > 0) Tone.Error else Tone.Neutral, Modifier.weight(1f),
                     onClick = if (r.errors > 0) ({ showLog(errorsOnly = true) }) else null,
                 )
             }
         }
-        StorageCard(Session.space)
+        r.firstProblem?.let { problem ->
+            Banner(problem.replace("reading from the card failed: ", ""), Tone.Error, action = {
+                TextButton(onClick = { showLog(errorsOnly = true) }) { Text("View errors") }
+            })
+        }
+        // Místo v telefonu se ukáže jen tam, kde je to příčina problému.
+        if (r.outcome == Outcome.NO_SPACE) StorageCard(Session.space)
         r.batch?.let {
             Text("Saved to Pictures/lr-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
         if (r.outOfRange > 0) {
             Text(
                 "${Fmt.num(r.outOfRange)} files outside the selected date range were left on the card.",
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        r.firstProblem?.let { Text("First problem: $it", style = MaterialTheme.typography.bodySmall) }
     }
 
     // ---------------------------------------------------------------- spodní lišta (hlavní akce)
 
     @Composable
     private fun BottomBar(screen: Screen) {
+        val big = Modifier.fillMaxWidth().height(56.dp)
         ActionBar {
             when (screen) {
-                Screen.NoPermission -> Button(onClick = ::openPermissionSettings, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                    Text("Open settings")
-                }
-                Screen.NoCard, is Screen.Problem -> FilledTonalButton(
-                    onClick = { refresh(manual = true) }, modifier = Modifier.fillMaxWidth().height(56.dp),
-                ) { Text("Refresh") }
+                Screen.NoPermission -> Button(onClick = ::openPermissionSettings, modifier = big) { Text("Open settings") }
+                Screen.NoCard, is Screen.Problem -> FilledTonalButton(onClick = { refresh(manual = true) }, modifier = big) { Text("Refresh") }
                 is Screen.NeedAccess -> screen.volumes.forEach { v ->
-                    Button(onClick = { requestAccess(v) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                    Button(onClick = { requestAccess(v) }, modifier = big) {
                         Text(if (screen.volumes.size > 1) "Grant access: ${v.uuid}" else "Grant access")
                     }
                 }
-                is Screen.Scanning -> Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Save") }
+                is Screen.Scanning -> Button(onClick = {}, enabled = false, modifier = big) { Text("Save") }
                 is Screen.Ready -> {
                     val unresolved = unresolvedModels(screen.prep)
                     val sel = selected(screen.prep)
-                    if (sel.isEmpty()) {
-                        Text("No files in the selected date range.", style = MaterialTheme.typography.bodySmall)
-                    } else if (unresolved.isNotEmpty()) {
-                        Text("Enter a name tag for ${unresolved.first()} to continue.", style = MaterialTheme.typography.bodySmall)
-                    } else if (sel.size != screen.prep.scan.files.size) {
-                        Text(
-                            "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${RangeFilter.label(Session.rangeDays).lowercase()}).",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                    // Jeden řádek s rezervovanou výškou, aby tlačítko neskákalo.
+                    val helper = when {
+                        sel.isEmpty() -> "No files in the selected date range."
+                        unresolved.isNotEmpty() -> "Enter a name tag for ${unresolved.first()} to continue."
+                        sel.size != screen.prep.scan.files.size ->
+                            "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${RangeFilter.describe(Session.rangeDays)})"
+                        else -> "Saves to Pictures/lr-inbox · the card stays read-only"
                     }
+                    Text(
+                        helper, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.height(20.dp),
+                    )
                     Button(
                         onClick = { onSaveClicked(force = false) },
                         enabled = unresolved.isEmpty() && sel.isNotEmpty() && busy == null,
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        modifier = big,
                     ) { Text("Save") }
                 }
                 is Screen.Importing -> {
                     if (ImportState.stopRequested) {
-                        OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                            Text("Stopping after current file…")
-                        }
+                        OutlinedButton(onClick = {}, enabled = false, modifier = big) { Text("Stopping after current file…") }
                     } else {
-                        OutlinedButton(
-                            onClick = { ImportState.stopRequested = true },
-                            modifier = Modifier.fillMaxWidth().height(56.dp),
-                        ) { Text("Stop", color = MaterialTheme.colorScheme.error) }
+                        OutlinedButton(onClick = { ImportState.stopRequested = true }, modifier = big) {
+                            Text("Stop", color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
                 is Screen.Finished -> {
-                    Button(onClick = ::quitNow, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Done") }
-                    TextButton(
-                        onClick = { Session.dismissedResultAt = screen.result.finishedAt },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Save again") }
+                    val r = screen.result
+                    val dismiss = { Session.dismissedResultAt = r.finishedAt }
+                    when {
+                        // Úspěch: Done je hlavní, Save again vedlejší.
+                        isSuccess(r) -> {
+                            Button(onClick = ::quitNow, modifier = big) { Text("Done") }
+                            TextButton(onClick = { dismiss() }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Save again") }
+                        }
+                        // Karta nejde číst: smysl má jen obnovit.
+                        r.outcome == Outcome.CARD_PROBLEM -> {
+                            Button(onClick = { refresh(manual = true) }, modifier = big) { Text("Refresh") }
+                            TextButton(onClick = ::quitNow, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Done") }
+                        }
+                        // Chyby nebo zastavení: hlavní je zopakovat, Done jen zavře.
+                        else -> {
+                            Button(onClick = { dismiss() }, modifier = big) { Text("Save again") }
+                            OutlinedButton(onClick = ::quitNow, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Done") }
+                        }
+                    }
                 }
             }
         }
     }
 
     // ---------------------------------------------------------------- dialogy a spodní list
+
+    @Composable
+    private fun RenameCardDialog(uuid: String) {
+        val current = Session.cardNames[uuid].orEmpty()
+        var text by remember(uuid) { mutableStateOf(current) }
+        val systemName = (state as? UiState.Ready)?.card.let { (it as? CardStatus.Found)?.name }
+        AlertDialog(
+            onDismissRequest = { Session.renameTarget = null },
+            title = { Text("Rename card") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = text, onValueChange = { text = it.take(40) }, singleLine = true,
+                        label = { Text("Card name") }, placeholder = { Text(systemName ?: "e.g. D750 card 1") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "The name is stored only in this app. Nothing is written to the card, so it works for write-protected cards too.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    CardNames.set(this@MainActivity, uuid, text)
+                    if (text.isBlank()) Session.cardNames.remove(uuid) else Session.cardNames[uuid] = text.trim().take(40)
+                    Session.renameTarget = null
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { Session.renameTarget = null }) { Text("Cancel") } },
+        )
+    }
 
     @Composable
     private fun ConfirmSaveAll(prep: Prepared) {
@@ -604,18 +692,61 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Log a chyby: záznamy po blocích (soubor + důvod), s upozorněním na hromadnou příčinu a Copy nahoře. */
     @Composable
     private fun SheetView(content: SheetContent) {
         val clipboard = LocalClipboardManager.current
-        ModalBottomSheet(onDismissRequest = { sheet = null }) {
-            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(content.title, style = MaterialTheme.typography.titleLarge)
-                Column(Modifier.height(360.dp).verticalScroll(rememberScrollState())) {
-                    Text(content.text, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+        val rows = content.rows
+        val errorMessages = rows.filter { it.status == "ERROR" }.mapNotNull { it.message }
+        val top = errorMessages.groupingBy { it }.eachCount().maxByOrNull { it.value }
+        ModalBottomSheet(
+            onDismissRequest = { sheet = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier.fillMaxHeight(0.92f).padding(horizontal = 16.dp).windowInsetsPadding(WindowInsets.navigationBars),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("${content.title} · ${rows.size}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(content.copyText)) }) { Text("Copy") }
                 }
-                TextButton(onClick = { clipboard.setText(AnnotatedString(content.text)) }) { Text("Copy text") }
+                if (top != null && top.value >= 5) {
+                    Banner("${Fmt.num(top.value)} files: ${top.key}", Tone.Error)
+                }
+                if (rows.isEmpty()) {
+                    Text("Nothing here yet.", style = MaterialTheme.typography.bodyMedium)
+                }
+                LazyColumn(Modifier.weight(1f)) {
+                    items(rows) { row ->
+                        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row {
+                                Text(
+                                    row.sourcePath, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                )
+                                Text(logTime(row.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Text(
+                                if (row.status == "ERROR") (row.message ?: "Error")
+                                else "${row.status.lowercase().replaceFirstChar { it.uppercase() }} → ${row.batch ?: "?"}/${row.destName ?: "?"}",
+                                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                color = if (row.status == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+                }
             }
         }
+    }
+
+    /** Čas záznamu: jen hodiny, pokud je to dnes, jinak i datum. */
+    private fun logTime(epoch: Long): String {
+        val d = java.util.Date(epoch)
+        val sameDay = java.text.SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(d) ==
+            java.text.SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(java.util.Date())
+        return java.text.SimpleDateFormat(if (sameDay) "HH:mm:ss" else "MM-dd HH:mm", Locale.ROOT).format(d)
     }
 
     private fun unresolvedModels(prep: Prepared): List<String> =
@@ -627,8 +758,10 @@ class MainActivity : ComponentActivity() {
     private fun showLog(errorsOnly: Boolean) {
         val title = if (errorsOnly) "Errors" else "Log"
         thread {
-            val lines = SqliteImportLog.get(this).recent(60, errorsOnly)
-            runOnUiThread { sheet = SheetContent(title, lines.joinToString("\n").ifEmpty { "Nothing here yet." }) }
+            val log = SqliteImportLog.get(this)
+            val rows = log.rows(100, errorsOnly)
+            val text = log.recent(500, errorsOnly).joinToString("\n")
+            runOnUiThread { sheet = SheetContent(title, rows, text) }
         }
     }
 

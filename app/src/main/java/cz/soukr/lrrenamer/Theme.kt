@@ -11,9 +11,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-/** Zelená pro stav „bezpečně odpojit kartu"; Material schéma roli pro úspěch nemá. */
+/** Dvojice barev kontejneru a textu pro stavy, které Material schéma nemá (úspěch, varování). */
 @Immutable
 class SuccessColors(val container: Color, val onContainer: Color)
+
+/** Jantarová pro „zkontrolujte"; zelená = bezpečné, jantarová = zkontrolovat, červená = selhalo. */
+val LocalAmber = staticCompositionLocalOf { SuccessColors(Color(0xFFFFDEA6), Color(0xFF261A00)) }
 
 /** Oranžová pro zaplněnost 80–90 %. */
 val LocalWarningColor = staticCompositionLocalOf { Color(0xFFF57C00) }
@@ -30,6 +33,8 @@ fun LrTheme(content: @Composable () -> Unit) {
     else SuccessColors(Color(0xFFC8EBCB), Color(0xFF0B2112))
     CompositionLocalProvider(
         LocalSuccess provides success,
+        LocalAmber provides if (dark) SuccessColors(Color(0xFF4A3800), Color(0xFFFFDEA6))
+        else SuccessColors(Color(0xFFFFDEA6), Color(0xFF261A00)),
         LocalWarningColor provides if (dark) Color(0xFFFFB74D) else Color(0xFFF57C00),
     ) {
         MaterialTheme(colorScheme = scheme, content = content)

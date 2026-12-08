@@ -13,7 +13,14 @@ object RangeFilter {
     fun label(days: Int?): String = when (days) {
         null -> "All"
         1 -> "Today"
-        else -> "$days days"
+        else -> "$days d"
+    }
+
+    /** Do věty: „all dates", „today", „last 3 days". */
+    fun describe(days: Int?): String = when (days) {
+        null -> "all dates"
+        1 -> "today"
+        else -> "last $days days"
     }
 
     fun cutoff(days: Int?, today: LocalDate = LocalDate.now()): LocalDateTime? =

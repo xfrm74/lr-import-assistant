@@ -1,8 +1,10 @@
-# LR Renamer
+# ImageTank
 
 Android aplikace („ukládátko", něco jako ImageTank nebo Hyperdrive), která **přenese fotky a videa z karty foťáku do telefonu, přejmenuje je a připraví je pro import do Lightroomu**. Běží na Samsungu S26 Ultra (Android 17) a karta se připojuje USB čtečkou.
 
 > Aplikace je psaná pro jednoho uživatele a jeho tři až čtyři foťáky. Není to obecný nástroj.
+>
+> Technické názvy zůstaly z doby, kdy se appka jmenovala „LR Renamer“: balíček `cz.soukr.lrrenamer`, repozitář `lr-renamer` a složka `lr-inbox`. Změna balíčku by Androidu vypadala jako nová appka (ztratil by se log, přístupy ke kartám i nastavení).
 
 ---
 

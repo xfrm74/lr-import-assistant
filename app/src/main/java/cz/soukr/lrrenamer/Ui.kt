@@ -17,11 +17,14 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,7 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 /** Barevný tón karet: neutrální, úspěch („můžete odpojit"), upozornění, chyba. */
-enum class Tone { Neutral, Success, Warning, Error }
+enum class Tone { Neutral, Success, Warning, Info, Error }
 
 @Composable
 private fun toneColors(tone: Tone): Pair<Color, Color> {
@@ -48,7 +51,8 @@ private fun toneColors(tone: Tone): Pair<Color, Color> {
     return when (tone) {
         Tone.Neutral -> c.secondaryContainer to c.onSecondaryContainer
         Tone.Success -> LocalSuccess.current.let { it.container to it.onContainer }
-        Tone.Warning -> c.tertiaryContainer to c.onTertiaryContainer
+        Tone.Warning -> LocalAmber.current.let { it.container to it.onContainer }
+        Tone.Info -> c.tertiaryContainer to c.onTertiaryContainer
         Tone.Error -> c.errorContainer to c.onErrorContainer
     }
 }
@@ -80,14 +84,58 @@ fun Hero(
     }
 }
 
-/** Řádek s upozorněním (ikona + text) v barevném pozadí. */
+/** Řádek s upozorněním (ikona + text, volitelně akce vpravo) v barevném pozadí. */
 @Composable
-fun Banner(text: String, tone: Tone = Tone.Warning) {
+fun Banner(text: String, tone: Tone = Tone.Warning, action: (@Composable () -> Unit)? = null) {
     val (container, onContainer) = toneColors(tone)
     Surface(color = container, contentColor = onContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (tone == Tone.Neutral) Icons.Default.Info else Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium)
+            Icon(if (tone == Tone.Neutral || tone == Tone.Info) Icons.Default.Info else Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(20.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = action == null))
+            action?.invoke()
+        }
+    }
+}
+
+/** Kompaktní hlavní karta (ikona vlevo, nadpis a obsah vedle) pro obrazovky, kde je potřeba místo pro další obsah. */
+@Composable
+fun CompactHero(
+    icon: ImageVector,
+    title: String,
+    tone: Tone = Tone.Neutral,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
+    val (container, onContainer) = toneColors(tone)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).background(onContainer.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleLarge)
+                content()
+            }
+        }
+    }
+}
+
+/** Název karty (přezdívka nebo jmenovka · UUID) s ikonou zámku u zamčené karty a tužkou pro přejmenování. */
+@Composable
+fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
+        if (readOnly) {
+            Icon(Icons.Default.Lock, contentDescription = "Write-protected card", modifier = Modifier.size(16.dp))
+        }
+        if (onEdit != null) {
+            IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Rename card", modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
@@ -100,19 +148,26 @@ fun ThickProgress(progress: Float?, description: String, modifier: Modifier = Mo
     else LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = m)
 }
 
-/** Dlaždice s číslem a popiskem (výsledek importu). */
+/** Dlaždice s číslem a popiskem (výsledek importu); stejná výška všech tří. */
 @Composable
 fun StatTile(value: Int, label: String, tone: Tone, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
-    val (container, onContainer) = toneColors(tone)
-    val m = modifier.let { if (onClick != null) it.clickable(onClick = onClick) else it }
+    val c = MaterialTheme.colorScheme
+    val (container, onContainer) = when (tone) {
+        Tone.Neutral -> c.surfaceContainerHigh to c.onSurface
+        else -> toneColors(tone)
+    }
+    val m = modifier.height(88.dp).let { if (onClick != null) it.clickable(onClick = onClick) else it }
     Card(
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
         shape = MaterialTheme.shapes.large,
         modifier = m,
     ) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            Modifier.fillMaxWidth().height(88.dp).padding(horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+        ) {
             Text(Fmt.num(value), style = MaterialTheme.typography.headlineMedium)
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
         }
     }
 }
@@ -141,7 +196,7 @@ private fun levelColor(level: StorageLevel): Color = when (level) {
  * po uložení ([adding]). Barva je modrá do 80 %, oranžová od 80 % a červená od 90 %.
  */
 @Composable
-fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "after saving") {
+fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "after saving", compact: Boolean = false) {
     val usedF = space.usedFraction()
     val projF = space.usedFraction(adding)
     val usedLevel = StorageLevel.of(usedF)
@@ -150,30 +205,35 @@ fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "afte
     val projColor = levelColor(projLevel)
     val pct = (usedF * 100).toInt()
 
+    val barHeight = if (compact) 6.dp else 14.dp
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Phone storage", style = MaterialTheme.typography.titleSmall)
             Text(
-                "${Bytes.format(space.free)} free",
+                "${Bytes.format(space.free)} free" + when (usedLevel) {
+                    StorageLevel.NORMAL -> ""
+                    StorageLevel.WARNING -> " · low space"
+                    StorageLevel.CRITICAL -> " · very low space"
+                } + if (compact && adding > 0) " · +${Bytes.format(adding)}" else "",
                 style = MaterialTheme.typography.titleSmall,
                 color = if (usedLevel == StorageLevel.NORMAL) MaterialTheme.colorScheme.onSurface else usedColor,
             )
         }
         Box(
-            Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))
+            Modifier.fillMaxWidth().height(barHeight).clip(RoundedCornerShape(barHeight / 2))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .semantics { contentDescription = "Phone storage $pct percent full, ${Bytes.format(space.free)} free" },
         ) {
             if (adding > 0) {
-                Box(Modifier.fillMaxWidth(projF.toFloat()).height(14.dp).background(projColor.copy(alpha = 0.45f)))
+                Box(Modifier.fillMaxWidth(projF.toFloat()).height(barHeight).background(projColor.copy(alpha = 0.45f)))
             }
-            Box(Modifier.fillMaxWidth(usedF.toFloat()).height(14.dp).background(usedColor))
+            Box(Modifier.fillMaxWidth(usedF.toFloat()).height(barHeight).background(usedColor))
         }
-        Text(
+        if (!compact) Text(
             "${Bytes.format(space.used)} of ${Bytes.format(space.total)} used ($pct%)",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (adding > 0) {
+        if (!compact && adding > 0) {
             val after = (projF * 100).toInt()
             Text(
                 "$addingNote: up to ${Bytes.format(space.used + adding)} ($after%)" + when (projLevel) {
@@ -190,9 +250,9 @@ fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "afte
 
 /** Karta s grafem zaplněnosti. */
 @Composable
-fun StorageCard(space: StorageSpace, adding: Long = 0, addingNote: String = "after saving") {
+fun StorageCard(space: StorageSpace, adding: Long = 0, addingNote: String = "after saving", compact: Boolean = false) {
     Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-        Column(Modifier.padding(16.dp)) { StorageBar(space, adding, addingNote) }
+        Column(Modifier.padding(if (compact) 12.dp else 16.dp)) { StorageBar(space, adding, addingNote, compact) }
     }
 }
 

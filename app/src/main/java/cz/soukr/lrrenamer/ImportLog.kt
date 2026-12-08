@@ -20,6 +20,17 @@ data class ImportEntry(
     val importedAt: Long,
 )
 
+/** Jeden řádek logu pro zobrazení. */
+data class LogRow(
+    val time: Long,
+    val cardUuid: String,
+    val sourcePath: String,
+    val batch: String?,
+    val destName: String?,
+    val status: String,
+    val message: String?,
+)
+
 interface ImportLog {
     /** Otisky už dříve zkopírovaných souborů se stejným novým názvem a velikostí (nezávisle na kartě). */
     fun knownFingerprints(destName: String, size: Long): Set<Long>

@@ -41,6 +41,9 @@ class RangeFilterTest {
     @Test fun labels() {
         assertEquals("All", RangeFilter.label(null))
         assertEquals("Today", RangeFilter.label(1))
-        assertEquals("7 days", RangeFilter.label(7))
+        assertEquals("7 d", RangeFilter.label(7))
+        assertEquals("last 7 days", RangeFilter.describe(7))
+        assertEquals("today", RangeFilter.describe(1))
+        assertEquals("all dates", RangeFilter.describe(null))
     }
 }
