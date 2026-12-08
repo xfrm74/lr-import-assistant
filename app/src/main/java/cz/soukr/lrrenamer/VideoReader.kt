@@ -12,7 +12,7 @@ import java.util.Locale
  * zapisuje místní čas (ověřeno na vzorku). Hodnota se proto bere jako místní čas.
  * U Sony a7c to ještě není ověřeno.
  */
-data class VideoIdentity(val make: String?, val model: String?)
+data class VideoIdentity(val make: String?, val model: String?, val createdLocal: LocalDateTime? = null)
 
 object VideoReader {
 
@@ -22,6 +22,8 @@ object VideoReader {
     private val NIKON_MODEL = Regex("NIKON D[0-9]+[A-Za-z]?")
     private val XML_MODEL = Regex("modelName=\"([^\"]+)\"")
     private val XML_MAKE = Regex("manufacturer=\"([^\"]+)\"")
+    /** Sony: `<CreationDate value="2026-12-08T01:44:37+01:00"/>`, tedy místní čas kamery (posun se ignoruje). */
+    private val XML_CREATED = Regex("CreationDate value=\"(\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d)")
     private val EXIF_STYLE = Regex("(\\d{4}):(\\d\\d):(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)")
 
     fun creationTime(file: File): LocalDateTime? = creationTime(LocalFileSource(file), file.extension)
@@ -47,6 +49,7 @@ object VideoReader {
     fun identity(source: FileSource, extension: String, sidecar: FileSource? = null): VideoIdentity = try {
         var make: String? = null
         var model: String? = null
+        var created: LocalDateTime? = null
         when (extension.lowercase()) {
             "mov", "mp4" -> source.openReader().use { r ->
                 val moov = findBox(r, 0, r.length, "moov")
@@ -72,8 +75,9 @@ object VideoReader {
             val xml = sidecar.openStream().use { it.readNBytes(65536) }.toString(Charsets.UTF_8)
             XML_MODEL.find(xml)?.let { model = it.groupValues[1] }
             XML_MAKE.find(xml)?.let { make = it.groupValues[1] }
+            XML_CREATED.find(xml)?.let { created = runCatching { LocalDateTime.parse(it.groupValues[1]) }.getOrNull() }
         }
-        VideoIdentity(make, model)
+        VideoIdentity(make, model, created)
     } catch (e: Exception) {
         VideoIdentity(null, null)
     }

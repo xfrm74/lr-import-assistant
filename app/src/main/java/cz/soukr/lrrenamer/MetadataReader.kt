@@ -29,8 +29,9 @@ object MetadataReader {
         repeat(attempts) {
             try {
                 if (Media.isVideo(ext)) {
-                    val time = VideoReader.creationTimeOrThrow(file.source, ext)
+                    val stored = VideoReader.creationTimeOrThrow(file.source, ext)
                     val id = VideoReader.identity(file.source, ext, file.sidecar)
+                    val time = id.createdLocal ?: stored?.let { localTime(it, ext, id.make, zone) }
                     return if (time != null) Metadata(time, TimeSource.CONTAINER, id.model, make = id.make)
                     else Metadata(mtime, TimeSource.MTIME, id.model, make = id.make)
                 }
@@ -42,6 +43,16 @@ object MetadataReader {
             }
         }
         return Metadata(mtime, TimeSource.MTIME, null, readError = error)
+    }
+
+    /**
+     * Čas v `mvhd` (MOV/MP4) je podle specifikace UTC, takže se převádí do místního času.
+     * Výjimka: Fuji do něj zapisuje místní čas (ověřeno na X100F). AVI má místní čas vždy.
+     */
+    internal fun localTime(stored: LocalDateTime, ext: String, make: String?, zone: ZoneId): LocalDateTime {
+        if (ext != "mov" && ext != "mp4") return stored
+        if (make?.contains("fuji", ignoreCase = true) == true) return stored
+        return stored.atZone(java.time.ZoneOffset.UTC).withZoneSameInstant(zone).toLocalDateTime()
     }
 
     /** Přečte metadata všech souborů ve více vláknech (SAF má velkou režii na jeden soubor). */

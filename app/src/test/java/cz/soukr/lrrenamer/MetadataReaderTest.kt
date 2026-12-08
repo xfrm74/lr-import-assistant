@@ -140,4 +140,50 @@ class MetadataReaderTest {
         val result = MetadataReader.readAll(files, threads = 4) { Metadata(at, TimeSource.EXIF, null) }
         assertEquals(40, result.size)
     }
+
+    // --- čas videa: mvhd je UTC (Sony), Fuji zapisuje místní čas, sidecar má přednost
+
+    private val prague = java.time.ZoneId.of("Europe/Prague")
+
+    private fun mov(text: String, secsStored: LocalDateTime): File {
+        val secs = java.time.Duration.between(LocalDateTime.of(1904, 1, 1, 0, 0), secsStored).seconds
+        val mvhd = ByteBuffer.allocate(108).putInt(108).put("mvhd".toByteArray())
+            .putInt(0).putInt(secs.toInt()).array()
+        val extra = ByteArray(100) + text.toByteArray()
+        val moov = ByteBuffer.allocate(8 + mvhd.size + extra.size).putInt(8 + mvhd.size + extra.size)
+            .put("moov".toByteArray()).put(mvhd).put(extra).array()
+        val ftyp = ByteBuffer.allocate(12).putInt(12).put("ftyp".toByteArray()).putInt(0).array()
+        return tmp.newFile().also { it.writeBytes(ftyp + moov) }
+    }
+
+    @Test fun sonyMp4TimeIsUtcAndConvertedToLocal() {
+        val f = mov("", LocalDateTime.of(2026, 12, 8, 0, 44, 37))
+        val m = MetadataReader.read(SourceFile("C0001.MP4", f.length(), 0L, LocalFileSource(f)), prague)
+        assertEquals(LocalDateTime.of(2026, 12, 8, 1, 44, 37), m.capturedAt)
+    }
+
+    @Test fun utcConversionRespectsSummerTime() {
+        val f = mov("", LocalDateTime.of(2026, 7, 1, 10, 0, 0))
+        val m = MetadataReader.read(SourceFile("C0001.MP4", f.length(), 0L, LocalFileSource(f)), prague)
+        assertEquals(LocalDateTime.of(2026, 7, 1, 12, 0, 0), m.capturedAt)
+    }
+
+    @Test fun fujiMovTimeStaysLocal() {
+        val f = mov("FUJIFILM DIGITAL CAMERA X100F", LocalDateTime.of(2019, 1, 27, 13, 11, 48))
+        val m = MetadataReader.read(SourceFile("DSCF2609.MOV", f.length(), 0L, LocalFileSource(f)), prague)
+        assertEquals(LocalDateTime.of(2019, 1, 27, 13, 11, 48), m.capturedAt)
+        assertEquals("X100F", m.model)
+    }
+
+    @Test fun sonySidecarCreationDateWinsOverMvhd() {
+        val f = mov("", LocalDateTime.of(2026, 12, 8, 0, 44, 37))
+        val xml = tmp.newFile("C0001M01.XML").also {
+            it.writeText("""<NonRealTimeMeta><CreationDate value="2026-12-08T01:44:37+01:00"/>
+                <Device manufacturer="Sony" modelName="ILCE-7CM2"/></NonRealTimeMeta>""")
+        }
+        val src = SourceFile("C0001.MP4", f.length(), 0L, LocalFileSource(f), LocalFileSource(xml))
+        val m = MetadataReader.read(src, java.time.ZoneId.of("Asia/Tokyo"))   // zóna se ignoruje
+        assertEquals(LocalDateTime.of(2026, 12, 8, 1, 44, 37), m.capturedAt)
+        assertEquals("ILCE-7CM2", m.model)
+    }
 }

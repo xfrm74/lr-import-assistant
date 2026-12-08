@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
                     parts += "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms), čtu ukázky…"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                     val t1 = System.nanoTime()
-                    val preview = CardPreview.build(scan)
+                    val preview = CardPreview.build(scan, slugFor = slugStore::slugFor)
                     val tMeta = (System.nanoTime() - t1) / 1_000_000
                     parts[parts.lastIndex] =
                         "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms, náhled ${tMeta} ms)\n\n$preview"

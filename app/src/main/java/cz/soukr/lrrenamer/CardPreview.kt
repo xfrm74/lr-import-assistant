@@ -9,6 +9,7 @@ object CardPreview {
     fun build(
         scan: CardScan,
         samplesPerGroup: Int = 3,
+        slugFor: (String?) -> String? = { null },
         read: (SourceFile) -> Metadata = { MetadataReader.read(it) },
     ): String {
         val groups = scan.files.groupBy { it.extension.lowercase() }.toSortedMap()
@@ -16,7 +17,7 @@ object CardPreview {
             val sample = (files.take(samplesPerGroup) + files.takeLast(samplesPerGroup)).distinct()
             val lines = sample.joinToString("\n") { f ->
                 val m = read(f)
-                val slug = Slug.normalize(m.model ?: ext) ?: "x"
+                val slug = slugFor(m.model) ?: Slug.normalize(m.model ?: ext) ?: "x"
                 val frame = FrameNumber.parse(f.name) ?: "0000"
                 val name = NameBuilder.fileName(m.capturedAt, frame, slug, f.extension)
                 "  ${f.name} [${m.model ?: "bez modelu"}] → $name [${m.source}]"
