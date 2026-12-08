@@ -1,30 +1,35 @@
 package cz.soukr.lrrenamer
 
-enum class ImportStatus { COPIED, SKIPPED_EXISTS, ERROR }
+enum class ImportStatus { COPIED, ERROR }
 
 data class ImportEntry(
     val cardUuid: String,
     val sourcePath: String,
-    val destPath: String?,
+    /** Název nového souboru (bez složky). */
+    val destName: String?,
+    /** Složka dávky v lr-inbox. */
+    val batch: String?,
     val size: Long,
     val sourceModified: Long,
+    /** CRC32C celého souboru, počítaný při kopírování. */
+    val crc: Long?,
+    /** Otisk pro deduplikaci, viz [Fingerprint]. */
+    val fingerprint: Long?,
     val status: ImportStatus,
     val message: String?,
     val importedAt: Long,
 )
 
 interface ImportLog {
-    /** Už je tenhle soubor z téhle karty úspěšně importovaný (nebo už v cíli byl)? */
-    fun isDone(cardUuid: String, sourcePath: String, size: Long, sourceModified: Long): Boolean
+    /** Otisky už dříve zkopírovaných souborů se stejným novým názvem a velikostí (nezávisle na kartě). */
+    fun knownFingerprints(destName: String, size: Long): Set<Long>
     fun record(entry: ImportEntry)
 }
 
 class MemoryImportLog : ImportLog {
     val entries = mutableListOf<ImportEntry>()
-    override fun isDone(cardUuid: String, sourcePath: String, size: Long, sourceModified: Long) =
-        entries.any {
-            it.cardUuid == cardUuid && it.sourcePath == sourcePath && it.size == size &&
-                it.sourceModified == sourceModified && it.status != ImportStatus.ERROR
-        }
+    override fun knownFingerprints(destName: String, size: Long): Set<Long> =
+        entries.filter { it.status == ImportStatus.COPIED && it.destName == destName && it.size == size }
+            .mapNotNull { it.fingerprint }.toSet()
     override fun record(entry: ImportEntry) { entries += entry }
 }

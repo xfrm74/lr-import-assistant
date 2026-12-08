@@ -2,11 +2,11 @@ package cz.soukr.lrrenamer
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -18,75 +18,114 @@ class ImporterTest {
     private val inbox get() = File(tmp.root, "inbox")
     private val importer get() = Importer(inbox, log) { 1000L }
 
-    private fun planned(bytes: ByteArray, dest: String? = "2026/2026-09-01/a.arw", problem: String? = null): PlannedFile {
-        val src = SourceFile("DCIM/100/A.ARW", bytes.size.toLong(), 5L, object : FileSource {
-            override fun openReader(): RandomReader = throw UnsupportedOperationException()
-            override fun openStream(): InputStream = ByteArrayInputStream(bytes)
-        })
-        return PlannedFile(src, dest, TimeSource.EXIF, "X", problem)
+    /** Zdroj v souboru na disku, aby šel číst otisk i stream. */
+    private fun planned(bytes: ByteArray, name: String? = "20260901_100000_0391_a7c.arw", problem: String? = null): PlannedFile {
+        val f = tmp.newFile().also { it.writeBytes(bytes) }
+        val src = SourceFile("DCIM/100/A.ARW", bytes.size.toLong(), 5L, LocalFileSource(f))
+        return PlannedFile(src, name, TimeSource.EXIF, "X", problem)
     }
 
-    @Test fun copiesAndLogs() {
-        val out = importer.importFile("UUID", planned(byteArrayOf(1, 2, 3)))
-        assertEquals(ImportOutcome.Copied, out)
-        assertEquals(3, File(inbox, "2026/2026-09-01/a.arw").length())
-        assertFalse(File(inbox, "2026/2026-09-01/a.arw.part").exists())
+    private fun run(uuid: String, batch: String, p: PlannedFile): ImportOutcome {
+        val c = importer.analyze(p)
+        return importer.copy(uuid, batch, c)
+    }
+
+    @Test fun copiesIntoBatchFolderAndLogsEverything() {
+        val bytes = ByteArray(1000) { it.toByte() }
+        assertEquals(ImportOutcome.Copied, run("UUID", "20260908-010000", planned(bytes)))
+        val dest = File(inbox, "20260908-010000/20260901_100000_0391_a7c.arw")
+        assertEquals(1000, dest.length())
+        assertFalse(File(dest.path + ".part").exists())
         val e = log.entries.single()
         assertEquals("UUID", e.cardUuid)
         assertEquals("DCIM/100/A.ARW", e.sourcePath)
-        assertEquals("2026/2026-09-01/a.arw", e.destPath)
+        assertEquals("20260908-010000", e.batch)
+        assertEquals("20260901_100000_0391_a7c.arw", e.destName)
         assertEquals(ImportStatus.COPIED, e.status)
+        assertTrue(e.crc != null && e.fingerprint != null)
     }
 
-    @Test fun secondRunIsSkippedByLog() {
-        val p = planned(byteArrayOf(1, 2, 3))
-        importer.importFile("UUID", p)
-        assertEquals(ImportOutcome.AlreadyLogged, importer.importFile("UUID", p))
+    @Test fun sameFileOnLaterRunIsDuplicateEvenIfInboxWasEmptied() {
+        val bytes = ByteArray(5000) { (it * 7).toByte() }
+        run("UUID", "20260908-010000", planned(bytes))
+        inbox.deleteRecursively()                       // uživatel inbox po importu do LR smazal
+        assertEquals(ImportOutcome.Duplicate, run("UUID", "20260909-020000", planned(bytes)))
+        assertFalse(inbox.exists())                     // žádná prázdná dávka
         assertEquals(1, log.entries.size)
     }
 
-    @Test fun otherCardIsNotSkippedByLog() {
-        val p = planned(byteArrayOf(1, 2, 3))
-        importer.importFile("AAAA", p)
-        // stejná cesta na jiné kartě, cíl už ale existuje se stejnou velikostí
-        assertEquals(ImportOutcome.AlreadyThere, importer.importFile("BBBB", p))
+    @Test fun duplicateIsRecognizedAcrossCards() {
+        val bytes = ByteArray(5000) { (it * 3).toByte() }
+        run("AAAA", "20260908-010000", planned(bytes))
+        assertEquals(ImportOutcome.Duplicate, run("BBBB", "20260909-020000", planned(bytes)))
     }
 
-    @Test fun neverOverwritesDifferentFile() {
-        val dest = File(inbox, "2026/2026-09-01/a.arw")
+    @Test fun sameNameAndSizeButDifferentContentIsNotSkipped() {
+        val a = ByteArray(5000) { 1 }
+        val b = ByteArray(5000) { 2 }           // stejná velikost, jiný obsah
+        run("UUID", "20260908-010000", planned(a))
+        assertEquals(ImportOutcome.Copied, run("UUID", "20260909-020000", planned(b)))
+        assertEquals(2, log.entries.count { it.status == ImportStatus.COPIED })
+    }
+
+    @Test fun fingerprintCoversTailOfLargeFile() {
+        val a = ByteArray(1_000_000) { 1 }
+        val b = a.copyOf().also { it[999_999] = 9 }     // liší se jen poslední bajt
+        val fa = Fingerprint.compute(LocalFileSource(tmp.newFile().also { it.writeBytes(a) }))
+        val fb = Fingerprint.compute(LocalFileSource(tmp.newFile().also { it.writeBytes(b) }))
+        assertNotEquals(fa, fb)
+    }
+
+    @Test fun neverOverwritesWithinBatch() {
+        val dest = File(inbox, "20260908-010000/20260901_100000_0391_a7c.arw")
         dest.parentFile.mkdirs()
         dest.writeBytes(byteArrayOf(9, 9))
-        val out = importer.importFile("UUID", planned(byteArrayOf(1, 2, 3)))
+        val out = run("UUID", "20260908-010000", planned(byteArrayOf(1, 2, 3)))
         assertTrue(out is ImportOutcome.Failed)
         assertEquals(listOf<Byte>(9, 9), dest.readBytes().toList())
         assertEquals(ImportStatus.ERROR, log.entries.single().status)
     }
 
-    @Test fun failedCopyLeavesNoPartFileAndIsRetried() {
-        val src = SourceFile("DCIM/100/A.ARW", 3, 5L, object : FileSource {
-            override fun openReader(): RandomReader = throw UnsupportedOperationException()
+    @Test fun failedCopyLeavesNoPartFileAndIsNotDuplicateNextTime() {
+        val good = byteArrayOf(1, 2, 3)
+        val f = tmp.newFile().also { it.writeBytes(good) }
+        val flaky = object : FileSource {
+            override fun openReader() = LocalFileSource(f).openReader()
             override fun openStream(): InputStream = object : InputStream() {
                 override fun read(): Int = throw IOException("karta odpojena")
+                override fun read(b: ByteArray, off: Int, len: Int): Int = throw IOException("karta odpojena")
             }
-        })
-        val p = PlannedFile(src, "2026/2026-09-01/a.arw", TimeSource.EXIF, "X")
-        assertTrue(importer.importFile("UUID", p) is ImportOutcome.Failed)
-        assertFalse(File(inbox, "2026/2026-09-01/a.arw.part").exists())
-        assertFalse(File(inbox, "2026/2026-09-01/a.arw").exists())
-        // chyba se nepočítá jako hotovo, takže další pokus proběhne
-        assertEquals(ImportOutcome.Copied, importer.importFile("UUID", planned(byteArrayOf(1, 2, 3))))
+        }
+        val p = PlannedFile(SourceFile("DCIM/100/A.ARW", 3, 5L, flaky), "x.arw", TimeSource.EXIF, "X")
+        assertTrue(run("UUID", "B1", p) is ImportOutcome.Failed)
+        assertFalse(File(inbox, "B1/x.arw.part").exists())
+        assertFalse(File(inbox, "B1/x.arw").exists())
+        val ok = PlannedFile(SourceFile("DCIM/100/A.ARW", 3, 5L, LocalFileSource(f)), "x.arw", TimeSource.EXIF, "X")
+        assertEquals(ImportOutcome.Copied, run("UUID", "B2", ok))
     }
 
-    @Test fun sizeMismatchIsAnError() {
-        val bytes = byteArrayOf(1, 2, 3)
-        val p = planned(bytes).let { it.copy(source = it.source.copy(size = 99)) }
-        assertTrue(importer.importFile("UUID", p) is ImportOutcome.Failed)
-        assertFalse(File(inbox, "2026/2026-09-01/a.arw").exists())
+    @Test fun cancellationRemovesPartFile() {
+        val p = planned(ByteArray(3_000_000) { 1 })
+        val c = importer.analyze(p)
+        var cancelled = false
+        try {
+            importer.copy("UUID", "B1", c, cancelled = { cancelled }, onBytes = { cancelled = true })
+        } catch (e: java.util.concurrent.CancellationException) {
+        }
+        assertFalse(File(inbox, "B1/${p.destName}.part").exists())
+        assertFalse(File(inbox, "B1/${p.destName}").exists())
     }
 
     @Test fun unnamedFileIsNotImported() {
-        val out = importer.importFile("UUID", planned(byteArrayOf(1), dest = null, problem = "chybí slug"))
+        val out = run("UUID", "B1", planned(byteArrayOf(1), name = null, problem = "chybí slug"))
         assertEquals(ImportOutcome.Failed("chybí slug"), out)
-        assertFalse(inbox.exists() && inbox.walkTopDown().any { it.isFile })
+        assertFalse(inbox.exists())
+        assertEquals(ImportStatus.ERROR, log.entries.single().status)
+    }
+
+    @Test fun batchFolderNameFormat() {
+        val zone = java.time.ZoneOffset.UTC
+        val at = java.time.LocalDateTime.of(2026, 12, 8, 1, 2, 3).toInstant(zone).toEpochMilli()
+        assertEquals("20261208-010203", BatchFolder.name(at, zone))
     }
 }

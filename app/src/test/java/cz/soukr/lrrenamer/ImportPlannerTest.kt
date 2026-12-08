@@ -20,10 +20,10 @@ class ImportPlannerTest {
         }
         assertEquals(
             listOf(
-                "2019/2019-08-27/20190827_153012_5086_x100f.jpg",
-                "2019/2019-08-27/20190827_153012_5086_x100f.raf",
+                "20190827_153012_5086_x100f.jpg",
+                "20190827_153012_5086_x100f.raf",
             ),
-            plan.map { it.destRelative },
+            plan.map { it.destName },
         )
     }
 
@@ -34,8 +34,8 @@ class ImportPlannerTest {
             if (f == raw) Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.MTIME, null)
             else Metadata(LocalDateTime.of(2019, 5, 5, 5, 5, 5), TimeSource.EXIF, null)
         }
-        assertEquals(setOf("2019/2019-05-05/20190505_050505_0001_x.raf",
-            "2019/2019-05-05/20190505_050505_0001_x.jpg"), plan.map { it.destRelative }.toSet())
+        assertEquals(setOf("20190505_050505_0001_x.raf",
+            "20190505_050505_0001_x.jpg"), plan.map { it.destName }.toSet())
     }
 
     @Test fun burstFramesStayDistinct() {
@@ -43,7 +43,7 @@ class ImportPlannerTest {
         val plan = ImportPlanner.plan(
             listOf(src("DCIM/100_FUJI/DSCF0001.JPG"), src("DCIM/100_FUJI/DSCF0002.JPG")), x100f,
         ) { Metadata(t, TimeSource.EXIF, null) }
-        assertEquals(2, plan.map { it.destRelative }.toSet().size)
+        assertEquals(2, plan.map { it.destName }.toSet().size)
     }
 
     @Test fun slugIsChosenPerModelOnMixedCard() {
@@ -56,10 +56,10 @@ class ImportPlannerTest {
         }
         assertEquals(
             listOf(
-                "2026/2026-09-01/20260901_100000_0391_a7c.arw",
-                "2026/2026-09-01/20260901_100000_0261_d750.nef",
+                "20260901_100000_0391_a7c.arw",
+                "20260901_100000_0261_d750.nef",
             ),
-            plan.map { it.destRelative },
+            plan.map { it.destName },
         )
     }
 
@@ -67,7 +67,7 @@ class ImportPlannerTest {
         val plan = ImportPlanner.plan(listOf(src("DCIM/100X/IMG_0001.JPG")), { null }) {
             Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.EXIF, "Foo Cam")
         }
-        assertNull(plan.single().destRelative)
+        assertNull(plan.single().destName)
         assertTrue(plan.single().problem!!.contains("Foo Cam"))
     }
 
@@ -75,7 +75,7 @@ class ImportPlannerTest {
         val plan = ImportPlanner.plan(listOf(src("DCIM/100X/IMG_0001.JPG")), { "x" }) {
             Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.MTIME, null, readError = "IOException: boom")
         }
-        assertNull(plan.single().destRelative)
+        assertNull(plan.single().destName)
         assertTrue(plan.single().problem!!.contains("boom"))
     }
 
@@ -86,8 +86,8 @@ class ImportPlannerTest {
             { null },   // žádný slug není znám
         ) { Metadata(t, TimeSource.CONTAINER, null) }
         assertEquals(
-            listOf("2019/2019-01-27/20190127_131148.mov", "2019/2019-01-27/20190127_131148.mp4"),
-            plan.map { it.destRelative },
+            listOf("20190127_131148.mov", "20190127_131148.mp4"),
+            plan.map { it.destName },
         )
         assertTrue(plan.all { it.problem == null })
     }
@@ -96,6 +96,6 @@ class ImportPlannerTest {
         val plan = ImportPlanner.plan(listOf(src("DCIM/100_FUJI/DSCF2609.MOV")), { null }) {
             Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.MTIME, null, readError = "IOException: x")
         }
-        assertNull(plan.single().destRelative)
+        assertNull(plan.single().destName)
     }
 }

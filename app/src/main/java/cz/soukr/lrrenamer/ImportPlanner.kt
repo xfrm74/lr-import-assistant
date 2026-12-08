@@ -1,12 +1,12 @@
 package cz.soukr.lrrenamer
 
 /**
- * [destRelative] je `null`, pokud se soubor nedá pojmenovat; důvod je v [problem]
- * (chybí slug pro model, nebo selhalo čtení metadat).
+ * [destName] je nový název souboru (bez složky; ta je podle dávky) nebo `null`, pokud se soubor
+ * nedá pojmenovat; důvod je v [problem] (chybí slug pro model, nebo selhalo čtení metadat).
  */
 data class PlannedFile(
     val source: SourceFile,
-    val destRelative: String?,
+    val destName: String?,
     val timeSource: TimeSource,
     val model: String?,
     val problem: String? = null,
@@ -16,7 +16,7 @@ object ImportPlanner {
     private val RAW = setOf("raf", "nef", "arw", "cr2", "dng")
 
     /**
-     * Pro každý soubor spočítá cílovou cestu uvnitř `lr-inbox`.
+     * Pro každý soubor spočítá nový název.
      * Soubory se stejným základem názvu ve stejné složce (RAW+JPG) dostanou stejný čas i model,
      * aby se pár nerozešel; bere se z RAWu, pokud ho má.
      *
@@ -47,8 +47,7 @@ object ImportPlanner {
                 }
                 val dest = if (problem != null) null else {
                     val frame = FrameNumber.parse(f.name) ?: "0000"
-                    NameBuilder.directory(lead.capturedAt) + "/" +
-                        NameBuilder.forFile(lead.capturedAt, frame, slug, f.extension)
+                    NameBuilder.forFile(lead.capturedAt, frame, slug, f.extension)
                 }
                 PlannedFile(f, dest, lead.source, model, problem)
             }

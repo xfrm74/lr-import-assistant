@@ -21,6 +21,6 @@ class CardPreviewTest {
         assertEquals(8, reads)   // ARW: první 3 + poslední 3 z 9, NEF: oba
         assertTrue(out.contains(".ARW: 9 souborů"))
         assertTrue(out.contains(".NEF: 2 souborů"))
-        assertTrue(out.contains("2026/2026-09-01/20260901_103058_0001_ilce-7cm2.arw"))
+        assertTrue(out.contains("20260901_103058_0001_ilce-7cm2.arw"))
     }
 }
