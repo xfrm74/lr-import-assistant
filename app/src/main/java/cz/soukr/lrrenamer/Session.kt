@@ -70,6 +70,8 @@ internal object Session {
     /** Přezdívky karet (UUID → název), uložené v appce. */
     val cardNames = mutableStateMapOf<String, String>()
     @Volatile var cardNamesLoaded = false
+    /** Karty, které uživatel ručně označil jako zamčené (UUID → true). */
+    val cardLocked = mutableStateMapOf<String, Boolean>()
     /** UUID karty, kterou uživatel právě přejmenovává (otevřený dialog). */
     var renameTarget by mutableStateOf<String?>(null)
 

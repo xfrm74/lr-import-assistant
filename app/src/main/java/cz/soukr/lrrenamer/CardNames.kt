@@ -13,6 +13,18 @@ object CardNames {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all
             .mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 
+    private const val LOCKS = "card_locks"
+
+    /** UUID karet, které uživatel označil jako zamčené (čtečka zámek často nehlásí). */
+    fun loadLocks(context: Context): Set<String> =
+        context.getSharedPreferences(LOCKS, Context.MODE_PRIVATE).all.filterValues { it == true }.keys
+
+    fun setLocked(context: Context, uuid: String, locked: Boolean) {
+        val e = context.getSharedPreferences(LOCKS, Context.MODE_PRIVATE).edit()
+        if (locked) e.putBoolean(uuid, true) else e.remove(uuid)
+        e.apply()
+    }
+
     /** Prázdný název přezdívku odstraní. */
     fun set(context: Context, uuid: String, name: String) {
         val clean = name.trim().take(40)
