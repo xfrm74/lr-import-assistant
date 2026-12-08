@@ -293,10 +293,11 @@ class MainActivity : ComponentActivity() {
             if (tight) Icons.Default.Warning else Icons.Default.Check,
             if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
             else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
-            if (tight)
+            (if (tight)
                 "Card ${prep.cardUuid}. Not enough free space for everything on the card; " +
                     "files already saved are skipped, so it may still fit."
-            else "Card ${prep.cardUuid}",
+            else "Card ${prep.cardUuid}") +
+                (if (s.card.readOnly) "\nWrite-protected (locked) card: that is fine, the app only reads." else ""),
             if (tight) Tone.Warning else Tone.Neutral,
         )
         StorageCard(space, adding = total)
@@ -760,7 +761,7 @@ class MainActivity : ComponentActivity() {
             val scan = try {
                 CardScanner.scan(rootNode)
             } catch (e: Exception) {
-                if (other == null) other = CardStatus.Error("${e.javaClass.simpleName}: ${e.message}")
+                if (other == null) other = CardStatus.Error("${e.javaClass.simpleName}: ${e.message} (volume state: ${v.state})")
                 continue
             }
             if (scan == null) {
@@ -768,7 +769,7 @@ class MainActivity : ComponentActivity() {
                 continue
             }
             scannedOk += v.uuid
-            val f = CardStatus.Found(v.uuid, scan.files.size)
+            val f = CardStatus.Found(v.uuid, scan.files.size, v.readOnly)
             found = f
             publish(gen, f, notice)
             // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).

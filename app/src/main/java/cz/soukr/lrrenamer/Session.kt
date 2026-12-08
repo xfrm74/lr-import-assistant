@@ -12,7 +12,7 @@ internal sealed interface CardStatus {
     data class NeedAccess(val volumes: List<RemovableVolume>) : CardStatus
     data class NotCamera(val uuid: String, val empty: Boolean) : CardStatus
     data class Error(val message: String) : CardStatus
-    data class Found(val uuid: String, val fileCount: Int) : CardStatus
+    data class Found(val uuid: String, val fileCount: Int, val readOnly: Boolean = false) : CardStatus
 }
 
 internal sealed interface UiState {
