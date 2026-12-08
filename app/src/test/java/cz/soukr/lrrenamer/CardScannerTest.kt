@@ -63,4 +63,12 @@ class CardScannerTest {
         touch("PRIVATE/M4ROOT/CLIP/C0001.MP4")
         assertEquals(1, CardScanner.scan(FileNode(tmp.root))!!.files.size)
     }
+
+    @Test fun sonySidecarXmlIsAttachedToItsClip() {
+        touch("PRIVATE/M4ROOT/CLIP/C0001.MP4")
+        touch("PRIVATE/M4ROOT/CLIP/C0001M01.XML")
+        touch("PRIVATE/M4ROOT/CLIP/C0002.MP4")
+        val files = CardScanner.scan(FileNode(tmp.root))!!.files
+        assertEquals(listOf(true, false), files.map { it.sidecar != null })
+    }
 }

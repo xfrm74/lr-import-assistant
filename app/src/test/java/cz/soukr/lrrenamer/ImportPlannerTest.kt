@@ -79,23 +79,23 @@ class ImportPlannerTest {
         assertTrue(plan.single().problem!!.contains("boom"))
     }
 
-    @Test fun videoNeedsNeitherSlugNorFrameNumber() {
+    @Test fun videoUsesSameFormatAsPhotos() {
         val t = LocalDateTime.of(2019, 1, 27, 13, 11, 48)
         val plan = ImportPlanner.plan(
             listOf(src("DCIM/100_FUJI/DSCF2609.MOV"), src("PRIVATE/M4ROOT/CLIP/C0001.MP4")),
-            { null },   // žádný slug není znám
-        ) { Metadata(t, TimeSource.CONTAINER, null) }
+            { "x" },
+        ) { Metadata(t, TimeSource.CONTAINER, "M") }
         assertEquals(
-            listOf("20190127_131148.mov", "20190127_131148.mp4"),
+            listOf("20190127_131148_2609_x.mov", "20190127_131148_0001_x.mp4"),
             plan.map { it.destName },
         )
-        assertTrue(plan.all { it.problem == null })
     }
 
-    @Test fun videoWithReadErrorIsStillNotNamed() {
+    @Test fun videoWithoutKnownSlugIsNotNamed() {
         val plan = ImportPlanner.plan(listOf(src("DCIM/100_FUJI/DSCF2609.MOV")), { null }) {
-            Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.MTIME, null, readError = "IOException: x")
+            Metadata(LocalDateTime.of(2020, 1, 1, 0, 0), TimeSource.CONTAINER, "Canon (video)")
         }
         assertNull(plan.single().destName)
+        assertTrue(plan.single().problem!!.contains("Canon (video)"))
     }
 }

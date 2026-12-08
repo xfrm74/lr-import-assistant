@@ -32,10 +32,4 @@ class NameBuilderTest {
         assertEquals("zluty-kun", Slug.normalize("Žlutý_kůň"))
         assertNull(Slug.normalize("***"))
     }
-
-    @Test fun videoHasOnlyTimestamp() {
-        assertEquals("20190827_153012.mov", NameBuilder.videoFileName(at, "MOV"))
-        assertEquals("20190827_153012.mp4", NameBuilder.forFile(at, "0001", null, "MP4"))
-        assertEquals("20190827_153012_5086_x100f.jpg", NameBuilder.forFile(at, "5086", "x100f", "JPG"))
-    }
 }

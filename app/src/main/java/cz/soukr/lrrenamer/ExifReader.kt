@@ -11,8 +11,9 @@ import java.time.format.DateTimeParseException
  */
 object ExifReader {
 
-    data class Exif(val dateTimeOriginal: LocalDateTime?, val model: String?)
+    data class Exif(val dateTimeOriginal: LocalDateTime?, val model: String?, val make: String? = null)
 
+    private const val TAG_MAKE = 0x010F
     private const val TAG_MODEL = 0x0110
     private const val TAG_DATETIME = 0x0132
     private const val TAG_EXIF_IFD = 0x8769
@@ -112,6 +113,7 @@ object ExifReader {
         val t = Tiff(raf, base, little)
         val ifd0 = t.ifd(t.u32(4))
         val model = ifd0[TAG_MODEL]?.let { t.ascii(it) }?.takeIf { it.isNotBlank() }
+        val make = ifd0[TAG_MAKE]?.let { t.ascii(it) }?.takeIf { it.isNotBlank() }
 
         val exifIfd = ifd0[TAG_EXIF_IFD]?.let { t.ifd(t.u32(it + 8)) }.orEmpty()
         val raw = exifIfd[TAG_DATETIME_ORIGINAL]?.let { t.ascii(it) }
@@ -120,6 +122,6 @@ object ExifReader {
             try { LocalDateTime.parse(it, FORMAT) } catch (e: DateTimeParseException) { null }
         }
         if (date == null && model == null) return null
-        return Exif(date, model)
+        return Exif(date, model, make)
     }
 }

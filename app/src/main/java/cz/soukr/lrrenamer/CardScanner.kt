@@ -7,6 +7,8 @@ data class SourceFile(
     val size: Long,
     val lastModified: Long,
     val source: FileSource,
+    /** Doprovodný soubor (Sony `C0001M01.XML` k `C0001.MP4`), pokud existuje. */
+    val sidecar: FileSource? = null,
 ) {
     val name: String get() = relativePath.substringAfterLast('/')
     val extension: String get() = name.substringAfterLast('.', "")
@@ -41,10 +43,17 @@ object CardScanner {
         if (dirs.isEmpty()) return null
 
         val files = dirs.flatMap { (path, dir) ->
-            dir.children().sortedBy { it.name }
+            val children = dir.children().sortedBy { it.name }
+            val byName = children.associateBy { it.name.lowercase() }
+            children
                 .filter { !it.isDirectory && !it.name.startsWith(".") }
                 .filter { it.name.substringAfterLast('.', "").lowercase() in EXTENSIONS }
-                .map { SourceFile("$path/${it.name}", it.size, it.lastModified, it.source()) }
+                .map { n ->
+                    val stem = n.name.substringBeforeLast('.')
+                    val sidecar = if (n.name.endsWith(".mp4", ignoreCase = true))
+                        byName["${stem}m01.xml".lowercase()]?.source() else null
+                    SourceFile("$path/${n.name}", n.size, n.lastModified, n.source(), sidecar)
+                }
         }
         return CardScan(root, files)
     }

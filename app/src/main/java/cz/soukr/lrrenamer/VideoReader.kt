@@ -12,10 +12,16 @@ import java.util.Locale
  * zapisuje místní čas (ověřeno na vzorku). Hodnota se proto bere jako místní čas.
  * U Sony a7c to ještě není ověřeno.
  */
+data class VideoIdentity(val make: String?, val model: String?)
+
 object VideoReader {
 
     private val EPOCH_1904 = LocalDateTime.of(1904, 1, 1, 0, 0)
     private val IDIT = DateTimeFormatter.ofPattern("EEE MMM d HH:mm:ss yyyy", Locale.ENGLISH)
+    private val FUJI_MODEL = Regex("FUJIFILM DIGITAL CAMERA ([A-Za-z0-9-]+)")
+    private val NIKON_MODEL = Regex("NIKON D[0-9]+[A-Za-z]?")
+    private val XML_MODEL = Regex("modelName=\"([^\"]+)\"")
+    private val XML_MAKE = Regex("manufacturer=\"([^\"]+)\"")
     private val EXIF_STYLE = Regex("(\\d{4}):(\\d\\d):(\\d\\d) (\\d\\d):(\\d\\d):(\\d\\d)")
 
     fun creationTime(file: File): LocalDateTime? = creationTime(LocalFileSource(file), file.extension)
@@ -33,6 +39,44 @@ object VideoReader {
             "avi" -> source.openReader().use { avi(it) }
             else -> null
         }
+
+    /**
+     * Značka a model foťáku z videa nebo sidecaru: Fuji MOV (text v `moov`), Nikon AVI (`nctg`),
+     * Canon AVI (jen značka) a Sony XML (`modelName`). Co nejde zjistit, je `null`.
+     */
+    fun identity(source: FileSource, extension: String, sidecar: FileSource? = null): VideoIdentity = try {
+        var make: String? = null
+        var model: String? = null
+        when (extension.lowercase()) {
+            "mov", "mp4" -> source.openReader().use { r ->
+                val moov = findBox(r, 0, r.length, "moov")
+                if (moov != null) {
+                    val buf = ByteArray(minOf(moov.second - moov.first, 4L shl 20).toInt())
+                    r.seek(moov.first)
+                    r.readFully(buf)
+                    val text = String(buf, Charsets.ISO_8859_1)
+                    FUJI_MODEL.find(text)?.let { make = "Fujifilm"; model = it.groupValues[1] }
+                    if (make == null && "FUJIFILM" in text) make = "Fujifilm"
+                }
+            }
+            "avi" -> source.openReader().use { r ->
+                val buf = ByteArray(minOf(r.length, 65536L).toInt())
+                r.readFully(buf)
+                val text = String(buf, Charsets.ISO_8859_1)
+                NIKON_MODEL.find(text)?.let { make = "Nikon"; model = it.value }
+                if (make == null && "NIKON" in text) make = "Nikon"
+                if (make == null && "Canon" in text) make = "Canon"
+            }
+        }
+        if (sidecar != null) {
+            val xml = sidecar.openStream().use { it.readNBytes(65536) }.toString(Charsets.UTF_8)
+            XML_MODEL.find(xml)?.let { model = it.groupValues[1] }
+            XML_MAKE.find(xml)?.let { make = it.groupValues[1] }
+        }
+        VideoIdentity(make, model)
+    } catch (e: Exception) {
+        VideoIdentity(null, null)
+    }
 
     private fun mvhd(raf: RandomReader): LocalDateTime? {
         val moov = findBox(raf, 0, raf.length, "moov") ?: return null

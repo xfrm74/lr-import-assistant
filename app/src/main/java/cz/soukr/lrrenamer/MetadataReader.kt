@@ -17,6 +17,7 @@ data class Metadata(
     val source: TimeSource,
     val model: String?,
     val readError: String? = null,
+    val make: String? = null,
 )
 
 object MetadataReader {
@@ -28,13 +29,14 @@ object MetadataReader {
         repeat(attempts) {
             try {
                 if (Media.isVideo(ext)) {
-                    VideoReader.creationTimeOrThrow(file.source, ext)
-                        ?.let { return Metadata(it, TimeSource.CONTAINER, null) }
-                    return Metadata(mtime, TimeSource.MTIME, null)
+                    val time = VideoReader.creationTimeOrThrow(file.source, ext)
+                    val id = VideoReader.identity(file.source, ext, file.sidecar)
+                    return if (time != null) Metadata(time, TimeSource.CONTAINER, id.model, make = id.make)
+                    else Metadata(mtime, TimeSource.MTIME, id.model, make = id.make)
                 }
                 val exif = ExifReader.readOrThrow(file.source)
-                exif?.dateTimeOriginal?.let { return Metadata(it, TimeSource.EXIF, exif.model) }
-                return Metadata(mtime, TimeSource.MTIME, exif?.model)
+                exif?.dateTimeOriginal?.let { return Metadata(it, TimeSource.EXIF, exif.model, make = exif.make) }
+                return Metadata(mtime, TimeSource.MTIME, exif?.model, make = exif?.make)
             } catch (e: Exception) {
                 error = "${e.javaClass.simpleName}: ${e.message}"
             }

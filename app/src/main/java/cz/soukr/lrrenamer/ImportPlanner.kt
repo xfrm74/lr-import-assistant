@@ -41,13 +41,12 @@ object ImportPlanner {
             group.map { f ->
                 val problem = when {
                     lead.readError != null -> "čtení metadat selhalo: ${lead.readError}"
-                    // Video se jmenuje jen podle času, slug nepotřebuje.
-                    slug == null && !Media.isVideo(f.extension) -> "chybí slug pro model ${model ?: "(bez modelu)"}"
+                    slug == null -> "chybí slug pro model ${model ?: "(bez modelu)"}"
                     else -> null
                 }
                 val dest = if (problem != null) null else {
                     val frame = FrameNumber.parse(f.name) ?: "0000"
-                    NameBuilder.forFile(lead.capturedAt, frame, slug, f.extension)
+                    NameBuilder.fileName(lead.capturedAt, frame, slug!!, f.extension)
                 }
                 PlannedFile(f, dest, lead.source, model, problem)
             }

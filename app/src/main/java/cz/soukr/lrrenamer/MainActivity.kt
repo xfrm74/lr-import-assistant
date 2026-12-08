@@ -132,9 +132,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         // Souhrn podle modelů; neznámé modely vyžadují slug.
-        val photoModels = prep.metas.entries
-            .filter { !Media.isVideo(it.key.extension) }
-            .groupBy { it.value.model }
+        val photoModels = prep.metas.entries.groupBy { it.value.model }
         val videos = prep.metas.keys.count { Media.isVideo(it.extension) }
         Text("Připraveno: ${prep.scan.files.size} souborů, z toho videí $videos")
         var unresolved = 0
@@ -248,9 +246,9 @@ class MainActivity : ComponentActivity() {
         val uuid = lastScanUuid ?: return
         prepareText = "Čtu metadata…"
         thread {
-            val metas = MetadataReader.readAll(scan.files, onProgress = { done, total ->
+            val metas = VideoModels.resolve(MetadataReader.readAll(scan.files, onProgress = { done, total ->
                 if (done % 20 == 0) runOnUiThread { prepareText = "Čtu metadata… $done/$total" }
-            })
+            }))
             runOnUiThread {
                 prepared = Prepared(uuid, scan, metas)
                 prepareText = ""
