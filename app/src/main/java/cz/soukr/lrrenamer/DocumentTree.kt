@@ -61,6 +61,16 @@ class DocumentNode(
     override fun source(): FileSource =
         DocumentSource(resolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, docId))
 
+    /** Příznaky dokumentu od poskytovatele souborů (např. zda jde do složky vytvářet soubory), nebo `null`. Nic se nezapisuje. */
+    fun flags(): Int? = try {
+        resolver.query(
+            DocumentsContract.buildDocumentUriUsingTree(treeUri, docId),
+            arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null,
+        )?.use { if (it.moveToFirst() && !it.isNull(0)) it.getInt(0) else null }
+    } catch (e: Exception) {
+        null
+    }
+
     companion object {
         fun root(resolver: ContentResolver, treeUri: Uri) = DocumentNode(
             resolver, treeUri, DocumentsContract.getTreeDocumentId(treeUri),

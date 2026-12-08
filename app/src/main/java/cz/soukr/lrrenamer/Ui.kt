@@ -165,7 +165,8 @@ fun LockGlyph(locked: Boolean, modifier: Modifier = Modifier.size(22.dp), tint: 
  * (zamčená / odemčená) stranou na pravém okraji.
  */
 @Composable
-fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?) {
+fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?, lockInfo: String = "") {
+    val context = androidx.compose.ui.platform.LocalContext.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
         if (onEdit != null) {
@@ -174,7 +175,16 @@ fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?) {
             }
         }
         Spacer(Modifier.weight(1f))
-        LockGlyph(locked = readOnly)
+        // Klepnutí na zámek ukáže, co o ochraně proti zápisu hlásil systém (ověření, že se karta pozná správně).
+        LockGlyph(
+            locked = readOnly,
+            modifier = Modifier.size(22.dp).clickable(enabled = lockInfo.isNotEmpty()) {
+                android.widget.Toast.makeText(
+                    context, (if (readOnly) "Locked (write-protected)\n" else "Unlocked\n") + lockInfo,
+                    android.widget.Toast.LENGTH_LONG,
+                ).show()
+            },
+        )
     }
 }
 

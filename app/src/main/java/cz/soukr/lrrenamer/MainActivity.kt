@@ -297,7 +297,7 @@ class MainActivity : ComponentActivity() {
             if (card != null) {
                 CardLabelRow(
                     Fmt.cardLabel(cardDisplayName(card.uuid, card.name), card.uuid), card.readOnly,
-                    onEdit = { Session.renameTarget = card.uuid },
+                    onEdit = { Session.renameTarget = card.uuid }, lockInfo = card.protectionInfo,
                 )
             }
             if (b != null && b.total > 0) {
@@ -330,7 +330,7 @@ class MainActivity : ComponentActivity() {
             above = {
                 CardLabelRow(
                     Fmt.cardLabel(cardDisplayName(prep.cardUuid, s.card.name), prep.cardUuid), s.card.readOnly,
-                    onEdit = { Session.renameTarget = prep.cardUuid },
+                    onEdit = { Session.renameTarget = prep.cardUuid }, lockInfo = s.card.protectionInfo,
                 )
             },
         ) {
@@ -920,7 +920,11 @@ class MainActivity : ComponentActivity() {
                 continue
             }
             scannedOk += v.uuid
-            val f = CardStatus.Found(v.uuid, scan.files.size, v.readOnly, v.volume.getDescription(this))
+            val flags = rootNode.flags()
+            val f = CardStatus.Found(
+                v.uuid, scan.files.size, WriteProtection.isProtected(v.readOnly, flags),
+                v.volume.getDescription(this), WriteProtection.describe(v.state, flags),
+            )
             found = f
             publish(gen, f, notice)
             // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).

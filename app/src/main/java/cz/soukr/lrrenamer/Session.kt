@@ -18,6 +18,8 @@ internal sealed interface CardStatus {
         val readOnly: Boolean = false,
         /** Jmenovka svazku z systému (např. „NIKON D750"). */
         val name: String? = null,
+        /** Co o ochraně proti zápisu hlásil systém (zobrazí se po klepnutí na zámek). */
+        val protectionInfo: String = "",
     ) : CardStatus
 }
 
