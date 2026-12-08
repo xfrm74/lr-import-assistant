@@ -1,0 +1,35 @@
+package cz.soukr.lrrenamer
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** Co má služba importovat: soubory z karty s už přečtenými metadaty. */
+class ImportJob(
+    val cardUuid: String,
+    val files: List<SourceFile>,
+    val metas: Map<SourceFile, Metadata>,
+    /** Okamžik, kdy uživatel klepl na „Ulož"; podle něj se jmenuje složka dávky. */
+    val startedAt: Long,
+)
+
+data class ImportProgress(
+    val phase: String,
+    val done: Int = 0,
+    val total: Int = 0,
+    val bytesDone: Long = 0,
+    val bytesTotal: Long = 0,
+    val current: String = "",
+    val finished: Boolean = false,
+    val summary: String? = null,
+)
+
+/** Sdílený stav mezi UI a službou (běží ve stejném procesu). */
+object ImportState {
+    var progress by mutableStateOf<ImportProgress?>(null)
+
+    /** Předání zadání službě. */
+    @Volatile var job: ImportJob? = null
+
+    @Volatile var cancelRequested = false
+}
