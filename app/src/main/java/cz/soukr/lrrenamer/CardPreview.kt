@@ -1,30 +1,28 @@
 package cz.soukr.lrrenamer
 
 /**
- * Náhled pro ladění: soubory seskupí podle modelu z EXIF a ke každému modelu ukáže
- * první soubory s názvem, který by dostaly. Slug je zatím jen zjednodušený model.
+ * Náhled pro ladění. Soubory seskupí podle přípony (to je rychlé, nepotřebuje číst soubory)
+ * a z každé skupiny přečte metadata jen u prvních a posledních několika, takže i karta s tisíci
+ * snímky se zobrazí hned. Plné čtení všech souborů dělá až import.
  */
 object CardPreview {
-    const val NO_MODEL = "(bez modelu, např. video)"
-
     fun build(
         scan: CardScan,
-        samplesPerModel: Int = 3,
+        samplesPerGroup: Int = 3,
         read: (SourceFile) -> Metadata = { MetadataReader.read(it) },
     ): String {
-        val byModel = scan.files
-            .map { it to read(it) }
-            .groupBy { it.second.model ?: NO_MODEL }
-            .toSortedMap()
-        return byModel.entries.joinToString("\n\n") { (model, items) ->
-            val slug = Slug.normalize(model) ?: "x"
-            val lines = items.take(samplesPerModel).joinToString("\n") { (f, m) ->
+        val groups = scan.files.groupBy { it.extension.lowercase() }.toSortedMap()
+        return groups.entries.joinToString("\n\n") { (ext, files) ->
+            val sample = (files.take(samplesPerGroup) + files.takeLast(samplesPerGroup)).distinct()
+            val lines = sample.joinToString("\n") { f ->
+                val m = read(f)
+                val slug = Slug.normalize(m.model ?: ext) ?: "x"
                 val frame = FrameNumber.parse(f.name) ?: "0000"
                 val name = NameBuilder.directory(m.capturedAt) + "/" +
                     NameBuilder.fileName(m.capturedAt, frame, slug, f.extension)
-                "  ${f.name} → $name [${m.source}]"
+                "  ${f.name} [${m.model ?: "bez modelu"}] → $name [${m.source}]"
             }
-            "$model: ${items.size} souborů\n$lines"
+            ".${ext.uppercase()}: ${files.size} souborů\n$lines"
         }
     }
 }

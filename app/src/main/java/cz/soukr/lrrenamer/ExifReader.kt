@@ -23,10 +23,13 @@ object ExifReader {
     fun read(file: File): Exif? = read(LocalFileSource(file))
 
     fun read(source: FileSource): Exif? = try {
-        source.openReader().use { read(it) }
+        readOrThrow(source)
     } catch (e: Exception) {
         null
     }
+
+    /** Jako [read], ale výjimky nepolyká (pro diagnostiku). */
+    fun readOrThrow(source: FileSource): Exif? = source.openReader().use { read(it) }
 
     private fun read(raf: RandomReader): Exif? {
         val head = ByteArray(16)

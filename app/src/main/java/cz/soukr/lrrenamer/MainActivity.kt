@@ -29,6 +29,8 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity() {
 
     private var state by mutableStateOf<UiState>(UiState.NoPermission)
+    private var lastScan by mutableStateOf<CardScan?>(null)
+    private var checkResult by mutableStateOf("")
 
     /** Zahodí výsledky starších (pomalých) skenů, když mezitím proběhl nový. */
     @Volatile private var generation = 0
@@ -61,6 +63,10 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 Button(onClick = { refresh() }) { Text("Obnovit") }
+                                lastScan?.let { scan ->
+                                    Button(onClick = { runCheck(scan) }) { Text("Přečíst všechny soubory (test)") }
+                                }
+                                if (checkResult.isNotEmpty()) Text(checkResult)
                             }
                         }
                     }
@@ -109,6 +115,7 @@ class MainActivity : ComponentActivity() {
                     continue
                 }
                 val rootNode = DocumentNode.root(contentResolver, tree)
+                val t0 = System.nanoTime()
                 val scan = try {
                     CardScanner.scan(rootNode)
                 } catch (e: Exception) {
@@ -120,10 +127,15 @@ class MainActivity : ComponentActivity() {
                     parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(rootNode)}"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 } else {
-                    parts += "Karta ${v.uuid}: ${scan.files.size} souborů, čtu metadata…"
+                    runOnUiThread { lastScan = scan }
+                    val tList = (System.nanoTime() - t0) / 1_000_000
+                    parts += "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms), čtu metadata…"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
+                    val t1 = System.nanoTime()
                     val preview = CardPreview.build(scan)
-                    parts[parts.lastIndex] = "Karta ${v.uuid}: ${scan.files.size} souborů\n\n$preview"
+                    val tMeta = (System.nanoTime() - t1) / 1_000_000
+                    parts[parts.lastIndex] =
+                        "Karta ${v.uuid}: ${scan.files.size} souborů (seznam ${tList} ms, náhled ${tMeta} ms)\n\n$preview"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 }
             }
@@ -134,6 +146,16 @@ class MainActivity : ComponentActivity() {
         val snapshot = needAccess.toList()
         runOnUiThread {
             if (gen == generation) state = UiState.Ready("$header\n\n$cards", snapshot)
+        }
+    }
+
+    private fun runCheck(scan: CardScan) {
+        checkResult = "Čtu…"
+        thread {
+            val text = MetadataCheck.run(scan) { done, total ->
+                runOnUiThread { checkResult = "Čtu… $done/$total" }
+            }
+            runOnUiThread { checkResult = text }
         }
     }
 
