@@ -43,7 +43,7 @@ class ImportService : Service() {
             } catch (e: Throwable) {
                 publish(ImportProgress(Phase.FINISHED, result = ImportResult(
                     Outcome.FAILED, null, 0, 0, 0, 0, 0,
-                    message = "${e.javaClass.simpleName}: ${e.message}", force = job.force,
+                    message = "${e.javaClass.simpleName}: ${e.message}", force = job.force, cardUuid = job.cardUuid,
                 )))
             } finally {
                 wake.release()
@@ -84,7 +84,7 @@ class ImportService : Service() {
             ImportResult(
                 outcome, batch, copied, duplicates, problems.size, failed, toCopy.size,
                 bytesNeeded = bytesTotal, bytesFree = free, firstProblem = firstProblem,
-                message = message, force = job.force, outOfRange = outOfRange,
+                message = message, force = job.force, outOfRange = outOfRange, cardUuid = job.cardUuid,
             )
 
         // Hromadné selhání čtení souborů znamená výpadek čtečky nebo starou kartu, ne chybu v jednotlivých souborech.

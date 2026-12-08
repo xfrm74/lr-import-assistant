@@ -744,6 +744,10 @@ class MainActivity : ComponentActivity() {
     private fun refreshBody(gen: Int, notice: String?) {
         val volumes = VolumeFinder.removable(this)
         Session.volumeUuids = volumes.map { it.uuid }.toSet()
+        // Výsledek importu patří ke kartě; když ve čtečce už není, obrazovka „Done" se odloží a ukáže se aktuální stav.
+        ImportState.progress?.result?.let { r ->
+            if (r.cardUuid != null && r.cardUuid !in Session.volumeUuids.orEmpty()) Session.dismissedResultAt = r.finishedAt
+        }
         // Karta, ze které byl poslední sken, už ve čtečce není: zahodit ho hned.
         runOnUiThread { if (lastScanUuid != null && lastScanUuid !in volumes.map { it.uuid }) clearCard() }
         if (volumes.isEmpty()) {

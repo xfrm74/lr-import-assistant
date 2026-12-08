@@ -39,6 +39,8 @@ data class ImportResult(
     val force: Boolean = false,
     /** Soubory mimo zvolený rozsah dnů; na kartě zůstaly beze změny. */
     val outOfRange: Int = 0,
+    /** Karta, ze které se importovalo; po jejím vyjmutí se výsledek automaticky odloží. */
+    val cardUuid: String? = null,
     val finishedAt: Long = System.currentTimeMillis(),
 ) {
     val errors: Int get() = problems + failed
