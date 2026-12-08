@@ -219,4 +219,25 @@ class ImporterTest {
         assertTrue(c.error!!.contains("no longer available"))
         assertFalse(c.error!!.contains("IllegalArgumentException"))
     }
+
+    @Test fun targetThatAppearsDuringTheCopyIsNeverOverwritten() {
+        val bytes = ByteArray(5000) { (it * 13).toByte() }
+        val f = tmp.newFile().also { it.writeBytes(bytes) }
+        val dest = File(inbox, "B1/x.arw")
+        val src = object : FileSource {
+            override fun openReader(): RandomReader = LocalFileSource(f).openReader()
+            override fun openStream(): InputStream {
+                // jiný zapisovatel vytvoří cíl až po kontrole existence, ještě před přesunem
+                dest.parentFile.mkdirs()
+                dest.writeText("someone else")
+                return f.inputStream()
+            }
+        }
+        val p = PlannedFile(SourceFile("DCIM/100/A.ARW", bytes.size.toLong(), 5L, src), "x.arw", TimeSource.EXIF, "X")
+        val out = importer.copy("UUID", "B1", importer.analyze(p))
+        assertTrue(out is ImportOutcome.Failed)
+        assertEquals("someone else", dest.readText())
+        assertFalse(File(inbox, "B1/x.arw.part").exists())
+        assertEquals(ImportStatus.ERROR, log.entries.single().status)
+    }
 }

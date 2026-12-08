@@ -22,6 +22,9 @@ class ImportService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Po startForegroundService je nutné do 5 s zavolat startForeground, i když se pak hned skončí.
+        createChannel()
+        startForeground(NOTIF_ID, notification("Preparing…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         // Druhé spuštění za běhu (dvojklepnutí) se ignoruje, jinak by běžely dva importy najednou.
         if (running) return START_NOT_STICKY
         val job = ImportState.job
@@ -33,8 +36,6 @@ class ImportService : Service() {
         ImportState.cancelRequested = false
         ImportState.stopRequested = false
         running = true
-        createChannel()
-        startForeground(NOTIF_ID, notification("Preparing…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         thread(name = "import") {
             val wake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lrrenamer:import").apply { acquire(6 * 60 * 60 * 1000L) }

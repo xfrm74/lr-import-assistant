@@ -118,9 +118,11 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
-                    val dest = if (c.isNull(4)) "-" else "${c.getString(3) ?: "?"}/${c.getString(4)}"
-                    val msg = c.getString(6)?.let { " ($it)" } ?: ""
-                    add("${fmt.format(Date(c.getLong(0)))} ${c.getString(5)} [${c.getString(1)}] ${c.getString(2)} → $dest$msg")
+                    // Názvy souborů z karty mohou obsahovat zalomení řádku; v textu k zkopírování by padělaly řádky logu.
+                    fun one(s: String?) = s?.replace(Regex("[\\r\\n]+"), " ")
+                    val dest = if (c.isNull(4)) "-" else "${one(c.getString(3)) ?: "?"}/${one(c.getString(4))}"
+                    val msg = one(c.getString(6))?.let { " ($it)" } ?: ""
+                    add("${fmt.format(Date(c.getLong(0)))} ${c.getString(5)} [${c.getString(1)}] ${one(c.getString(2))} → $dest$msg")
                 }
             }
         }

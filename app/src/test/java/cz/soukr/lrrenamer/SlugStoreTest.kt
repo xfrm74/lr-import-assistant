@@ -31,4 +31,21 @@ class SlugStoreTest {
         store.remember("ILCE-7CM2", "a7c2")
         assertEquals("a7c2", store.slugFor("ILCE-7CM2"))
     }
+
+    @Test fun modelWithoutAsciiLettersStillGetsAKeyAndSlug() {
+        assertNull(store.slugFor("富士フイルム"))
+        store.remember("富士フイルム", "fuji")
+        assertEquals("fuji", store.slugFor("富士フイルム"))
+        assertNull(store.slugFor("日本語"))          // jiný model nesmí sdílet slug
+    }
+
+    @Test fun rememberedSlugIsCappedAtThirtyTwoCharacters() {
+        store.remember("Leica Q3", "a".repeat(100))
+        assertEquals(32, store.slugFor("Leica Q3")!!.length)
+    }
+
+    @Test fun slugNormalizeCapAndTrim() {
+        assertEquals("abc", Slug.normalize("abc-----", 4))
+        assertNull(Slug.normalize("---", 10))
+    }
 }

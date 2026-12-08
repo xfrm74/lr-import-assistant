@@ -17,6 +17,14 @@ data class VideoIdentity(val make: String?, val model: String?, val createdLocal
 object VideoReader {
 
     private val EPOCH_1904 = LocalDateTime.of(1904, 1, 1, 0, 0)
+
+    /** Rozumné meze, aby podvržená hodnota nevyrobila nesmyslný název souboru nebo výjimku. */
+    private const val MAX_BOXES = 10_000
+    private const val MIN_YEAR = 1970
+    private const val MAX_YEAR = 2100
+    private const val MAX_SECONDS = 6_500_000_000L
+    /** Model/značka z karty se zkracuje, aby jeden soubor nemohl nafouknout UI a log. */
+    private const val MAX_TEXT = 64
     private val IDIT = DateTimeFormatter.ofPattern("EEE MMM d HH:mm:ss yyyy", Locale.ENGLISH)
     private val FUJI_MODEL = Regex("FUJIFILM DIGITAL CAMERA ([A-Za-z0-9-]+)")
     private val NIKON_MODEL = Regex("NIKON D[0-9]+[A-Za-z]?")
@@ -58,7 +66,7 @@ object VideoReader {
                     r.seek(moov.first)
                     r.readFully(buf)
                     val text = String(buf, Charsets.ISO_8859_1)
-                    FUJI_MODEL.find(text)?.let { make = "Fujifilm"; model = it.groupValues[1] }
+                    FUJI_MODEL.find(text)?.let { make = "Fujifilm"; model = it.groupValues[1].take(MAX_TEXT) }
                     if (make == null && "FUJIFILM" in text) make = "Fujifilm"
                 }
             }
@@ -66,15 +74,15 @@ object VideoReader {
                 val buf = ByteArray(minOf(r.length, 65536L).toInt())
                 r.readFully(buf)
                 val text = String(buf, Charsets.ISO_8859_1)
-                NIKON_MODEL.find(text)?.let { make = "Nikon"; model = it.value }
+                NIKON_MODEL.find(text)?.let { make = "Nikon"; model = it.value.take(MAX_TEXT) }
                 if (make == null && "NIKON" in text) make = "Nikon"
                 if (make == null && "Canon" in text) make = "Canon"
             }
         }
         if (sidecar != null) {
             val xml = sidecar.openStream().use { it.readNBytes(65536) }.toString(Charsets.UTF_8)
-            XML_MODEL.find(xml)?.let { model = it.groupValues[1] }
-            XML_MAKE.find(xml)?.let { make = it.groupValues[1] }
+            XML_MODEL.find(xml)?.let { model = it.groupValues[1].take(MAX_TEXT) }
+            XML_MAKE.find(xml)?.let { make = it.groupValues[1].take(MAX_TEXT) }
             XML_CREATED.find(xml)?.let { created = runCatching { LocalDateTime.parse(it.groupValues[1]) }.getOrNull() }
         }
         VideoIdentity(make, model, created)
@@ -89,14 +97,16 @@ object VideoReader {
         val version = raf.readUnsignedByte()
         raf.skipBytes(3)
         val seconds = if (version == 1) raf.readLong() else raf.readInt().toLong() and 0xFFFFFFFFL
-        if (seconds <= 0) return null
-        return EPOCH_1904.plusSeconds(seconds)
+        if (seconds <= 0 || seconds > MAX_SECONDS) return null
+        return EPOCH_1904.plusSeconds(seconds).takeIf { it.year in MIN_YEAR..MAX_YEAR }
     }
 
     /** Vrátí [začátek obsahu, konec obsahu] prvního boxu daného typu v rozsahu. */
     private fun findBox(raf: RandomReader, from: Long, to: Long, type: String): Pair<Long, Long>? {
         var pos = from
-        while (pos + 8 <= to) {
+        var boxes = 0
+        // Omezení počtu boxů: soubor z miliard drobných boxů by jinak zdržel čtení o minuty.
+        while (pos + 8 <= to && boxes++ < MAX_BOXES) {
             raf.seek(pos)
             var size = raf.readInt().toLong() and 0xFFFFFFFFL
             val name = ByteArray(4).also { raf.readFully(it) }.toString(Charsets.ISO_8859_1)
@@ -108,7 +118,10 @@ object VideoReader {
                 size = to - pos
             }
             if (size < header) return null
-            if (name == type) return (pos + header) to minOf(pos + size, to)
+            val remaining = to - pos
+            if (name == type) return (pos + header) to (if (size > remaining) to else pos + size)
+            // Box delší než zbytek souboru: nelze pokračovat (a `pos + size` by mohlo přetéct).
+            if (size > remaining) return null
             pos += size
         }
         return null

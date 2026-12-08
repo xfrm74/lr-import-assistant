@@ -5,12 +5,16 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 object Slug {
-    /** Malá písmena, číslice a pomlčky; `null`, pokud nic nezbyde. */
-    fun normalize(input: String): String? {
+    /** Nejdelší slug v názvu souboru (delší název by mohl přesáhnout limit souborového systému). */
+    const val MAX_LENGTH = 32
+
+    /** Malá písmena, číslice a pomlčky; `null`, pokud nic nezbyde. [maxLen] zkrátí výsledek. */
+    fun normalize(input: String, maxLen: Int = Int.MAX_VALUE): String? {
         val ascii = Normalizer.normalize(input.trim().lowercase(), Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "")
         return ascii.replace(Regex("[\\s_]+"), "-")
             .replace(Regex("[^a-z0-9-]"), "")
+            .take(maxLen)
             .trim('-')
             .takeIf { it.isNotEmpty() }
     }

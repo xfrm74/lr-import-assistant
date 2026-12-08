@@ -112,14 +112,14 @@ object ExifReader {
         val little = bo[0] == 'I'.code.toByte()
         val t = Tiff(raf, base, little)
         val ifd0 = t.ifd(t.u32(4))
-        val model = ifd0[TAG_MODEL]?.let { t.ascii(it) }?.takeIf { it.isNotBlank() }
-        val make = ifd0[TAG_MAKE]?.let { t.ascii(it) }?.takeIf { it.isNotBlank() }
+        val model = ifd0[TAG_MODEL]?.let { t.ascii(it) }?.takeIf { it.isNotBlank() }?.take(64)
+        val make = ifd0[TAG_MAKE]?.let { t.ascii(it) }?.takeIf { it.isNotBlank() }?.take(64)
 
         val exifIfd = ifd0[TAG_EXIF_IFD]?.let { t.ifd(t.u32(it + 8)) }.orEmpty()
         val raw = exifIfd[TAG_DATETIME_ORIGINAL]?.let { t.ascii(it) }
             ?: ifd0[TAG_DATETIME]?.let { t.ascii(it) }
         val date = raw?.let {
-            try { LocalDateTime.parse(it, FORMAT) } catch (e: DateTimeParseException) { null }
+            try { LocalDateTime.parse(it, FORMAT).takeIf { d -> d.year in 1970..2100 } } catch (e: DateTimeParseException) { null }
         }
         if (date == null && model == null) return null
         return Exif(date, model, make)

@@ -1,7 +1,10 @@
 package cz.soukr.lrrenamer
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.Files
 import java.util.concurrent.Callable
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executors
@@ -131,9 +134,17 @@ class Importer(
                 part.delete()
                 return fail(cardUuid, c, batch, "size mismatch after copy (${part.length()} != ${p.source.size})")
             }
-            if (!part.renameTo(dest)) {
+            // Co je na disku, musí odpovídat tomu, co se přečetlo z karty (jinak by log tvrdil „zkopírováno" u vadné kopie).
+            if (crcOfFile(part) != crc) {
                 part.delete()
-                return fail(cardUuid, c, batch, "could not rename the temporary file")
+                return fail(cardUuid, c, batch, "verification failed: the copy on the phone differs from the data read from the card")
+            }
+            // Přesun bez přepsání: když cíl mezitím vznikl, selže místo tichého přepsání.
+            try {
+                Files.move(part.toPath(), dest.toPath())
+            } catch (e: FileAlreadyExistsException) {
+                part.delete()
+                return fail(cardUuid, c, batch, "target appeared during the copy, not overwriting")
             }
             record(cardUuid, p, name, batch, crc, c.fingerprint, ImportStatus.COPIED, null)
             return ImportOutcome.Copied
@@ -149,7 +160,7 @@ class Importer(
     private fun copyWithCrc(input: InputStream, out: File, cancelled: () -> Boolean, onBytes: (Long) -> Unit): Long {
         val crc = CRC32C()
         val buf = ByteArray(1 shl 20)
-        out.outputStream().use { o ->
+        FileOutputStream(out).use { o ->
             while (true) {
                 if (cancelled()) throw CancellationException("cancelled")
                 val n = input.read(buf)
@@ -157,6 +168,23 @@ class Importer(
                 o.write(buf, 0, n)
                 crc.update(buf, 0, n)
                 onBytes(n.toLong())
+            }
+            // Data musí být na disku dřív, než se soubor přejmenuje a zapíše do logu jako hotový
+            // (jinak by po výpadku napájení mohl existovat prázdný soubor, který log vede jako zkopírovaný).
+            o.flush()
+            o.fd.sync()
+        }
+        return crc.value
+    }
+
+    private fun crcOfFile(file: File): Long {
+        val crc = CRC32C()
+        val buf = ByteArray(1 shl 20)
+        file.inputStream().use { i ->
+            while (true) {
+                val n = i.read(buf)
+                if (n < 0) break
+                crc.update(buf, 0, n)
             }
         }
         return crc.value

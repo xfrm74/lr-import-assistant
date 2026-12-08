@@ -84,7 +84,15 @@ object CardAccess {
     }
 
     /** Uloží přístup, pokud uživatel vybral přímo kořen karty [uuid]. Vrací `false`, když ne. */
-    fun grant(context: Context, uuid: String, tree: Uri): Boolean {
+    fun grant(context: Context, uuid: String, tree: Uri): Boolean = try {
+        grantChecked(context, uuid, tree)
+    } catch (e: Exception) {
+        false   // jiný poskytovatel nebo neplatné URI: raději odmítnout než spadnout
+    }
+
+    private fun grantChecked(context: Context, uuid: String, tree: Uri): Boolean {
+        // Karty poskytuje jen systémový poskytovatel; cizí aplikace v systémovém výběru nesmí předstírat kartu.
+        if (tree.authority != "com.android.externalstorage.documents") return false
         if (DocumentsContract.getTreeDocumentId(tree) != "$uuid:") return false
         // Jen čtení: appka na kartu nikdy nezapisuje.
         context.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)

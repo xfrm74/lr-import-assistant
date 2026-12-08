@@ -24,7 +24,7 @@ class SlugStore(private val store: KeyValueStore) {
 
     fun remember(model: String, slug: String) {
         val k = key(model) ?: return
-        val s = Slug.normalize(slug) ?: return
+        val s = Slug.normalize(slug, Slug.MAX_LENGTH) ?: return
         store.put(PREFIX + k, s)
     }
 
@@ -33,7 +33,12 @@ class SlugStore(private val store: KeyValueStore) {
         (DEFAULTS.values + store.keys().filter { it.startsWith(PREFIX) }.mapNotNull { store.get(it) })
             .distinct().sorted()
 
-    private fun key(model: String?): String? = model?.let { Slug.normalize(it) }
+    /**
+     * Klíč modelu: normalizovaný název, nebo (u modelů bez jediného písmene a číslice ASCII, např. čínských znaků)
+     * otisk, aby šlo slug i tak přiřadit.
+     */
+    private fun key(model: String?): String? =
+        model?.let { (Slug.normalize(it, 64) ?: "model-" + Integer.toHexString(it.hashCode())) }
 
     companion object {
         private const val PREFIX = "slug:"
