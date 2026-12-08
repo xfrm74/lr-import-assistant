@@ -87,6 +87,10 @@ class MainActivity : ComponentActivity() {
             Button(onClick = { requestAccess(v) }) { Text("Povolit přístup ke kartě ${v.uuid}") }
         }
         Button(onClick = { refresh() }) { Text("Obnovit") }
+        Text(
+            "Poslední načtení: ${Session.lastRefresh}\nSvazky v systému:\n${Session.volumesInfo}",
+            style = MaterialTheme.typography.bodySmall,
+        )
 
         val progress = ImportState.progress
         if (progress != null && !progress.finished) {
@@ -218,13 +222,24 @@ class MainActivity : ComponentActivity() {
 
         // Čtení karty může trvat (stovky souborů přes USB), proto mimo hlavní vlákno.
         thread {
+            try {
+                refreshBody(gen, header)
+            } catch (e: Throwable) {
+                publish(gen, header, "Chyba při načítání: ${e.javaClass.simpleName}: ${e.message}", emptyList())
+            }
+        }
+    }
+
+    private fun refreshBody(gen: Int, header: String) {
+            Session.volumesInfo = describeVolumes()
+            Session.lastRefresh = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
             val volumes = VolumeFinder.removable(this)
             Session.volumeUuids = volumes.map { it.uuid }.toSet()
             // Karta, ze které byl poslední sken, už ve čtečce není: zahodit ho hned.
             runOnUiThread { if (lastScanUuid != null && lastScanUuid !in volumes.map { it.uuid }) clearCard() }
             if (volumes.isEmpty()) {
                 publish(gen, header, "Žádná výměnná karta.", emptyList())
-                return@thread
+                return
             }
             val parts = mutableListOf<String>()
             val needAccess = mutableListOf<RemovableVolume>()
@@ -276,7 +291,34 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (gen == generation && lastScanUuid != null && lastScanUuid !in scannedOk) clearCard()
             }
+    }
+
+    /** Všechny svazky, jak je vidí systém (i ty, které appka nepoužije), pro ladění. */
+    private fun describeVolumes(): String =
+        getSystemService(android.os.storage.StorageManager::class.java).storageVolumes.joinToString("\n") { v ->
+            "• ${v.getDescription(this)}: uuid=${v.uuid}, stav=${v.state}, výměnné=${v.isRemovable}, primární=${v.isPrimary}"
         }
+
+    // Karta po zasunutí prochází stavy (kontrola, připojení); na změnu stavu appka sama načte kartu znovu.
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val delayedRefresh = Runnable { if (Environment.isExternalStorageManager()) refresh() }
+    private val storageCallback = object : android.os.storage.StorageManager.StorageVolumeCallback() {
+        override fun onStateChanged(volume: android.os.storage.StorageVolume) {
+            handler.removeCallbacks(delayedRefresh)
+            handler.postDelayed(delayedRefresh, 1000)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        getSystemService(android.os.storage.StorageManager::class.java)
+            .registerStorageVolumeCallback(mainExecutor, storageCallback)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        handler.removeCallbacks(delayedRefresh)
+        getSystemService(android.os.storage.StorageManager::class.java).unregisterStorageVolumeCallback(storageCallback)
     }
 
     /** Zahodí sken, přípravu importu i diagnostiku staré karty. */
