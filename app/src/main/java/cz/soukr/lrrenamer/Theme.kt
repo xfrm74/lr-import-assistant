@@ -21,6 +21,9 @@ val LocalAmber = staticCompositionLocalOf { SuccessColors(Color(0xFFFFDEA6), Col
 /** Oranžová pro zaplněnost 80–90 %. */
 val LocalWarningColor = staticCompositionLocalOf { Color(0xFFF57C00) }
 
+/** Oranžová pro TEXT (světlý režim potřebuje tmavší odstín kvůli kontrastu 4,5 : 1); výplň grafu zůstává jasnější. */
+val LocalWarningText = staticCompositionLocalOf { Color(0xFFB35C00) }
+
 val LocalSuccess = staticCompositionLocalOf { SuccessColors(Color(0xFFC8EBCB), Color(0xFF0B2112)) }
 
 /** Dynamické barvy systému (minSdk 34, takže vždy dostupné), světlý i tmavý režim podle systému. */
@@ -36,6 +39,7 @@ fun LrTheme(content: @Composable () -> Unit) {
         LocalAmber provides if (dark) SuccessColors(Color(0xFF4A3800), Color(0xFFFFDEA6))
         else SuccessColors(Color(0xFFFFDEA6), Color(0xFF261A00)),
         LocalWarningColor provides if (dark) Color(0xFFFFB74D) else Color(0xFFF57C00),
+        LocalWarningText provides if (dark) Color(0xFFFFB74D) else Color(0xFFB35C00),
     ) {
         MaterialTheme(colorScheme = scheme, content = content)
     }

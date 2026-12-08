@@ -22,6 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -57,6 +62,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -175,13 +181,17 @@ class MainActivity : ComponentActivity() {
             topBar = { TopBar(screen) },
             bottomBar = { BottomBar(screen) },
         ) { pad ->
-            Column(
-                Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val notice = (st as? UiState.Ready)?.notice
-                if (notice != null && screen !is Screen.Importing) Banner(notice, Tone.Warning)
-                Body(screen)
+            // Na velkém displeji (tablet, skládací telefon, telefon na šířku) se obsah nenatahuje přes celou šířku.
+            Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
+                Column(
+                    Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val notice = (st as? UiState.Ready)?.notice
+                    if (notice != null && screen !is Screen.Importing) Banner(notice, Tone.Warning)
+                    Body(screen)
+                }
             }
         }
 
@@ -380,7 +390,10 @@ class MainActivity : ComponentActivity() {
     private fun RangeRow(prep: Prepared) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Range", style = MaterialTheme.typography.labelLarge)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 RangeFilter.OPTIONS.forEach { days ->
                     val cutoff = RangeFilter.cutoff(days)
                     val count = prep.metas.values.count { RangeFilter.within(cutoff, it.capturedAt) }
@@ -406,7 +419,7 @@ class MainActivity : ComponentActivity() {
         val videos = entries.count { Media.isVideo(it.key.extension) }
         val known = slugStore.slugFor(model)
         val typed = slugInputs[model].orEmpty()
-        val preview = known ?: Slug.normalize(typed) ?: "a7c"
+        val preview = known ?: Slug.normalize(typed, Slug.MAX_LENGTH) ?: "a7c"
         val count = "${Fmt.num(entries.size)} files" + if (videos > 0) " · $videos videos" else ""
         Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
             if (known != null) {
@@ -424,7 +437,14 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Text(model, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        AssistChip(onClick = {}, label = { Text("New model") })
+                        // Pouhý štítek, ne tlačítko (čtečka obrazovky ho nemá ohlašovat jako ovladač).
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.small) {
+                            Text(
+                                "New model", style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                     Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
@@ -435,9 +455,9 @@ class MainActivity : ComponentActivity() {
                         supportingText = { Text("Used in file names, e.g. 20260101_101500_0001_$preview.ARW") },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         slugStore.knownSlugs().forEach { k ->
-                            FilterChip(selected = Slug.normalize(typed) == k, onClick = { slugInputs[model] = k }, label = { Text(k) })
+                            FilterChip(selected = Slug.normalize(typed, Slug.MAX_LENGTH) == k, onClick = { slugInputs[model] = k }, label = { Text(k) })
                         }
                     }
                 }
@@ -520,11 +540,11 @@ class MainActivity : ComponentActivity() {
             else -> Hero(Icons.Default.Warning, "Something went wrong", r.message ?: "Unknown error", Tone.Error)
         }
         if (r.outcome == Outcome.DONE || r.outcome == Outcome.STOPPED || r.outcome == Outcome.CARD_PROBLEM || r.outcome == Outcome.TIMEOUT) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile(r.copied, "Copied", Tone.Neutral, Modifier.weight(1f))
-                StatTile(r.duplicates, "Skipped", Tone.Neutral, Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                StatTile(r.copied, "Copied", Tone.Neutral, Modifier.weight(1f).fillMaxHeight())
+                StatTile(r.duplicates, "Skipped", Tone.Neutral, Modifier.weight(1f).fillMaxHeight())
                 StatTile(
-                    r.errors, "Errors", if (r.errors > 0) Tone.Error else Tone.Neutral, Modifier.weight(1f),
+                    r.errors, "Errors", if (r.errors > 0) Tone.Error else Tone.Neutral, Modifier.weight(1f).fillMaxHeight(),
                     onClick = if (r.errors > 0) ({ showLog(errorsOnly = true) }) else null,
                 )
             }
@@ -552,20 +572,21 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun BottomBar(screen: Screen) {
         val big = Modifier.fillMaxWidth().height(56.dp)
+        // Nízká obrazovka (telefon na šířku): bez pomocného řádku a tlačítka vedle sebe, ať lišta nesežere polovinu displeje.
+        val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
         ActionBar {
             when (screen) {
                 Screen.NoPermission -> Button(onClick = ::openPermissionSettings, modifier = big) { Text("Open settings") }
                 Screen.NoCard, is Screen.Problem -> FilledTonalButton(onClick = { refresh(manual = true) }, modifier = big) { Text("Refresh") }
                 is Screen.NeedAccess -> screen.volumes.forEach { v ->
-                    Button(onClick = { requestAccess(v) }, modifier = big) {
-                        Text(if (screen.volumes.size > 1) "Grant access: ${v.uuid}" else "Grant access")
-                    }
+                    if (screen.volumes.size > 1) Text("Card ${v.uuid}", style = MaterialTheme.typography.labelMedium)
+                    Button(onClick = { requestAccess(v) }, modifier = big) { Text("Grant access") }
                 }
                 is Screen.Scanning -> Button(onClick = {}, enabled = false, modifier = big) { Text("Save") }
                 is Screen.Ready -> {
                     val unresolved = unresolvedModels(screen.prep)
                     val sel = selected(screen.prep)
-                    // Jeden řádek s rezervovanou výškou, aby tlačítko neskákalo.
+                    // Jedna až dvě řádky s minimální výškou, aby tlačítko neskákalo a při velkém písmu se nic neořízlo.
                     val helper = when {
                         sel.isEmpty() -> "No files in the selected date range."
                         unresolved.isNotEmpty() -> "Enter a name tag for ${unresolved.first()} to continue."
@@ -573,10 +594,12 @@ class MainActivity : ComponentActivity() {
                             "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${RangeFilter.describe(Session.rangeDays)})"
                         else -> "Saves to Pictures/lr-inbox · the card stays read-only"
                     }
-                    Text(
-                        helper, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.height(20.dp),
-                    )
+                    if (!short || sel.isEmpty() || unresolved.isNotEmpty()) {
+                        Text(
+                            helper, style = MaterialTheme.typography.labelMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.heightIn(min = 20.dp),
+                        )
+                    }
                     Button(
                         onClick = { onSaveClicked(force = false) },
                         enabled = unresolved.isEmpty() && sel.isNotEmpty() && busy == null,
@@ -585,7 +608,11 @@ class MainActivity : ComponentActivity() {
                 }
                 is Screen.Importing -> {
                     if (ImportState.stopRequested) {
-                        OutlinedButton(onClick = {}, enabled = false, modifier = big) { Text("Stopping after current file…") }
+                        Text(
+                            "Finishing the current file…", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.heightIn(min = 20.dp),
+                        )
+                        OutlinedButton(onClick = {}, enabled = false, modifier = big) { Text("Stopping…") }
                     } else {
                         OutlinedButton(onClick = { ImportState.stopRequested = true }, modifier = big) {
                             Text("Stop", color = MaterialTheme.colorScheme.error)
@@ -595,26 +622,34 @@ class MainActivity : ComponentActivity() {
                 is Screen.Finished -> {
                     val r = screen.result
                     val dismiss = { Session.dismissedResultAt = r.finishedAt }
-                    when {
-                        // Úspěch: Done je hlavní, Save again vedlejší.
-                        isSuccess(r) -> {
-                            Button(onClick = ::quitNow, modifier = big) { Text("Done") }
-                            TextButton(onClick = { dismiss() }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Save again") }
+                    val small = Modifier.height(48.dp)
+                    // Jedno tlačítko hlavní a jedno vedlejší; na nízké obrazovce vedle sebe.
+                    val (primary, secondary) = finishedActions(r, dismiss)
+                    if (short) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = primary.second, modifier = Modifier.weight(1f).height(48.dp)) { Text(primary.first) }
+                            if (secondary.third) OutlinedButton(onClick = secondary.second, modifier = Modifier.weight(1f).height(48.dp)) { Text(secondary.first) }
+                            else TextButton(onClick = secondary.second, modifier = Modifier.weight(1f).height(48.dp)) { Text(secondary.first) }
                         }
-                        // Karta nejde číst: smysl má jen obnovit.
-                        r.outcome == Outcome.CARD_PROBLEM -> {
-                            Button(onClick = { refresh(manual = true) }, modifier = big) { Text("Refresh") }
-                            TextButton(onClick = ::quitNow, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Done") }
-                        }
-                        // Chyby nebo zastavení: hlavní je zopakovat, Done jen zavře.
-                        else -> {
-                            Button(onClick = { dismiss() }, modifier = big) { Text("Save again") }
-                            OutlinedButton(onClick = ::quitNow, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Done") }
-                        }
+                    } else {
+                        Button(onClick = primary.second, modifier = big) { Text(primary.first) }
+                        if (secondary.third) OutlinedButton(onClick = secondary.second, modifier = Modifier.fillMaxWidth().then(small)) { Text(secondary.first) }
+                        else TextButton(onClick = secondary.second, modifier = Modifier.fillMaxWidth().then(small)) { Text(secondary.first) }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Tlačítka obrazovky „Finished": (popisek, akce) hlavní a (popisek, akce, vedlejší je orámované?) vedlejší.
+     * Úspěch: Done hlavní. Karta nejde číst: Refresh hlavní. Chyby nebo zastavení: zopakovat hlavní, Done vedlejší.
+     */
+    private fun finishedActions(r: ImportResult, dismiss: () -> Unit): Pair<Pair<String, () -> Unit>, Triple<String, () -> Unit, Boolean>> = when {
+        isSuccess(r) -> ("Done" to ::quitNow) to Triple("Save again", dismiss, false)
+        r.outcome == Outcome.CARD_PROBLEM -> ("Refresh" to { refresh(manual = true) }) to Triple("Done", ::quitNow, false)
+        // „Retry" jen tam, kde se nic neuložilo; po částečném nebo zastaveném importu je to „Save again" (doplní zbytek).
+        else -> ((if (r.errors > 0 && r.copied == 0) "Retry" else "Save again") to dismiss) to Triple("Done", ::quitNow, true)
     }
 
     // ---------------------------------------------------------------- dialogy a spodní list
@@ -646,7 +681,7 @@ class MainActivity : ComponentActivity() {
                     CardNames.set(this@MainActivity, uuid, clean)
                     if (clean.isEmpty()) Session.cardNames.remove(uuid) else Session.cardNames[uuid] = clean
                     Session.renameTarget = null
-                }) { Text("Save") }
+                }) { Text("Rename") }
             },
             dismissButton = { TextButton(onClick = { Session.renameTarget = null }) { Text("Cancel") } },
         )
@@ -703,12 +738,16 @@ class MainActivity : ComponentActivity() {
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             Column(
-                Modifier.fillMaxHeight(0.92f).padding(horizontal = 16.dp).windowInsetsPadding(WindowInsets.navigationBars),
+                Modifier.fillMaxHeight(0.92f).heightIn(max = 720.dp).padding(horizontal = 16.dp)
+                    .windowInsetsPadding(WindowInsets.navigationBars),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("${content.title} · ${rows.size}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { clipboard.setText(AnnotatedString(content.copyText)) }) { Text("Copy") }
+                    TextButton(onClick = {
+                        clipboard.setText(AnnotatedString(content.copyText))
+                        Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
+                    }) { Text("Copy") }
                 }
                 if (top != null && top.value >= 5) {
                     Banner("${Fmt.num(top.value)} files: ${top.key}", Tone.Error)
@@ -750,7 +789,7 @@ class MainActivity : ComponentActivity() {
 
     private fun unresolvedModels(prep: Prepared): List<String> =
         selected(prep).mapNotNull { it.value.model }.distinct().sorted()
-            .filter { slugStore.slugFor(it) == null && Slug.normalize(slugInputs[it].orEmpty()) == null }
+            .filter { slugStore.slugFor(it) == null && Slug.normalize(slugInputs[it].orEmpty(), Slug.MAX_LENGTH) == null }
 
     // ================================================================ logika
 
@@ -854,14 +893,15 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (manual) ImportState.progress?.result?.let { Session.dismissedResultAt = it.finishedAt }
-        val notice = listOfNotNull(note, prepareInbox()).joinToString("\n").ifEmpty { null }
         val gen = ++generation
-        state = UiState.Ready(CardStatus.Searching, notice)
+        state = UiState.Ready(CardStatus.Searching, note)
         busy = Busy("Looking for files…")
 
-        // Čtení karty může trvat (stovky souborů přes USB), proto mimo hlavní vlákno.
+        // Čtení karty i práce se složkou lr-inbox mohou trvat, proto mimo hlavní vlákno.
         thread {
+            var notice: String? = note
             try {
+                notice = listOfNotNull(note, prepareInbox()).joinToString("\n").ifEmpty { null }
                 refreshBody(gen, notice)
             } catch (e: Throwable) {
                 publish(gen, CardStatus.Error("${e.javaClass.simpleName}: ${e.message}"), notice)

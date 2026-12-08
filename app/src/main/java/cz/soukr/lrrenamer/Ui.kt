@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -80,14 +83,15 @@ fun Hero(
     Card(
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
         shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(
                 Modifier.size(56.dp).clip(CircleShape).background(onContainer.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
             ) { Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp)) }
-            Text(title, style = MaterialTheme.typography.headlineSmall)
+            // Čtečka obrazovky oznamuje jen změnu nadpisu, ne každou změnu procent uvnitř karty.
+            Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             if (body != null) Text(body, style = MaterialTheme.typography.bodyMedium)
             content()
         }
@@ -120,7 +124,7 @@ fun CompactHero(
     Card(
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
         shape = MaterialTheme.shapes.large,
-        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
             Box(
@@ -129,7 +133,7 @@ fun CompactHero(
             ) { Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp)) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 above()
-                Text(title, style = MaterialTheme.typography.titleLarge)
+                Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 content()
             }
         }
@@ -142,8 +146,8 @@ fun CardLabelRow(label: String, onEdit: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
         if (onEdit != null) {
-            IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Default.Edit, contentDescription = "Rename card", modifier = Modifier.size(18.dp))
+            IconButton(onClick = onEdit, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Default.Edit, contentDescription = "Rename card", modifier = Modifier.size(20.dp))
             }
         }
     }
@@ -165,18 +169,18 @@ fun StatTile(value: Int, label: String, tone: Tone, modifier: Modifier = Modifie
         Tone.Neutral -> c.surfaceContainerHigh to c.onSurface
         else -> toneColors(tone)
     }
-    val m = modifier.height(88.dp).let { if (onClick != null) it.clickable(onClick = onClick) else it }
+    val m = modifier.heightIn(min = 88.dp).let { if (onClick != null) it.clickable(onClick = onClick) else it }
     Card(
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
         shape = MaterialTheme.shapes.large,
         modifier = m,
     ) {
         Column(
-            Modifier.fillMaxWidth().height(88.dp).padding(horizontal = 8.dp),
+            Modifier.fillMaxSize().heightIn(min = 88.dp).padding(horizontal = 8.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
             Text(Fmt.num(value), style = MaterialTheme.typography.headlineMedium)
-            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 1)
+            Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, maxLines = 2)
         }
     }
 }
@@ -185,11 +189,14 @@ fun StatTile(value: Int, label: String, tone: Tone, modifier: Modifier = Modifie
 @Composable
 fun ActionBar(content: @Composable ColumnScope.() -> Unit) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 3.dp) {
-        Column(
-            Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content,
-        )
+        // Pozadí lišty je přes celou šířku, ale tlačítka se na tabletu nenatahují přes celou obrazovku.
+        Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
     }
 }
 
@@ -197,6 +204,14 @@ fun ActionBar(content: @Composable ColumnScope.() -> Unit) {
 private fun levelColor(level: StorageLevel): Color = when (level) {
     StorageLevel.NORMAL -> MaterialTheme.colorScheme.primary
     StorageLevel.WARNING -> LocalWarningColor.current
+    StorageLevel.CRITICAL -> MaterialTheme.colorScheme.error
+}
+
+/** Barva TEXTU pro stupeň zaplněnosti (oranžová má pro text tmavší odstín než výplň grafu). */
+@Composable
+private fun warningTextColor(level: StorageLevel): Color = when (level) {
+    StorageLevel.NORMAL -> MaterialTheme.colorScheme.onSurface
+    StorageLevel.WARNING -> LocalWarningText.current
     StorageLevel.CRITICAL -> MaterialTheme.colorScheme.error
 }
 
@@ -216,8 +231,8 @@ fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "afte
 
     val barHeight = if (compact) 6.dp else 14.dp
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Phone storage", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Phone storage", style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Text(
                 "${Bytes.format(space.free)} free" + when (usedLevel) {
                     StorageLevel.NORMAL -> ""
@@ -225,7 +240,9 @@ fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "afte
                     StorageLevel.CRITICAL -> " · very low space"
                 } + if (compact && adding > 0) " · +${Bytes.format(adding)}" else "",
                 style = MaterialTheme.typography.titleSmall,
-                color = if (usedLevel == StorageLevel.NORMAL) MaterialTheme.colorScheme.onSurface else usedColor,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f),
+                color = if (usedLevel == StorageLevel.NORMAL) MaterialTheme.colorScheme.onSurface else warningTextColor(usedLevel),
             )
         }
         Box(
@@ -251,7 +268,7 @@ fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "afte
                     StorageLevel.CRITICAL -> " · almost full"
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (projLevel == StorageLevel.NORMAL) MaterialTheme.colorScheme.onSurfaceVariant else projColor,
+                color = if (projLevel == StorageLevel.NORMAL) MaterialTheme.colorScheme.onSurfaceVariant else warningTextColor(projLevel),
             )
         }
     }
@@ -264,6 +281,9 @@ fun StorageCard(space: StorageSpace, adding: Long = 0, addingNote: String = "aft
         Column(Modifier.padding(if (compact) 12.dp else 16.dp)) { StorageBar(space, adding, addingNote, compact) }
     }
 }
+
+/** Největší šířka obsahu na velkých displejích (tablet, rozložený skládací telefon, telefon na šířku). */
+val ContentMaxWidth = 640.dp
 
 object Fmt {
     /** `NIKON D750 · 5B2E-A632`, nebo jen UUID, když jmenovka chybí. */
