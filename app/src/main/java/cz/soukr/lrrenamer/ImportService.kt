@@ -62,7 +62,11 @@ class ImportService : Service() {
         val inbox = InboxLocation.dir()
         val importer = Importer(inbox, log)
 
-        val planned = ImportPlanner.plan(job.files, store::slugFor) { job.metas.getValue(it) }
+        val allPlanned = ImportPlanner.plan(job.files, store::slugFor) { job.metas.getValue(it) }
+        // Jen zvolený rozsah dnů; ostatní soubory se nechají na kartě a nehlásí se jako chyby.
+        val cutoff = RangeFilter.cutoff(job.sinceDays)
+        val planned = allPlanned.filter { RangeFilter.within(cutoff, it.capturedAt) }
+        val outOfRange = allPlanned.size - planned.size
 
         publish(ImportProgress(Phase.CHECKING, 0, planned.size))
         val candidates = importer.analyzeAll(planned, ignoreLog = job.force) { done, total ->
@@ -79,7 +83,7 @@ class ImportService : Service() {
             ImportResult(
                 outcome, batch, copied, duplicates, problems.size, failed, toCopy.size,
                 bytesNeeded = bytesTotal, bytesFree = free, firstProblem = firstProblem,
-                message = message, force = job.force,
+                message = message, force = job.force, outOfRange = outOfRange,
             )
 
         if (toCopy.isNotEmpty()) {

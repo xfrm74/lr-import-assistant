@@ -10,6 +10,8 @@ data class PlannedFile(
     val timeSource: TimeSource,
     val model: String?,
     val problem: String? = null,
+    /** Čas pořízení (u RAW+JPG dvojice společný), podle něj se filtruje rozsah dnů. */
+    val capturedAt: java.time.LocalDateTime? = null,
 )
 
 object ImportPlanner {
@@ -49,7 +51,7 @@ object ImportPlanner {
                     val frame = FrameNumber.parse(f.name) ?: "0000"
                     NameBuilder.fileName(lead.capturedAt, frame, slug!!, f.extension)
                 }
-                PlannedFile(f, dest, lead.source, model, problem)
+                PlannedFile(f, dest, lead.source, model, problem, lead.capturedAt)
             }
         }.sortedBy { it.source.relativePath }
     }

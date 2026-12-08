@@ -59,6 +59,10 @@ internal object Session {
     var quitAfterStop by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()
 
+    /** Rozsah dnů pro uložení (`null` = všechno); pamatuje se i po zavření appky. */
+    var rangeDays by mutableStateOf<Int?>(null)
+    @Volatile var rangeLoaded = false
+
     /** Výměnné svazky, pro které je [state] platný; změna znamená nové hledání. */
     @Volatile var volumeUuids: Set<String>? = null
 }

@@ -13,6 +13,8 @@ class ImportJob(
     val startedAt: Long,
     /** Úplný backup: ignorovat log a zkopírovat všechno znovu (do nové dávky). */
     val force: Boolean = false,
+    /** Jen soubory pořízené v posledních N dnech (kalendářních), `null` = všechny. */
+    val sinceDays: Int? = null,
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }
@@ -35,6 +37,8 @@ data class ImportResult(
     val firstProblem: String? = null,
     val message: String? = null,
     val force: Boolean = false,
+    /** Soubory mimo zvolený rozsah dnů; na kartě zůstaly beze změny. */
+    val outOfRange: Int = 0,
     val finishedAt: Long = System.currentTimeMillis(),
 ) {
     val errors: Int get() = problems + failed

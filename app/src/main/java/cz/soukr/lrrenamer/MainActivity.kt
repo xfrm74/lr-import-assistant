@@ -112,6 +112,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (!Session.rangeLoaded) {
+            Session.rangeLoaded = true
+            Session.rangeDays = getSharedPreferences("settings", MODE_PRIVATE).getInt("range_days", -1).takeIf { it > 0 }
+        }
         setContent { LrTheme { App() } }
     }
 
@@ -280,11 +284,14 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ReadyBody(s: Screen.Ready, space: StorageSpace) {
         val prep = s.prep
-        val total = prep.scan.files.sumOf { it.size }
+        val sel = selected(prep)
+        val total = sel.sumOf { it.key.size }
         val tight = total > space.free
+        val filtered = sel.size != prep.scan.files.size
         Hero(
             if (tight) Icons.Default.Warning else Icons.Default.Check,
-            "${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}",
+            if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
+            else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
             if (tight)
                 "Card ${prep.cardUuid} · Phone has ${Bytes.format(space.free)} free. Not enough for everything on the card; " +
                     "files already saved are skipped, so it may still fit."
@@ -292,14 +299,16 @@ class MainActivity : ComponentActivity() {
             if (tight) Tone.Warning else Tone.Neutral,
         )
 
-        val byModel = prep.metas.entries.groupBy { it.value.model }
+        RangeCard(prep)
+
+        val byModel = sel.groupBy { it.value.model }
         byModel.filterKeys { it != null }.toSortedMap(compareBy { it }).forEach { (model, entries) -> ModelCard(model!!, entries) }
         byModel[null]?.let { entries ->
             Banner("No camera model · ${Fmt.num(entries.size)} files · will be skipped", Tone.Error)
         }
 
-        val noTime = prep.metas.values.count { it.source == TimeSource.MTIME && it.readError == null }
-        val unreadable = prep.metas.values.count { it.readError != null }
+        val noTime = sel.count { it.value.source == TimeSource.MTIME && it.value.readError == null }
+        val unreadable = sel.count { it.value.readError != null }
         if (noTime > 0 || unreadable > 0) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -314,6 +323,41 @@ class MainActivity : ComponentActivity() {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (cacheInfo.isNotEmpty()) Text(cacheInfo, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
+    /** Soubory v právě zvoleném rozsahu dnů. */
+    private fun selected(prep: Prepared): List<Map.Entry<SourceFile, Metadata>> {
+        val cutoff = RangeFilter.cutoff(Session.rangeDays)
+        return prep.metas.entries.filter { RangeFilter.within(cutoff, it.value.capturedAt) }
+    }
+
+    private fun setRange(days: Int?) {
+        Session.rangeDays = days
+        getSharedPreferences("settings", MODE_PRIVATE).edit().putInt("range_days", days ?: -1).apply()
+    }
+
+    @Composable
+    private fun RangeCard(prep: Prepared) {
+        Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Date range", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "By capture date. Older files stay on the card, untouched.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RangeFilter.OPTIONS.forEach { days ->
+                        val cutoff = RangeFilter.cutoff(days)
+                        val count = prep.metas.values.count { RangeFilter.within(cutoff, it.capturedAt) }
+                        FilterChip(
+                            selected = Session.rangeDays == days,
+                            onClick = { setRange(days) },
+                            label = { Text("${RangeFilter.label(days)} · ${Fmt.num(count)}") },
+                        )
+                    }
+                }
+            }
+        }
     }
 
     @Composable
@@ -430,6 +474,12 @@ class MainActivity : ComponentActivity() {
         r.batch?.let {
             Text("Saved to Pictures/lr-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
+        if (r.outOfRange > 0) {
+            Text(
+                "${Fmt.num(r.outOfRange)} files outside the selected date range were left on the card.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         r.firstProblem?.let { Text("First problem: $it", style = MaterialTheme.typography.bodySmall) }
     }
 
@@ -453,12 +503,20 @@ class MainActivity : ComponentActivity() {
                 Screen.Scanning -> Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Save") }
                 is Screen.Ready -> {
                     val unresolved = unresolvedModels(screen.prep)
-                    if (unresolved.isNotEmpty()) {
+                    val sel = selected(screen.prep)
+                    if (sel.isEmpty()) {
+                        Text("No files in the selected date range.", style = MaterialTheme.typography.bodySmall)
+                    } else if (unresolved.isNotEmpty()) {
                         Text("Enter a name tag for ${unresolved.first()} to continue.", style = MaterialTheme.typography.bodySmall)
+                    } else if (sel.size != screen.prep.scan.files.size) {
+                        Text(
+                            "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${RangeFilter.label(Session.rangeDays).lowercase()}).",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                     Button(
                         onClick = { onSaveClicked(force = false) },
-                        enabled = unresolved.isEmpty() && busy == null,
+                        enabled = unresolved.isEmpty() && sel.isNotEmpty() && busy == null,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     ) { Text("Save") }
                 }
@@ -489,14 +547,15 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ConfirmSaveAll(prep: Prepared) {
-        val total = prep.scan.files.sumOf { it.size }
+        val sel = selected(prep)
+        val total = sel.sumOf { it.key.size }
         AlertDialog(
             onDismissRequest = { confirmForce = false },
             title = { Text("Save all files again?") },
             text = {
                 Text(
-                    "All ${Fmt.num(prep.scan.files.size)} files (${Bytes.format(total)}) will be copied again into a new batch folder, " +
-                        "even if they were saved before. Nothing is overwritten and nothing changes on the card."
+                    "All ${Fmt.num(sel.size)} files in the selected range (${Bytes.format(total)}) will be copied again into a new " +
+                        "batch folder, even if they were saved before. Nothing is overwritten and nothing changes on the card."
                 )
             },
             confirmButton = { TextButton(onClick = { confirmForce = false; onSaveClicked(force = true) }) { Text("Save all") } },
@@ -540,7 +599,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun unresolvedModels(prep: Prepared): List<String> =
-        prep.metas.values.mapNotNull { it.model }.distinct().sorted()
+        selected(prep).mapNotNull { it.value.model }.distinct().sorted()
             .filter { slugStore.slugFor(it) == null && Slug.normalize(slugInputs[it].orEmpty()) == null }
 
     // ================================================================ logika
@@ -770,7 +829,7 @@ class MainActivity : ComponentActivity() {
         slugInputs.forEach { (model, text) -> if (text.isNotBlank()) slugStore.remember(model, text) }
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
-            startedAt = System.currentTimeMillis(), force = pendingForce,
+            startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
         startForegroundService(Intent(this, ImportService::class.java))

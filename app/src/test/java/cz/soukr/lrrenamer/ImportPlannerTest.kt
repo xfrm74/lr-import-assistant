@@ -98,4 +98,21 @@ class ImportPlannerTest {
         assertNull(plan.single().destName)
         assertTrue(plan.single().problem!!.contains("Canon (video)"))
     }
+
+    @Test fun rangeFilterKeepsRawAndJpgPairTogetherAtTheBoundary() {
+        // JPG je o sekundu starší než RAW a leží těsně před půlnocí hranice; dvojice má společný čas z RAWu.
+        val raw = src("DCIM/100_FUJI/DSCF0001.RAF")
+        val jpg = src("DCIM/100_FUJI/DSCF0001.JPG")
+        val old = src("DCIM/100_FUJI/DSCF0002.JPG")
+        val plan = ImportPlanner.plan(listOf(raw, jpg, old), x100f) { f ->
+            when (f) {
+                raw -> Metadata(LocalDateTime.of(2026, 12, 6, 0, 0, 0), TimeSource.EXIF, "X100F")
+                jpg -> Metadata(LocalDateTime.of(2026, 12, 5, 23, 59, 59), TimeSource.EXIF, "X100F")
+                else -> Metadata(LocalDateTime.of(2026, 12, 1, 12, 0, 0), TimeSource.EXIF, "X100F")
+            }
+        }
+        val cutoff = RangeFilter.cutoff(3, java.time.LocalDate.of(2026, 12, 8))
+        val kept = plan.filter { RangeFilter.within(cutoff, it.capturedAt) }
+        assertEquals(listOf("DCIM/100_FUJI/DSCF0001.JPG", "DCIM/100_FUJI/DSCF0001.RAF"), kept.map { it.source.relativePath })
+    }
 }
