@@ -156,7 +156,7 @@ class ImportService : Service() {
         val deadline = System.currentTimeMillis() + CARD_WAIT_MS
         while (System.currentTimeMillis() < deadline) {
             if (ImportState.cancelRequested || ImportState.stopRequested) return false
-            publish(ImportProgress(Phase.COPYING, index, total, bytesDone, bytesTotal, "Waiting for the card… check the reader", startedAt))
+            publish(ImportProgress(Phase.COPYING, index, total, bytesDone, bytesTotal, "Card lost. Unplug the reader and plug it in again", startedAt))
             val readable = try {
                 c.planned.source.source.openStream().use { it.read(ByteArray(4096)) }
                 true
@@ -215,6 +215,6 @@ class ImportService : Service() {
         const val CHANNEL = "import"
         const val NOTIF_ID = 1001
         const val MARGIN = 200L * 1024 * 1024
-        const val CARD_WAIT_MS = 120_000L
+        const val CARD_WAIT_MS = 300_000L
     }
 }
