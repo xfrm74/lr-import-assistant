@@ -127,7 +127,6 @@ class MainActivity : ComponentActivity() {
         if (!Session.cardNamesLoaded) {
             Session.cardNamesLoaded = true
             Session.cardNames.putAll(CardNames.loadAll(this))
-            CardNames.loadLocks(this).forEach { Session.cardLocked[it] = true }
         }
         setContent { LrTheme { App() } }
     }
@@ -200,9 +199,6 @@ class MainActivity : ComponentActivity() {
             onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
     }
-
-    /** Zamčená je karta, kterou tak pozná systém, nebo kterou tak uživatel ručně označil. */
-    private fun isLocked(uuid: String, detected: Boolean) = detected || Session.cardLocked[uuid] == true
 
     /** Přezdívka karty, jinak jmenovka svazku ze systému (může chybět). */
     private fun cardDisplayName(uuid: String, systemName: String?): String? =
@@ -300,8 +296,8 @@ class MainActivity : ComponentActivity() {
         Hero(Icons.Default.Refresh, "Reading card…", "Reading photo metadata. Nothing is written to the card.") {
             if (card != null) {
                 CardLabelRow(
-                    Fmt.cardLabel(cardDisplayName(card.uuid, card.name), card.uuid), isLocked(card.uuid, card.readOnly),
-                    onEdit = { Session.renameTarget = card.uuid }, lockInfo = card.protectionInfo,
+                    Fmt.cardLabel(cardDisplayName(card.uuid, card.name), card.uuid),
+                    onEdit = { Session.renameTarget = card.uuid },
                 )
             }
             if (b != null && b.total > 0) {
@@ -321,25 +317,23 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ReadyBody(s: Screen.Ready, space: StorageSpace) {
         val prep = s.prep
-        val locked = isLocked(prep.cardUuid, s.card.readOnly)
         val sel = selected(prep)
         val total = sel.sumOf { it.key.size }
         val tight = total > space.free
         val filtered = sel.size != prep.scan.files.size
-        // Odemčená karta = zelený panel, zamčená (write-protect) = žlutý; zámek nahrazuje tužku.
+        // Načtená karta = zelený panel; při nedostatku místa jantarový.
         CompactHero(
-            if (tight || locked) Icons.Default.Warning else Icons.Default.Check,
+            if (tight) Icons.Default.Warning else Icons.Default.Check,
             if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
             else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
-            if (tight || locked) Tone.Warning else Tone.Success,
+            if (tight) Tone.Warning else Tone.Success,
             above = {
                 CardLabelRow(
-                    Fmt.cardLabel(cardDisplayName(prep.cardUuid, s.card.name), prep.cardUuid), locked,
-                    onEdit = { Session.renameTarget = prep.cardUuid }, lockInfo = s.card.protectionInfo,
+                    Fmt.cardLabel(cardDisplayName(prep.cardUuid, s.card.name), prep.cardUuid),
+                    onEdit = { Session.renameTarget = prep.cardUuid },
                 )
             },
         ) {
-            if (locked) Text("Write-protected card: fine, the app only reads.", style = MaterialTheme.typography.bodySmall)
             if (tight) Text(
                 "Not enough free space for everything. Files already saved are skipped, so it may still fit.",
                 style = MaterialTheme.typography.bodySmall,
@@ -629,7 +623,6 @@ class MainActivity : ComponentActivity() {
     private fun RenameCardDialog(uuid: String) {
         val current = Session.cardNames[uuid].orEmpty()
         var text by remember(uuid) { mutableStateOf(current) }
-        var locked by remember(uuid) { mutableStateOf(Session.cardLocked[uuid] == true) }
         val systemName = (state as? UiState.Ready)?.card.let { (it as? CardStatus.Found)?.name }
         AlertDialog(
             onDismissRequest = { Session.renameTarget = null },
@@ -645,17 +638,6 @@ class MainActivity : ComponentActivity() {
                         "The name is stored only on this phone. Nothing is ever written to the card.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("I locked this card", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "Many card readers do not report the lock switch, so the app cannot always detect it. " +
-                                    "This is a reminder only.",
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        androidx.compose.material3.Switch(checked = locked, onCheckedChange = { locked = it })
-                    }
                 }
             },
             confirmButton = {
@@ -663,8 +645,6 @@ class MainActivity : ComponentActivity() {
                     val clean = text.trim().take(40)
                     CardNames.set(this@MainActivity, uuid, clean)
                     if (clean.isEmpty()) Session.cardNames.remove(uuid) else Session.cardNames[uuid] = clean
-                    CardNames.setLocked(this@MainActivity, uuid, locked)
-                    if (locked) Session.cardLocked[uuid] = true else Session.cardLocked.remove(uuid)
                     Session.renameTarget = null
                 }) { Text("Save") }
             },
@@ -939,11 +919,7 @@ class MainActivity : ComponentActivity() {
                 continue
             }
             scannedOk += v.uuid
-            val flags = rootNode.flags()
-            val f = CardStatus.Found(
-                v.uuid, scan.files.size, WriteProtection.isProtected(v.readOnly, flags),
-                v.volume.getDescription(this), WriteProtection.describe(v.state, flags),
-            )
+            val f = CardStatus.Found(v.uuid, scan.files.size, name = v.volume.getDescription(this))
             found = f
             publish(gen, f, notice)
             // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).

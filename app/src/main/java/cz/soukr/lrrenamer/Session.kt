@@ -15,11 +15,8 @@ internal sealed interface CardStatus {
     data class Found(
         val uuid: String,
         val fileCount: Int,
-        val readOnly: Boolean = false,
         /** Jmenovka svazku z systému (např. „NIKON D750"). */
         val name: String? = null,
-        /** Co o ochraně proti zápisu hlásil systém (zobrazí se po klepnutí na zámek). */
-        val protectionInfo: String = "",
     ) : CardStatus
 }
 
@@ -70,8 +67,6 @@ internal object Session {
     /** Přezdívky karet (UUID → název), uložené v appce. */
     val cardNames = mutableStateMapOf<String, String>()
     @Volatile var cardNamesLoaded = false
-    /** Karty, které uživatel ručně označil jako zamčené (UUID → true). */
-    val cardLocked = mutableStateMapOf<String, Boolean>()
     /** UUID karty, kterou uživatel právě přejmenovává (otevřený dialog). */
     var renameTarget by mutableStateOf<String?>(null)
 

@@ -136,37 +136,9 @@ fun CompactHero(
     }
 }
 
-/**
- * Symbol zámku, vždy jeden ze dvou: zamčený (karta chráněná proti zápisu), nebo odemčený. Kreslí se ručně,
- * protože odemčený zámek v základní sadě ikon není.
- */
+/** Název karty (přezdívka nebo jmenovka · UUID) s tužkou pro přejmenování; přejmenovat jde každá karta. */
 @Composable
-fun LockGlyph(locked: Boolean, modifier: Modifier = Modifier.size(22.dp), tint: Color = LocalContentColor.current) {
-    val description = if (locked) "Card is write-protected (locked)" else "Card is not write-protected (unlocked)"
-    Canvas(modifier.semantics { contentDescription = description }) {
-        val w = size.width
-        val h = size.height
-        val stroke = Stroke(width = w * 0.12f, cap = StrokeCap.Round)
-        // tělo zámku
-        drawRoundRect(tint, Offset(w * 0.16f, h * 0.46f), Size(w * 0.68f, h * 0.46f), CornerRadius(w * 0.09f))
-        // krček: u zamčeného zapadá do těla na obou stranách, u odemčeného je pravá strana vytažená nahoru
-        val shackle = Path().apply {
-            moveTo(w * 0.32f, h * 0.46f)
-            lineTo(w * 0.32f, h * 0.32f)
-            arcTo(Rect(w * 0.32f, h * 0.08f, w * 0.68f, h * 0.56f), 180f, 180f, false)
-            lineTo(w * 0.68f, if (locked) h * 0.46f else h * 0.24f)
-        }
-        drawPath(shackle, tint, style = stroke)
-    }
-}
-
-/**
- * Název karty (přezdívka nebo jmenovka · UUID) s tužkou pro přejmenování u všech karet a symbolem zámku
- * (zamčená / odemčená) stranou na pravém okraji.
- */
-@Composable
-fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?, lockInfo: String = "") {
-    val context = androidx.compose.ui.platform.LocalContext.current
+fun CardLabelRow(label: String, onEdit: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = false))
         if (onEdit != null) {
@@ -174,17 +146,6 @@ fun CardLabelRow(label: String, readOnly: Boolean, onEdit: (() -> Unit)?, lockIn
                 Icon(Icons.Default.Edit, contentDescription = "Rename card", modifier = Modifier.size(18.dp))
             }
         }
-        Spacer(Modifier.weight(1f))
-        // Klepnutí na zámek ukáže, co o ochraně proti zápisu hlásil systém (ověření, že se karta pozná správně).
-        LockGlyph(
-            locked = readOnly,
-            modifier = Modifier.size(22.dp).clickable(enabled = lockInfo.isNotEmpty()) {
-                android.widget.Toast.makeText(
-                    context, (if (readOnly) "Locked (write-protected)\n" else "Unlocked\n") + lockInfo,
-                    android.widget.Toast.LENGTH_LONG,
-                ).show()
-            },
-        )
     }
 }
 

@@ -7,8 +7,6 @@ import android.os.storage.StorageVolume
 
 /** Připojený výměnný svazek (USB čtečka s kartou). */
 data class RemovableVolume(val uuid: String, val volume: StorageVolume) {
-    /** Karta se zamčeným přepínačem (write-protect) se připojí jen pro čtení; pro nás je to v pořádku. */
-    val readOnly: Boolean get() = volume.state == Environment.MEDIA_MOUNTED_READ_ONLY
     val state: String get() = volume.state
 }
 
