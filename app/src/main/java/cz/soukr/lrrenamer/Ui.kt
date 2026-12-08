@@ -129,6 +129,73 @@ fun ActionBar(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+@Composable
+private fun levelColor(level: StorageLevel): Color = when (level) {
+    StorageLevel.NORMAL -> MaterialTheme.colorScheme.primary
+    StorageLevel.WARNING -> LocalWarningColor.current
+    StorageLevel.CRITICAL -> MaterialTheme.colorScheme.error
+}
+
+/**
+ * Sloupcový graf zaplněnosti telefonu: plný úsek je obsazené místo, světlejší úsek je to, co přibude
+ * po uložení ([adding]). Barva je modrá do 80 %, oranžová od 80 % a červená od 90 %.
+ */
+@Composable
+fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "after saving") {
+    val usedF = space.usedFraction()
+    val projF = space.usedFraction(adding)
+    val usedLevel = StorageLevel.of(usedF)
+    val projLevel = StorageLevel.of(projF)
+    val usedColor = levelColor(usedLevel)
+    val projColor = levelColor(projLevel)
+    val pct = (usedF * 100).toInt()
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Phone storage", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "${Bytes.format(space.free)} free",
+                style = MaterialTheme.typography.titleSmall,
+                color = if (usedLevel == StorageLevel.NORMAL) MaterialTheme.colorScheme.onSurface else usedColor,
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .semantics { contentDescription = "Phone storage $pct percent full, ${Bytes.format(space.free)} free" },
+        ) {
+            if (adding > 0) {
+                Box(Modifier.fillMaxWidth(projF.toFloat()).height(14.dp).background(projColor.copy(alpha = 0.45f)))
+            }
+            Box(Modifier.fillMaxWidth(usedF.toFloat()).height(14.dp).background(usedColor))
+        }
+        Text(
+            "${Bytes.format(space.used)} of ${Bytes.format(space.total)} used ($pct%)",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (adding > 0) {
+            val after = (projF * 100).toInt()
+            Text(
+                "$addingNote: up to ${Bytes.format(space.used + adding)} ($after%)" + when (projLevel) {
+                    StorageLevel.NORMAL -> ""
+                    StorageLevel.WARNING -> " · getting full"
+                    StorageLevel.CRITICAL -> " · almost full"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (projLevel == StorageLevel.NORMAL) MaterialTheme.colorScheme.onSurfaceVariant else projColor,
+            )
+        }
+    }
+}
+
+/** Karta s grafem zaplněnosti. */
+@Composable
+fun StorageCard(space: StorageSpace, adding: Long = 0, addingNote: String = "after saving") {
+    Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+        Column(Modifier.padding(16.dp)) { StorageBar(space, adding, addingNote) }
+    }
+}
+
 object Fmt {
     /** `1284` → `1 284` (nezlomitelná mezera), čte se lépe než čárka. */
     fun num(n: Int): String = n.toString().reversed().chunked(3).joinToString(" ").reversed()

@@ -230,7 +230,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Body(screen: Screen) {
-        val space = StorageSpace.of(InboxLocation.dir())
+        val space = Session.space
         when (screen) {
             Screen.NoPermission -> Hero(
                 Icons.Default.Lock, "Allow file access",
@@ -241,7 +241,8 @@ class MainActivity : ComponentActivity() {
                     Icons.Default.Search, "Insert a card",
                     "Connect a card reader with a camera card. The app detects it automatically.\n\n" +
                         "If the card is in the reader but not detected, unplug the reader from the phone and plug it in again.",
-                ) { Text("Phone has ${Bytes.format(space.free)} free", style = MaterialTheme.typography.bodySmall) }
+                )
+                StorageCard(space)
                 ImportState.progress?.result?.let {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -293,11 +294,12 @@ class MainActivity : ComponentActivity() {
             if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
             else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
             if (tight)
-                "Card ${prep.cardUuid} · Phone has ${Bytes.format(space.free)} free. Not enough for everything on the card; " +
+                "Card ${prep.cardUuid}. Not enough free space for everything on the card; " +
                     "files already saved are skipped, so it may still fit."
-            else "Card ${prep.cardUuid} · Phone has ${Bytes.format(space.free)} free",
+            else "Card ${prep.cardUuid}",
             if (tight) Tone.Warning else Tone.Neutral,
         )
+        StorageCard(space, adding = total)
 
         RangeCard(prep)
 
@@ -415,8 +417,8 @@ class MainActivity : ComponentActivity() {
                         p.current, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
-                    Text("Phone has ${Bytes.format(space.free)} free", style = MaterialTheme.typography.bodySmall)
                 }
+                StorageCard(space, adding = (p.bytesTotal - p.bytesDone).coerceAtLeast(0), addingNote = "when finished")
             }
             else -> Hero(Icons.Default.Refresh, if (p.phase == Phase.CHECKING) "Checking duplicates…" else "Preparing…") {
                 if (p.total > 0) {
@@ -471,6 +473,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+        StorageCard(Session.space)
         r.batch?.let {
             Text("Saved to Pictures/lr-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
@@ -672,14 +675,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Volné místo se obnovuje každé 2 s, dokud je appka vidět (kopírování i mazání souborů z jiných appek). */
+    private val spaceTick = object : Runnable {
+        override fun run() {
+            Session.space = StorageSpace.of(InboxLocation.dir())
+            handler.postDelayed(this, 2000)
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         getSystemService(android.os.storage.StorageManager::class.java)
             .registerStorageVolumeCallback(mainExecutor, storageCallback)
+        handler.removeCallbacks(spaceTick)
+        spaceTick.run()
     }
 
     override fun onStop() {
         super.onStop()
+        handler.removeCallbacks(spaceTick)
         handler.removeCallbacks(delayedRefresh)
         getSystemService(android.os.storage.StorageManager::class.java).unregisterStorageVolumeCallback(storageCallback)
     }

@@ -50,8 +50,30 @@ object Bytes {
     }
 }
 
+/** Stupeň zaplněnosti: do 80 % běžný, od 80 % oranžový, od 90 % červený. */
+enum class StorageLevel {
+    NORMAL, WARNING, CRITICAL;
+
+    companion object {
+        const val WARNING_AT = 0.80
+        const val CRITICAL_AT = 0.90
+
+        fun of(fraction: Double): StorageLevel = when {
+            fraction >= CRITICAL_AT -> CRITICAL
+            fraction >= WARNING_AT -> WARNING
+            else -> NORMAL
+        }
+    }
+}
+
 /** Volné a celkové místo svazku, na kterém leží [dir] (nejbližší existující nadřazená složka). */
 data class StorageSpace(val free: Long, val total: Long) {
+    val used: Long get() = (total - free).coerceAtLeast(0)
+
+    /** Podíl obsazeného místa (0–1) po přidání [adding] bajtů. */
+    fun usedFraction(adding: Long = 0): Double =
+        if (total <= 0) 0.0 else ((used + adding.coerceAtLeast(0)).toDouble() / total).coerceIn(0.0, 1.0)
+
     companion object {
         fun of(dir: File): StorageSpace {
             var d: File? = dir

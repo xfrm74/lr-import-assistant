@@ -59,6 +59,9 @@ internal object Session {
     var quitAfterStop by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()
 
+    /** Volné místo telefonu; obnovuje se průběžně, dokud je appka na obrazovce. */
+    var space by mutableStateOf(StorageSpace.of(InboxLocation.dir()))
+
     /** Rozsah dnů pro uložení (`null` = všechno); pamatuje se i po zavření appky. */
     var rangeDays by mutableStateOf<Int?>(null)
     @Volatile var rangeLoaded = false

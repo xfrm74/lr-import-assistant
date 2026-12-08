@@ -15,6 +15,9 @@ import androidx.compose.ui.platform.LocalContext
 @Immutable
 class SuccessColors(val container: Color, val onContainer: Color)
 
+/** Oranžová pro zaplněnost 80–90 %. */
+val LocalWarningColor = staticCompositionLocalOf { Color(0xFFF57C00) }
+
 val LocalSuccess = staticCompositionLocalOf { SuccessColors(Color(0xFFC8EBCB), Color(0xFF0B2112)) }
 
 /** Dynamické barvy systému (minSdk 34, takže vždy dostupné), světlý i tmavý režim podle systému. */
@@ -25,7 +28,10 @@ fun LrTheme(content: @Composable () -> Unit) {
     val scheme = if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     val success = if (dark) SuccessColors(Color(0xFF1F4D2E), Color(0xFFC8EBCB))
     else SuccessColors(Color(0xFFC8EBCB), Color(0xFF0B2112))
-    CompositionLocalProvider(LocalSuccess provides success) {
+    CompositionLocalProvider(
+        LocalSuccess provides success,
+        LocalWarningColor provides if (dark) Color(0xFFFFB74D) else Color(0xFFF57C00),
+    ) {
         MaterialTheme(colorScheme = scheme, content = content)
     }
 }

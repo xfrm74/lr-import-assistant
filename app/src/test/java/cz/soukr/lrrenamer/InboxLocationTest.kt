@@ -47,4 +47,21 @@ class InboxLocationTest {
         val s = StorageSpace.of(File(tmp.root, "a/b/c"))
         assertTrue(s.total > 0 && s.free > 0)
     }
+
+    @Test fun storageLevelsSwitchAtEightyAndNinetyPercent() {
+        assertEquals(StorageLevel.NORMAL, StorageLevel.of(0.0))
+        assertEquals(StorageLevel.NORMAL, StorageLevel.of(0.7999))
+        assertEquals(StorageLevel.WARNING, StorageLevel.of(0.80))
+        assertEquals(StorageLevel.WARNING, StorageLevel.of(0.8999))
+        assertEquals(StorageLevel.CRITICAL, StorageLevel.of(0.90))
+        assertEquals(StorageLevel.CRITICAL, StorageLevel.of(1.0))
+    }
+
+    @Test fun usedFractionIncludesWhatWillBeAdded() {
+        val s = StorageSpace(free = 300L, total = 1000L)
+        assertEquals(0.70, s.usedFraction(), 1e-9)
+        assertEquals(0.85, s.usedFraction(adding = 150L), 1e-9)
+        assertEquals(1.0, s.usedFraction(adding = 10_000L), 1e-9)      // nikdy přes 100 %
+        assertEquals(0.0, StorageSpace(0, 0).usedFraction(), 1e-9)       // nulová velikost nespadne
+    }
 }
