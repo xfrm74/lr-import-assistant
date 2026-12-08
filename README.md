@@ -84,7 +84,7 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
  „Done. Safe to remove the card" + počty (copied / skipped / errors)
 ```
 
-Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings, Grant access, Refresh, Save, Stop, Done). Vedlejší akce jsou v menu vpravo nahoře: Refresh, Log, Errors, Save all again, Forget card, Quit.
+Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings, Grant access, Refresh, Save, Stop, Done). **Done** appku nezavírá, jen se vrátí na úvodní stránku (aktuální stav karty); appku ukončí až **Quit** v menu. Panel s kartou je **zelený jen když na kartě nic nového není** (vše už je podle logu uložené), jinak neutrální (a jantarový, když není dost místa). Vedlejší akce jsou v menu vpravo nahoře: Refresh, Log, Errors, Save all again, Forget card, Quit.
 
 **Poznámka ke čtečce:** po výměně karty ve čtečce je potřeba čtečku **odpojit od telefonu a zapojit znovu**. Jinak si Android pamatuje starou kartu (viz [kapitolu 9](#9-věci-které-nás-překvapily)).
 

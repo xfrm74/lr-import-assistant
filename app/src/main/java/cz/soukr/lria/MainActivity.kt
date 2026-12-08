@@ -68,6 +68,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -331,12 +333,22 @@ class MainActivity : ComponentActivity() {
         val total = sel.sumOf { it.key.size }
         val tight = total > space.free
         val filtered = sel.size != prep.scan.files.size
-        // Načtená karta = zelený panel; při nedostatku místa jantarový.
+        // Které soubory už jsou podle logu uložené (název + velikost); počítá se mimo hlavní vlákno.
+        var saved by remember(prep, Session.dismissedResultAt) { mutableStateOf<Set<SourceFile>?>(null) }
+        androidx.compose.runtime.LaunchedEffect(prep, Session.dismissedResultAt) {
+            saved = withContext(Dispatchers.IO) { alreadySaved(prep) }
+        }
+        val newCount = saved?.let { done -> sel.count { it.key !in done } }
+        // Zelený panel jen když karta nemá nic nového oproti logu; při nedostatku místa jantarový, jinak neutrální.
         CompactHero(
             if (tight) Icons.Default.Warning else Icons.Default.Check,
             if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
             else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
-            if (tight) Tone.Warning else Tone.Success,
+            when {
+                tight -> Tone.Warning
+                newCount == 0 -> Tone.Success
+                else -> Tone.Neutral
+            },
             above = {
                 CardLabelRow(
                     Fmt.cardLabel(cardDisplayName(prep.cardUuid, s.card.name), prep.cardUuid),
@@ -347,6 +359,10 @@ class MainActivity : ComponentActivity() {
             if (tight) Text(
                 "Not enough free space for everything. Files already saved are skipped, so it may still fit.",
                 style = MaterialTheme.typography.bodySmall,
+            )
+            if (newCount != null) Text(
+                if (newCount == 0) "Everything here is already saved." else "${Fmt.num(newCount)} new to save",
+                style = MaterialTheme.typography.bodyMedium,
             )
         }
 
@@ -375,6 +391,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Soubory v právě zvoleném rozsahu dnů. */
+    /** Soubory z karty, které už log zná (stejný nový název a velikost). Levný odhad; přesné srovnání (otisk) je až při Save. */
+    private fun alreadySaved(prep: Prepared): Set<SourceFile> {
+        val log = SqliteImportLog.get(this)
+        return ImportPlanner.plan(prep.scan.files, slugStore::slugFor) { prep.metas.getValue(it) }
+            .filter { p -> p.destName != null && log.knownFingerprints(p.destName, p.source.size).isNotEmpty() }
+            .map { it.source }
+            .toSet()
+    }
+
     private fun selected(prep: Prepared): List<Map.Entry<SourceFile, Metadata>> {
         val cutoff = RangeFilter.cutoff(Session.rangeDays)
         return prep.metas.entries.filter { RangeFilter.within(cutoff, it.value.capturedAt) }
@@ -646,10 +671,10 @@ class MainActivity : ComponentActivity() {
      * Úspěch: Done hlavní. Karta nejde číst: Refresh hlavní. Chyby nebo zastavení: zopakovat hlavní, Done vedlejší.
      */
     private fun finishedActions(r: ImportResult, dismiss: () -> Unit): Pair<Pair<String, () -> Unit>, Triple<String, () -> Unit, Boolean>> = when {
-        isSuccess(r) -> ("Done" to ::quitNow) to Triple("Save again", dismiss, false)
-        r.outcome == Outcome.CARD_PROBLEM -> ("Refresh" to { refresh(manual = true) }) to Triple("Done", ::quitNow, false)
+        isSuccess(r) -> ("Done" to { doneToStart(dismiss) }) to Triple("Save again", dismiss, false)
+        r.outcome == Outcome.CARD_PROBLEM -> ("Refresh" to { refresh(manual = true) }) to Triple("Done", { doneToStart(dismiss) }, false)
         // „Retry" jen tam, kde se nic neuložilo; po částečném nebo zastaveném importu je to „Save again" (doplní zbytek).
-        else -> ((if (r.errors > 0 && r.copied == 0) "Retry" else "Save again") to dismiss) to Triple("Done", ::quitNow, true)
+        else -> ((if (r.errors > 0 && r.copied == 0) "Retry" else "Save again") to dismiss) to Triple("Done", { doneToStart(dismiss) }, true)
     }
 
     // ---------------------------------------------------------------- dialogy a spodní list
@@ -836,6 +861,12 @@ class MainActivity : ComponentActivity() {
         } else {
             quitNow()
         }
+    }
+
+    /** „Done": zavře výsledek a vrátí se na úvodní stránku (aktuální stav karty), appku neukončuje; ukončí ji až Quit v menu. */
+    private fun doneToStart(dismiss: () -> Unit) {
+        Toast.makeText(this, "Safe to remove the card.", Toast.LENGTH_SHORT).show()
+        dismiss()
     }
 
     private fun quitNow() {
