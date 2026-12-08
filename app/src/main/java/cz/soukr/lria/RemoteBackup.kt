@@ -110,4 +110,37 @@ object RemoteBackup {
         val (y, mo, d, h, mi) = m.destructured
         return String.format(Locale.ROOT, "%s-%s-%s %s:%s", y, mo, d, h, mi)
     }
+
+    data class DeleteResult(val deleted: List<String>, val failed: Map<String, String>)
+
+    /**
+     * Smaže vybrané dávky (celé podsložky přímo v [inbox]). Pojistky: jen přímé podsložky se „vlastním" názvem
+     * (žádné `/`, `..`, skryté ani symbolické odkazy), nic mimo inbox, odkazy se nenásledují. Nevratné.
+     */
+    fun deleteBatches(inbox: File, names: Collection<String>): DeleteResult {
+        val deleted = mutableListOf<String>()
+        val failed = linkedMapOf<String, String>()
+        for (name in names.toSortedSet()) {
+            try {
+                require(name.isNotEmpty() && '/' !in name && '\\' !in name && !name.startsWith(".")) { "bad name" }
+                val dir = File(inbox, name)
+                val path = dir.toPath()
+                require(java.nio.file.Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS)) { "not a folder" }
+                require(dir.parentFile?.canonicalFile == inbox.canonicalFile) { "outside the inbox" }
+                java.nio.file.Files.walkFileTree(path, object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    override fun visitFile(file: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {
+                        java.nio.file.Files.delete(file); return java.nio.file.FileVisitResult.CONTINUE
+                    }
+                    override fun postVisitDirectory(d: java.nio.file.Path, exc: java.io.IOException?): java.nio.file.FileVisitResult {
+                        if (exc != null) throw exc
+                        java.nio.file.Files.delete(d); return java.nio.file.FileVisitResult.CONTINUE
+                    }
+                })
+                deleted += name
+            } catch (e: Exception) {
+                failed[name] = "${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+        return DeleteResult(deleted, failed)
+    }
 }

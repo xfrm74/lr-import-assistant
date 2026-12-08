@@ -58,7 +58,7 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
 - **Nikdy nezapisuje na kartu ani z ní nemaže.** Karta se jen čte. Žádné „přesunout" ani „vyčistit kartu". Přezdívku karty (tužka u názvu, jde přejmenovat každá karta) drží appka **jen v telefonu** podle UUID karty, nic se na kartu nezapisuje.
 - **Nepřepisuje existující soubory.** Při kolizi názvu soubor nezkopíruje a nahlásí chybu.
 - **Neupravuje obsah souborů** (nemění EXIF, nekonvertuje RAW, nemění pixely).
-- **Nemaže nic z `lria-inbox`.** Co tam je, spravujete vy a Lightroom.
+- **Nic z `lria-inbox` nemaže sama.** Smazat dávky jde jen ručně v menu **Delete from inbox…** (výběr dávek, potvrzení s počtem souborů a velikostí, nevratné). Mazání nemění kartu ani log, takže smazané soubory se znovu kopírovat nebudou. Smazané dávky se vyřadí i z výběru pro zálohu na Pi. Na Pi se nic nesmaže (příjmová složka ignoruje mazání).
 - **Nepracuje s cloudem ani s internetem.** Appka nemá oprávnění k síti.
 - **Nepodporuje víc uživatelů, jiné platformy ani Google Play** (instaluje se jako APK).
 - **Neodpojí kartu za vás** (Android to běžným aplikacím neumožňuje). Řekne ale, kdy se nic nezapisuje a odpojit lze.

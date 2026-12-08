@@ -77,4 +77,38 @@ class RemoteBackupTest {
         assertEquals("2026-12-08 10:15", RemoteBackup.prettyName("20261208-101500"))
         assertEquals("custom", RemoteBackup.prettyName("custom"))
     }
+
+    @Test fun deleteRemovesOnlyChosenBatches() {
+        val d = tmp()
+        File(d, "20261208-101500/sub").mkdirs(); File(d, "20261208-101500/a.jpg").writeText("x"); File(d, "20261208-101500/sub/b.jpg").writeText("y")
+        File(d, "20261201-090000").mkdirs(); File(d, "20261201-090000/c.jpg").writeText("z")
+        File(d, ".stignore").writeText("*")
+        val r = RemoteBackup.deleteBatches(d, listOf("20261208-101500"))
+        assertEquals(listOf("20261208-101500"), r.deleted); assertTrue(r.failed.isEmpty())
+        assertTrue(!File(d, "20261208-101500").exists())
+        assertTrue(File(d, "20261201-090000/c.jpg").exists())
+        assertTrue(File(d, ".stignore").exists())
+    }
+
+    @Test fun deleteRefusesDangerousNames() {
+        val parent = tmp()
+        val d = File(parent, "inbox").apply { mkdirs() }
+        File(parent, "outside").mkdirs(); File(parent, "outside/keep.txt").writeText("k")
+        File(d, ".hidden").mkdirs()
+        val r = RemoteBackup.deleteBatches(d, listOf("../outside", "", ".hidden", "a/b", "..", "missing"))
+        assertTrue(r.deleted.isEmpty())
+        assertEquals(6, r.failed.size)
+        assertTrue(File(parent, "outside/keep.txt").exists())
+        assertTrue(File(d, ".hidden").exists())
+    }
+
+    @Test fun deleteDoesNotFollowSymlinks() {
+        val parent = tmp()
+        val d = File(parent, "inbox").apply { mkdirs() }
+        val target = File(parent, "target").apply { mkdirs() }; File(target, "keep.txt").writeText("k")
+        java.nio.file.Files.createSymbolicLink(File(d, "link").toPath(), target.toPath())
+        val r = RemoteBackup.deleteBatches(d, listOf("link"))
+        assertTrue(r.deleted.isEmpty())
+        assertTrue(File(target, "keep.txt").exists())
+    }
 }
