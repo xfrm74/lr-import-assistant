@@ -194,13 +194,15 @@ class MainActivity : ComponentActivity() {
         thread {
             val volumes = VolumeFinder.removable(this)
             Session.volumeUuids = volumes.map { it.uuid }.toSet()
+            // Karta, ze které byl poslední sken, už ve čtečce není: zahodit ho hned.
+            runOnUiThread { if (lastScanUuid != null && lastScanUuid !in volumes.map { it.uuid }) clearCard() }
             if (volumes.isEmpty()) {
-                runOnUiThread { lastScan = null; prepared = null }
                 publish(gen, header, "Žádná výměnná karta.", emptyList())
                 return@thread
             }
             val parts = mutableListOf<String>()
             val needAccess = mutableListOf<RemovableVolume>()
+            val scannedOk = mutableSetOf<String>()
             for (v in volumes) {
                 val tree = CardAccess.treeUri(this, v.uuid)
                 if (tree == null) {
@@ -223,6 +225,7 @@ class MainActivity : ComponentActivity() {
                     parts += "Karta ${v.uuid}: není z fotoaparátu\n${diagnose(rootNode)}"
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 } else {
+                    scannedOk += v.uuid
                     runOnUiThread {
                         // Stejná karta se stejným obsahem: ponech už připravený import (i slugy).
                         val keep = prepared?.let { it.cardUuid == v.uuid && it.signature == scan.signature() } == true
@@ -239,7 +242,20 @@ class MainActivity : ComponentActivity() {
                     publish(gen, header, parts.joinToString("\n\n"), needAccess)
                 }
             }
+            // Karta, ze které byl sken, se už nepodařilo načíst (bez přístupu, vyčištěná, jiný obsah).
+            runOnUiThread {
+                if (gen == generation && lastScanUuid != null && lastScanUuid !in scannedOk) clearCard()
+            }
         }
+    }
+
+    /** Zahodí sken, přípravu importu i diagnostiku staré karty. */
+    private fun clearCard() {
+        lastScan = null
+        lastScanUuid = null
+        prepared = null
+        prepareText = ""
+        checkResult = ""
     }
 
     private fun publish(gen: Int, header: String, cards: String, needAccess: List<RemovableVolume>) {
