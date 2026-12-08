@@ -48,4 +48,18 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     testImplementation("junit:junit:4.13.2")
+
+    // Lint nástroj (androidLintTool) si drží starší knihovny s hlášenými zranitelnostmi; do APK se nedostanou,
+    // ale vynucujeme opravené verze (stejné jako pro build classpath v kořenovém build.gradle.kts).
+    constraints {
+        listOf(
+            "org.bouncycastle:bcprov-jdk18on:1.87",
+            "org.bouncycastle:bcpkix-jdk18on:1.87",
+            "com.google.guava:guava:33.8.0-jre",
+            "org.apache.httpcomponents:httpclient:4.5.14",
+            "org.apache.commons:commons-lang3:3.22.0",
+            "org.jdom:jdom2:2.0.6.1",
+            "org.bitbucket.b_c:jose4j:0.9.7",
+        ).forEach { add("androidLintTool", it) }
+    }
 }
