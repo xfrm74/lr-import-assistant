@@ -275,7 +275,7 @@ V menu **Back up to Raspberry Pi…** zaškrtnete dávky, které se mají záloh
 ## Odolnost proti výpadkům čtečky
 
 USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání USB). Import s tím počítá:
-1. **Soubor se při chybě čtení zkopíruje znovu** (po 2 s a po 5 s). Nedokončená kopie (`.part`) se smaže a nezapočítá do průběhu.
+1. **Soubor se při chybě čtení zkopíruje znovu** (po 2 s a po 5 s). Za chybu karty se bere `IOException` (EIO), ale i `IllegalArgumentException`/`SecurityException` z Androidu, když telefon odpojí svazek karty („No root for …"). Nedokončená kopie (`.part`) se smaže a nezapočítá do průběhu.
 2. Když to nestačí, appka **počká až 2 minuty, než se karta vrátí** (v průběhu je vidět „Waiting for the card…"), a pak soubor zkusí znovu (nejvýš dvě čekání na soubor).
 3. Když se karta nevrátí, import skončí hláškou o problému s kartou a **zbytek se dokončí dalším Save** (už zkopírované soubory se přeskočí).
 4. Do logu se zapíše jen konečný výsledek souboru, ne každý neúspěšný pokus. Chybu `ENOSPC` (plný telefon) appka neopakuje.

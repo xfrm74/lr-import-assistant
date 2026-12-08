@@ -166,8 +166,11 @@ class Importer(
             } catch (e: CancellationException) {
                 part.delete()
                 throw e
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 part.delete()
+                // Zmizelý svazek karty hlásí Android různě: IOException (EIO), ale i IllegalArgumentException
+                // („No root for …") nebo SecurityException. Všechno se bere jako výpadek karty a čeká se na návrat.
+                if (!isCardError(e)) return fail(cardUuid, c, batch, "${e.javaClass.simpleName}: ${e.message}")
                 onBytes(-written)       // nedokončený pokus se nezapočítává do průběhu
                 val retriable = !isNoSpace(e)
                 if (retriable && failures < copyRetryDelaysMs.size) {
@@ -179,15 +182,15 @@ class Importer(
                     // karta se vrátila, zkusí se znovu
                 } else {
                     val attempts = failures + 1
-                    return fail(cardUuid, c, batch, "${describe(e)}" + if (attempts > 1) " (after $attempts attempts)" else "")
+                    return fail(cardUuid, c, batch, describe(e) + if (attempts > 1) " (after $attempts attempts)" else "")
                 }
                 failures++
-            } catch (e: Exception) {
-                part.delete()
-                return fail(cardUuid, c, batch, "${e.javaClass.simpleName}: ${e.message}")
             }
         }
     }
+
+    private fun isCardError(e: Exception): Boolean =
+        e is IOException || e is IllegalArgumentException || e is SecurityException
 
     private fun isNoSpace(e: Exception): Boolean {
         val m = e.message.orEmpty()

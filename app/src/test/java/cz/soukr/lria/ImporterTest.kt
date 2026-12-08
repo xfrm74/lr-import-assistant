@@ -306,4 +306,37 @@ class ImporterTest {
         assertEquals(2, calls)
         assertTrue((out as ImportOutcome.Failed).reason.contains("after 5 attempts"))
     }
+
+    /** Zdroj, který při zmizelém svazku karty (jako Android) hází IllegalArgumentException „No root for …". */
+    private fun volumeGoneSource(failOpens: Int, bytes: ByteArray): PlannedFile {
+        val f = tmp.newFile().also { it.writeBytes(bytes) }
+        var opens = 0
+        val src = object : FileSource {
+            override fun openReader(): RandomReader = LocalFileSource(f).openReader()
+            override fun openStream(): InputStream {
+                if (opens++ < failOpens) throw IllegalArgumentException(
+                    "Failed to determine if 3E87-88F2:DCIM/A.ARW is child of 3E87-88F2:: java.io.FileNotFoundException: No root for 3E87-88F2",
+                )
+                return f.inputStream()
+            }
+        }
+        return PlannedFile(SourceFile("DCIM/100/A.ARW", bytes.size.toLong(), 5L, src), "20260901_100000_0391_a7c.arw", TimeSource.EXIF, "X")
+    }
+
+    @Test fun volumeGoneIsRetriedAndWaitedFor() {
+        val imp = quick()
+        val c = imp.analyze(volumeGoneSource(failOpens = 3, bytes = ByteArray(2000) { 7 }))
+        val rounds = mutableListOf<Int>()
+        assertEquals(ImportOutcome.Copied, imp.copy("U", "20260908-010000", c, recover = { rounds += it; true }))
+        assertEquals(listOf(0), rounds)
+        assertEquals(listOf(ImportStatus.COPIED), log.entries.map { it.status })
+    }
+
+    @Test fun volumeGoneGivesFriendlyMessageWhenItNeverReturns() {
+        val imp = quick()
+        val c = imp.analyze(volumeGoneSource(failOpens = 99, bytes = ByteArray(2000) { 7 }))
+        val out = imp.copy("U", "20260908-010000", c, recover = { false }) as ImportOutcome.Failed
+        assertTrue(out.reason, out.reason.contains("no longer available"))
+        assertTrue(out.reason, out.reason.contains("after 3 attempts"))
+    }
 }
