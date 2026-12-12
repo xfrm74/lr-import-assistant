@@ -121,7 +121,12 @@ class MainActivity : ComponentActivity() {
     private var pendingForce = false
 
     private val askNotifications =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { startImport() }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            pendingPhone?.let { startPhoneImport(it) } ?: startImport()
+            pendingPhone = null
+        }
+
+    private var pendingPhone: PhonePlan? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -198,6 +203,10 @@ class MainActivity : ComponentActivity() {
         sheet?.let { SheetView(it) }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
+        if (Session.phoneImport) PhoneImportSheet(slugStore, onStart = { plan, slug ->
+            Session.phoneImport = false
+            onPhoneSaveClicked(plan, slug)
+        }, onClose = { Session.phoneImport = false })
         Session.renameTarget?.let { RenameCardDialog(it) }
         if (confirmForce && prep != null) ConfirmSaveAll(prep)
         if (confirmForgetCard && prep != null) ConfirmForget(prep)
@@ -229,6 +238,7 @@ class MainActivity : ComponentActivity() {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (!importing) DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; refresh(manual = true) })
+                    if (!importing) DropdownMenuItem(text = { Text("Import from phone…") }, onClick = { menu = false; Session.phoneImport = true })
                     DropdownMenuItem(text = { Text("Back up to Raspberry Pi…") }, onClick = { menu = false; Session.remoteBackup = true })
                     if (!importing) DropdownMenuItem(text = { Text("Delete from inbox…") }, onClick = { menu = false; Session.cleanupInbox = true })
                     DropdownMenuItem(text = { Text("View log") }, onClick = { menu = false; showLog(errorsOnly = false) })
@@ -274,7 +284,8 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("Last import", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                Fmt.cardLabel(r.cardUuid?.let { cardDisplayName(it, r.cardName) } ?: r.cardName, r.cardUuid)
+                                if (r.isPhone) PhoneSource.LABEL
+                                else Fmt.cardLabel(r.cardUuid?.let { cardDisplayName(it, r.cardName) } ?: r.cardName, r.cardUuid)
                                     .ifEmpty { "Unknown card" },
                                 style = MaterialTheme.typography.titleMedium,
                             )
@@ -519,7 +530,7 @@ class MainActivity : ComponentActivity() {
                 } else ThickProgress(null, "Preparing")
             }
         }
-        Banner("Keep the card connected. Do not unplug until finished.", Tone.Warning)
+        if (!Session.importingPhone) Banner("Keep the card connected. Do not unplug until finished.", Tone.Warning)
     }
 
     private fun transferRate(p: ImportProgress): String {
@@ -536,6 +547,10 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun FinishedBody(r: ImportResult) {
         when {
+            r.isPhone && isSuccess(r) && r.copied == 0 ->
+                Hero(Icons.Default.Check, "Done", "Nothing new to save: everything in this range was already saved.", Tone.Success)
+            r.isPhone && isSuccess(r) ->
+                Hero(Icons.Default.Check, "Done", "Saved from the phone. The originals were not changed.", Tone.Success)
             isSuccess(r) && r.copied == 0 && r.duplicates > 0 ->
                 Hero(Icons.Default.Check, "Done", "Nothing new to save: everything on the card was already saved. Safe to remove the card.", Tone.Success)
             isSuccess(r) ->
@@ -586,9 +601,13 @@ class MainActivity : ComponentActivity() {
         r.batch?.let {
             Text("Saved to Pictures/lria-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
+        if (r.markedForPi) Text(
+            "Marked for backup to Raspberry Pi. Syncthing sends it when it is running and connected.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (r.outOfRange > 0) {
             Text(
-                "${Fmt.num(r.outOfRange)} files outside the selected date range were left on the card.",
+                "${Fmt.num(r.outOfRange)} files outside the selected date range were left " + (if (r.isPhone) "untouched." else "on the card."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -867,7 +886,7 @@ class MainActivity : ComponentActivity() {
 
     /** „Done": zavře výsledek a vrátí se na úvodní stránku (aktuální stav karty), appku neukončuje; ukončí ji až Quit v menu. */
     private fun doneToStart(dismiss: () -> Unit) {
-        Toast.makeText(this, "Safe to remove the card.", Toast.LENGTH_SHORT).show()
+        if (ImportState.progress?.result?.isPhone != true) Toast.makeText(this, "Safe to remove the card.", Toast.LENGTH_SHORT).show()
         dismiss()
     }
 
@@ -975,7 +994,7 @@ class MainActivity : ComponentActivity() {
         Session.volumeUuids = volumes.map { it.uuid }.toSet()
         // Výsledek importu patří ke kartě; když ve čtečce už není, obrazovka „Done" se odloží a ukáže se aktuální stav.
         ImportState.progress?.result?.let { r ->
-            if (r.cardUuid != null && r.cardUuid !in Session.volumeUuids.orEmpty()) Session.dismissedResultAt = r.finishedAt
+            if (r.cardUuid != null && !r.isPhone && r.cardUuid !in Session.volumeUuids.orEmpty()) Session.dismissedResultAt = r.finishedAt
         }
         // Karta, ze které byl poslední sken, už ve čtečce není: zahodit ho hned.
         runOnUiThread { if (lastScanUuid != null && lastScanUuid !in volumes.map { it.uuid }) clearCard() }
@@ -1087,8 +1106,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Uložení z telefonu: zapamatuje slug, případně vyžádá oprávnění k notifikacím a spustí službu. */
+    private fun onPhoneSaveClicked(plan: PhonePlan, slugInput: String?) {
+        if (slugInput != null && slugInput.isNotBlank()) slugStore.remember(android.os.Build.MODEL, slugInput)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingPhone = plan
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startPhoneImport(plan)
+        }
+    }
+
+    private fun startPhoneImport(plan: PhonePlan) {
+        if (ImportState.progress?.let { !it.finished } == true) return
+        val now = java.time.LocalDateTime.now()
+        // Příště nabídne rozsah „od posledního importu": od konce tohoto rozsahu.
+        PhonePrefs.saveEnd(this, plan.to ?: now)
+        Session.importingPhone = true
+        ImportState.job = ImportJob(
+            PhoneSource.UUID, plan.files, plan.metas,
+            startedAt = System.currentTimeMillis(), cardName = PhoneSource.LABEL,
+            from = plan.from, to = plan.to, markForPi = plan.markForPi,
+        )
+        ImportState.progress = ImportProgress(Phase.PREPARING)
+        startForegroundService(Intent(this, ImportService::class.java))
+    }
+
     private fun startImport() {
         if (ImportState.progress?.let { !it.finished } == true) return   // už běží
+        Session.importingPhone = false
         val prep = prepared ?: return
         // Zapamatuj slugy zadané pro nové modely.
         slugInputs.forEach { (model, text) -> if (text.isNotBlank()) slugStore.remember(model, text) }

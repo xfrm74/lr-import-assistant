@@ -17,6 +17,11 @@ class ImportJob(
     val sinceDays: Int? = null,
     /** Jmenovka svazku, jak ji vidí systém (např. „NIKON D750"); jen pro zobrazení. */
     val cardName: String? = null,
+    /** Rozsah času pořízení od–do (včetně), `null` = bez mezí; používá se u zdroje „Telefon". */
+    val from: java.time.LocalDateTime? = null,
+    val to: java.time.LocalDateTime? = null,
+    /** Po zkopírování zapsat novou dávku do výběru pro zálohu na Raspberry Pi (`.stignore`). */
+    val markForPi: Boolean = false,
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }
@@ -44,8 +49,12 @@ data class ImportResult(
     /** Karta, ze které se importovalo; po jejím vyjmutí se výsledek automaticky odloží. */
     val cardUuid: String? = null,
     val cardName: String? = null,
+    /** Nová dávka byla zapsána do výběru pro zálohu na Raspberry Pi. */
+    val markedForPi: Boolean = false,
     val finishedAt: Long = System.currentTimeMillis(),
 ) {
+    val isPhone: Boolean get() = cardUuid == PhoneSource.UUID
+
     val errors: Int get() = problems + failed
 
     fun summaryLine(): String = when (outcome) {

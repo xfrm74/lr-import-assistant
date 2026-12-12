@@ -279,3 +279,12 @@ USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání 
 2. Když to nestačí, appka **počká až 5 minut, než se karta vrátí** (v průběhu je vidět „Card lost. Unplug the reader and plug it in again"; svazek se sám nevrací, pomůže fyzické vyjmutí a zapojení čtečky, Refresh ne), a pak soubor zkusí znovu (nejvýš dvě čekání na soubor).
 3. Když se karta nevrátí, import skončí hláškou o problému s kartou a **zbytek se dokončí dalším Save** (už zkopírované soubory se přeskočí).
 4. Do logu se zapíše jen konečný výsledek souboru, ne každý neúspěšný pokus. Chybu `ENOSPC` (plný telefon) appka neopakuje.
+
+## Import z telefonu (DCIM)
+
+Menu **Import from phone…** uloží fotky a videa z vlastního telefonu stejnou cestou jako z karty: nová dávka `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`, názvy `YYYYMMDD_HHMMSS_NNNN_slug.ext`, kontrola duplicit přes log, kopie se ověřuje CRC. Rozdíly:
+- **Zdroj** je složka `DCIM` (podsložky jako `Camera`, bez skrytých souborů a bez `Screenshots` / `Screen recordings`), přípony jpg, jpeg, heic, heif, dng, mp4, mov. V logu je „karta" `phone`.
+- **Výběr podle času pořízení od–do** (obě meze včetně), s volbami *Since last import*, *Today*, *3 days*, *7 days*, *All* a ručním výběrem data a času. „Since last import" začíná tam, kde skončil rozsah posledního importu z telefonu.
+- **Kopíruje se, nepřesouvá.** Originály v `DCIM` zůstávají; smazat je může uživatel sám, až ověří zálohu.
+- **Slug:** všem souborům se přiřadí model telefonu (`Build.MODEL`), takže fotky i videa mají stejný slug; při prvním použití se appka zeptá.
+- **Záloha na Pi:** přepínač *Back up to Raspberry Pi* (výchozí zapnuto) po zkopírování zapíše novou dávku do `.stignore`, tedy do výběru pro Syncthing; přenos pak dělá Syncthing stejně jako u dávek z karty.

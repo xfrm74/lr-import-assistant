@@ -68,7 +68,9 @@ class ImportService : Service() {
         val allPlanned = ImportPlanner.plan(job.files, store::slugFor) { job.metas.getValue(it) }
         // Jen zvolený rozsah dnů; ostatní soubory se nechají na kartě a nehlásí se jako chyby.
         val cutoff = RangeFilter.cutoff(job.sinceDays)
-        val planned = allPlanned.filter { RangeFilter.within(cutoff, it.capturedAt) }
+        val planned = allPlanned.filter {
+            RangeFilter.within(cutoff, it.capturedAt) && RangeFilter.between(job.from, job.to, it.capturedAt)
+        }
         val outOfRange = allPlanned.size - planned.size
 
         publish(ImportProgress(Phase.CHECKING, 0, planned.size))
@@ -83,12 +85,15 @@ class ImportService : Service() {
         val bytesTotal = toCopy.sumOf { it.planned.source.size }
         val firstProblem = problems.firstOrNull()?.let { "${it.planned.source.name}: ${it.error}" }
 
-        fun result(outcome: Outcome, batch: String?, copied: Int, failed: Int, free: Long = 0, message: String? = null) =
+        fun result(
+            outcome: Outcome, batch: String?, copied: Int, failed: Int, free: Long = 0, message: String? = null,
+            markedForPi: Boolean = false,
+        ) =
             ImportResult(
                 outcome, batch, copied, duplicates, problems.size, failed, toCopy.size,
                 bytesNeeded = bytesTotal, bytesFree = free, firstProblem = firstProblem,
                 message = message, force = job.force, outOfRange = outOfRange, cardUuid = job.cardUuid,
-                cardName = job.cardName,
+                cardName = job.cardName, markedForPi = markedForPi,
             )
 
         // Hromadné selhání čtení souborů znamená výpadek čtečky nebo starou kartu, ne chybu v jednotlivých souborech.
@@ -141,7 +146,12 @@ class ImportService : Service() {
                 ImportOutcome.Duplicate -> {}
             }
         }
-        publish(ImportProgress(Phase.FINISHED, result = result(outcome, if (copied > 0 || failed > 0) batch else null, copied, failed)))
+        // Nová dávka se rovnou přidá k dávkám zálohovaným na Raspberry Pi (přenos dělá Syncthing).
+        val marked = job.markForPi && copied > 0 &&
+            RemoteBackup.save(inbox, RemoteBackup.load(inbox) + batch) is RemoteBackup.SaveResult.Saved
+        publish(ImportProgress(Phase.FINISHED, result = result(
+            outcome, if (copied > 0 || failed > 0) batch else null, copied, failed, markedForPi = marked,
+        )))
     }
 
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
