@@ -280,11 +280,12 @@ USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání 
 3. Když se karta nevrátí, import skončí hláškou o problému s kartou a **zbytek se dokončí dalším Save** (už zkopírované soubory se přeskočí).
 4. Do logu se zapíše jen konečný výsledek souboru, ne každý neúspěšný pokus. Chybu `ENOSPC` (plný telefon) appka neopakuje.
 
-## Import z telefonu (DCIM)
+## Import z telefonu (výběr v Galerii)
 
-Menu **Import from phone…** uloží fotky a videa z vlastního telefonu stejnou cestou jako z karty: nová dávka `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`, názvy `YYYYMMDD_HHMMSS_NNNN_slug.ext`, kontrola duplicit přes log, kopie se ověřuje CRC. Rozdíly:
-- **Zdroj** je složka `DCIM` (podsložky jako `Camera`, bez skrytých souborů a bez `Screenshots` / `Screen recordings`), přípony jpg, jpeg, heic, heif, dng, mp4, mov. V logu je „karta" `phone`.
-- **Výběr podle času pořízení od–do** (obě meze včetně), s volbami *Since last import*, *Today*, *3 days*, *7 days*, *All* a ručním výběrem data a času. „Since last import" začíná tam, kde skončil rozsah posledního importu z telefonu.
-- **Kopíruje se, nepřesouvá.** Originály v `DCIM` zůstávají; smazat je může uživatel sám, až ověří zálohu.
+Menu **Import from phone…** otevře Samsung Galerii (jinak systémový výběr) s výběrem více fotek a videí. Totéž udělá **Sdílet → LR Import Assistant** přímo z Galerie. Vybrané soubory appka uloží stejnou cestou jako z karty: nová dávka `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`, názvy `YYYYMMDD_HHMMSS_NNNN_slug.ext`, kontrola duplicit přes log, kopie se ověřuje CRC. Rozdíly:
+- **Originály:** z adresy, kterou Galerie vrátí (`content://`), appka dohledá soubor v telefonu (sloupec `_data`, jde díky „All files access"). Když to nejde, čte přes adresu; takový soubor se uloží, ale nejde k němu přibalit doprovodný soubor.
+- **Přibalení doprovodných souborů:** k vybranému souboru se nabídnou soubory se stejným jménem v jiném formátu ve stejné složce (u Expert RAW DNG k JPEG; Galerie DNG často neukáže). Přepínač *Include matching RAW/JPEG files* je ve výchozím stavu zapnutý.
+- **Typy:** jpg, jpeg, heic, heif, dng, mp4, mov; jiné vybrané položky se přeskočí a appka to hlásí. V logu je „karta" `phone`.
+- **Kopíruje se, nepřesouvá.** Originály zůstávají; smazat je může uživatel sám, až ověří zálohu.
 - **Slug:** všem souborům se přiřadí model telefonu (`Build.MODEL`), takže fotky i videa mají stejný slug; při prvním použití se appka zeptá.
 - **Záloha na Pi:** přepínač *Back up to Raspberry Pi* (výchozí zapnuto) po zkopírování zapíše novou dávku do `.stignore`, tedy do výběru pro Syncthing; přenos pak dělá Syncthing stejně jako u dávek z karty.
