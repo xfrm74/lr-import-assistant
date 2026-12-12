@@ -3,8 +3,8 @@ package cz.soukr.lria
 import java.io.File
 
 /**
- * Fotky a videa z vlastního telefonu (složka `DCIM`) jako druhý zdroj vedle karty z fotoaparátu.
- * Soubory se z telefonu jen kopírují (originály zůstávají), do dávky v `lria-inbox` pod stejnými názvy
+ * Fotky a videa z vlastního telefonu (výběr v Samsung Galerii) jako druhý zdroj vedle karty z fotoaparátu.
+ * Originály se z telefonu jen kopírují, do dávky v `lria-inbox` pod stejnými názvy
  * a se stejným logem jako u karty.
  */
 object PhoneSource {
@@ -14,30 +14,25 @@ object PhoneSource {
 
     val EXTENSIONS = setOf("jpg", "jpeg", "heic", "heif", "dng", "mp4", "mov")
 
-    /** Složky v `DCIM`, které nejsou fotografie (snímky a záznamy obrazovky). */
-    private val SKIP_DIRS = setOf("screenshots", "screen recordings", "screen_recordings")
+    fun isSupported(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in EXTENSIONS
+
+    /** Cesta relativní ke kořeni úložiště (`DCIM/Camera/x.jpg`), nebo `null`, když soubor leží jinde. */
+    fun relativePath(root: File, file: File): String? {
+        val r = root.canonicalFile
+        val f = file.canonicalFile
+        if (!f.path.startsWith(r.path + File.separator)) return null
+        return f.relativeTo(r).path.replace(File.separatorChar, '/')
+    }
 
     /**
-     * Média přímo v [dcim] a v jeho podsložkách (typicky `Camera`), bez skrytých souborů
-     * (Samsung tak odkládá smazané: `.trashed-…`) a bez složek se snímky obrazovky.
-     * Cesty jsou relativní ke kořeni telefonu (`DCIM/Camera/…`), stejně jako u karty.
+     * Soubory se stejným názvem bez přípony ve stejné složce (Expert RAW: k JPEG patří DNG).
+     * Galerie bývá ukáže jen jako jednu položku nebo vůbec ne, proto se přibalují k výběru.
      */
-    fun scan(dcim: File): List<SourceFile> {
-        if (!dcim.isDirectory) return emptyList()
-        val out = mutableListOf<SourceFile>()
-        fun addFrom(dir: File, rel: String) {
-            for (f in dir.listFiles().orEmpty().sortedBy { it.name }) {
-                if (f.name.startsWith(".") || !f.isFile) continue
-                if (f.name.substringAfterLast('.', "").lowercase() !in EXTENSIONS) continue
-                out += SourceFile("$rel/${f.name}", f.length(), f.lastModified(), LocalFileSource(f))
-            }
-        }
-        addFrom(dcim, "DCIM")
-        dcim.listFiles { d -> d.isDirectory && !d.name.startsWith(".") && d.name.lowercase() !in SKIP_DIRS }
-            .orEmpty().sortedBy { it.name }
-            .forEach { addFrom(it, "DCIM/${it.name}") }
-        return out
-    }
+    fun companions(file: File): List<File> =
+        file.parentFile?.listFiles().orEmpty()
+            .filter { it.isFile && it != file && !it.name.startsWith(".") && isSupported(it.name) }
+            .filter { it.nameWithoutExtension.equals(file.nameWithoutExtension, ignoreCase = true) }
+            .sortedBy { it.name }
 
     /**
      * Telefon nemá v souborech vždy model (video, HEIC), proto se všem přiřadí model telefonu;
@@ -45,11 +40,4 @@ object PhoneSource {
      */
     fun withModel(metas: Map<SourceFile, Metadata>, model: String): Map<SourceFile, Metadata> =
         metas.mapValues { (_, m) -> m.copy(model = model) }
-
-    /** Soubory, jejichž čas pořízení leží v rozsahu [from]–[to] (obě meze včetně, `null` = bez omezení). */
-    fun inRange(
-        metas: Map<SourceFile, Metadata>,
-        from: java.time.LocalDateTime?,
-        to: java.time.LocalDateTime?,
-    ): List<SourceFile> = metas.filter { RangeFilter.between(from, to, it.value.capturedAt) }.keys.sortedBy { it.relativePath }
 }

@@ -98,6 +98,8 @@ private sealed interface Screen {
     data class Finished(val result: ImportResult) : Screen
 }
 
+private const val SAMSUNG_GALLERY = "com.sec.android.gallery3d"
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 class MainActivity : ComponentActivity() {
 
@@ -140,6 +142,21 @@ class MainActivity : ComponentActivity() {
             Session.cardNames.putAll(CardNames.loadAll(this))
         }
         setContent { LrTheme { App() } }
+        handleShare(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShare(intent)
+    }
+
+    /** Sdílení z Galerie („Sdílet → LR Import Assistant") skončí ve stejném souhrnu jako výběr z menu. */
+    private fun handleShare(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_SEND_MULTIPLE) return
+        val uris = PhonePicker.urisOf(intent)
+        intent.action = null    // po otočení displeje se stejné sdílení nezpracuje znovu
+        handlePicked(uris)
     }
 
     // ================================================================ UI
@@ -203,10 +220,12 @@ class MainActivity : ComponentActivity() {
         sheet?.let { SheetView(it) }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
-        if (Session.phoneImport) PhoneImportSheet(slugStore, onStart = { plan, slug ->
-            Session.phoneImport = false
-            onPhoneSaveClicked(plan, slug)
-        }, onClose = { Session.phoneImport = false })
+        Session.phoneSelection?.let { sel ->
+            PhoneImportSheet(sel, slugStore, onStart = { plan, slug ->
+                Session.phoneSelection = null
+                onPhoneSaveClicked(plan, slug)
+            }, onClose = { Session.phoneSelection = null })
+        }
         Session.renameTarget?.let { RenameCardDialog(it) }
         if (confirmForce && prep != null) ConfirmSaveAll(prep)
         if (confirmForgetCard && prep != null) ConfirmForget(prep)
@@ -238,7 +257,7 @@ class MainActivity : ComponentActivity() {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (!importing) DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; refresh(manual = true) })
-                    if (!importing) DropdownMenuItem(text = { Text("Import from phone…") }, onClick = { menu = false; Session.phoneImport = true })
+                    if (!importing) DropdownMenuItem(text = { Text("Import from phone…") }, onClick = { menu = false; pickFromGallery() })
                     DropdownMenuItem(text = { Text("Back up to Raspberry Pi…") }, onClick = { menu = false; Session.remoteBackup = true })
                     if (!importing) DropdownMenuItem(text = { Text("Delete from inbox…") }, onClick = { menu = false; Session.cleanupInbox = true })
                     DropdownMenuItem(text = { Text("View log") }, onClick = { menu = false; showLog(errorsOnly = false) })
@@ -1106,6 +1125,43 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    // ---------------------------------------------------------------- výběr z telefonu (Galerie)
+
+    private val pickMedia = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == RESULT_OK) handlePicked(PhonePicker.urisOf(r.data))
+    }
+
+    /** Otevře výběr fotek a videí s více položkami; přednost má Samsung Galerie, jinak systémový výběr. */
+    private fun pickFromGallery() {
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addCategory(Intent.CATEGORY_OPENABLE)
+        }
+        try {
+            pickMedia.launch(Intent(intent).setPackage(SAMSUNG_GALLERY))
+        } catch (_: android.content.ActivityNotFoundException) {
+            pickMedia.launch(Intent.createChooser(intent, "Choose photos and videos"))
+        }
+    }
+
+    /** Převede vybrané adresy na soubory (mimo hlavní vlákno) a ukáže souhrn před uložením. */
+    private fun handlePicked(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        busy = Busy("Reading selected files…")
+        thread {
+            try {
+                val sel = PhonePicker.resolve(this, uris)
+                runOnUiThread { Session.phoneSelection = sel }
+            } catch (e: Throwable) {
+                runOnUiThread { Toast.makeText(this, "Reading the selection failed: ${e.message}", Toast.LENGTH_LONG).show() }
+            } finally {
+                runOnUiThread { busy = null }
+            }
+        }
+    }
+
     /** Uložení z telefonu: zapamatuje slug, případně vyžádá oprávnění k notifikacím a spustí službu. */
     private fun onPhoneSaveClicked(plan: PhonePlan, slugInput: String?) {
         if (slugInput != null && slugInput.isNotBlank()) slugStore.remember(android.os.Build.MODEL, slugInput)
@@ -1121,14 +1177,11 @@ class MainActivity : ComponentActivity() {
 
     private fun startPhoneImport(plan: PhonePlan) {
         if (ImportState.progress?.let { !it.finished } == true) return
-        val now = java.time.LocalDateTime.now()
-        // Příště nabídne rozsah „od posledního importu": od konce tohoto rozsahu.
-        PhonePrefs.saveEnd(this, plan.to ?: now)
         Session.importingPhone = true
         ImportState.job = ImportJob(
             PhoneSource.UUID, plan.files, plan.metas,
             startedAt = System.currentTimeMillis(), cardName = PhoneSource.LABEL,
-            from = plan.from, to = plan.to, markForPi = plan.markForPi,
+            markForPi = plan.markForPi,
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
         startForegroundService(Intent(this, ImportService::class.java))

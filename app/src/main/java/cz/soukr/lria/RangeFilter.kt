@@ -26,10 +26,6 @@ object RangeFilter {
     fun cutoff(days: Int?, today: LocalDate = LocalDate.now()): LocalDateTime? =
         days?.let { today.minusDays((it - 1).toLong()).atStartOfDay() }
 
-    /** Rozsah od–do, obě meze včetně; `null` mez neomezuje. Soubor bez známého času se počítá. */
-    fun between(from: LocalDateTime?, to: LocalDateTime?, time: LocalDateTime?): Boolean =
-        time == null || ((from == null || !time.isBefore(from)) && (to == null || !time.isAfter(to)))
-
     /** Soubor bez známého času se do rozsahu počítá (nic se kvůli tomu neskrývá). */
     fun within(cutoff: LocalDateTime?, time: LocalDateTime?): Boolean =
         cutoff == null || time == null || !time.isBefore(cutoff)

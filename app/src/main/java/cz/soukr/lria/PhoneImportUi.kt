@@ -1,13 +1,7 @@
 package cz.soukr.lria
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
-import android.content.Context
-import android.os.Environment
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,16 +12,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
-import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,86 +28,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** Co se má uložit z telefonu: soubory, jejich metadata, rozsah a zda je poslat na Raspberry Pi. */
+/** Co se má uložit z telefonu: soubory, jejich metadata a zda je poslat na Raspberry Pi. */
 internal class PhonePlan(
     val files: List<SourceFile>,
     val metas: Map<SourceFile, Metadata>,
-    val from: LocalDateTime?,
-    val to: LocalDateTime?,
     val markForPi: Boolean,
 )
 
-internal object PhonePrefs {
-    private const val PREFS = "settings"
-    private const val LAST_TO = "phone_last_to"
-
-    /** Konec rozsahu posledního importu z telefonu (místní čas), `null` = ještě nebyl. */
-    fun lastEnd(context: Context): LocalDateTime? =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(LAST_TO, 0L).takeIf { it > 0 }
-            ?.let { LocalDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()) }
-
-    fun saveEnd(context: Context, end: LocalDateTime) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putLong(LAST_TO, end.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()).apply()
-    }
-}
-
 private val SHOWN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
-/** Datum a pak čas ze systémových dialogů; vybraná minuta se bere celá (vteřiny doplní volající). */
-private fun pickDateTime(context: Context, initial: LocalDateTime, onPicked: (LocalDateTime) -> Unit) {
-    DatePickerDialog(
-        context,
-        { _, y, m, d ->
-            TimePickerDialog(
-                context, { _, h, min -> onPicked(LocalDateTime.of(y, m + 1, d, h, min)) },
-                initial.hour, initial.minute, true,
-            ).show()
-        },
-        initial.year, initial.monthValue - 1, initial.dayOfMonth,
-    ).show()
-}
-
-/** Výběr fotek a videí z `DCIM` telefonu podle času pořízení; uložení do nové dávky v `lria-inbox`. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+/** Souhrn výběru z Galerie před uložením do nové dávky v `lria-inbox`. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PhoneImportSheet(slugStore: SlugStore, onStart: (PhonePlan, slug: String?) -> Unit, onClose: () -> Unit) {
-    val context = LocalContext.current
+internal fun PhoneImportSheet(
+    selection: PhoneSelection,
+    slugStore: SlugStore,
+    onStart: (PhonePlan, slug: String?) -> Unit,
+    onClose: () -> Unit,
+) {
     val model = android.os.Build.MODEL
-    var metas by remember { mutableStateOf<Map<SourceFile, Metadata>?>(null) }
-    var progress by remember { mutableStateOf(0 to 0) }
-    val lastEnd = remember { PhonePrefs.lastEnd(context) }
-    var from by remember { mutableStateOf<LocalDateTime?>(lastEnd ?: LocalDate.now().atStartOfDay()) }
-    var to by remember { mutableStateOf<LocalDateTime?>(null) }
+    var withCompanions by remember { mutableStateOf(true) }
     var markForPi by remember { mutableStateOf(true) }
     var slugText by remember { mutableStateOf("") }
-
-    LaunchedEffect(Unit) {
-        metas = withContext(Dispatchers.IO) {
-            val dcim = File(Environment.getExternalStorageDirectory(), "DCIM")
-            val files = PhoneSource.scan(dcim)
-            val cache = MetadataCache(File(context.filesDir, "meta-cache"))
-            val r = CachedMetadata.readAll(PhoneSource.UUID, files, cache, onProgress = { d, t ->
-                if (d % 20 == 0 || d == t) progress = d to t
-            })
-            PhoneSource.withModel(r.metas, model)
-        }
-    }
-
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     LaunchedEffect(Unit) { sheetState.expand() }
     val running = ImportState.progress?.let { !it.finished } == true
+
+    val files = selection.picked + if (withCompanions) selection.companions else emptyList()
+    val bytes = files.sumOf { it.size }
+    val times = files.mapNotNull { selection.metas[it]?.capturedAt }
+    val known = slugStore.slugFor(model)
+    val slugOk = known != null || Slug.normalize(slugText, Slug.MAX_LENGTH) != null
 
     ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
         Column(
@@ -125,90 +71,64 @@ internal fun PhoneImportSheet(slugStore: SlugStore, onStart: (PhonePlan, slug: S
         ) {
             Text("Import from phone", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Copies photos and videos from DCIM taken in the chosen time range into a new batch in " +
-                    "Pictures/lria-inbox. The originals stay where they are.",
+                "${Fmt.num(files.size)} files · ${Bytes.format(bytes)}",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (times.isNotEmpty()) Text(
+                "${times.min().format(SHOWN)} – ${times.max().format(SHOWN)}",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "Copied into a new batch in Pictures/lria-inbox. The originals stay where they are.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val all = metas
-            if (all == null) {
-                val (d, t) = progress
-                Text(if (t > 0) "Reading ${Fmt.num(d)} / ${Fmt.num(t)}…" else "Looking for files in DCIM…")
-            } else {
-                val matching = PhoneSource.inRange(all, from, to)
-                val bytes = matching.sumOf { it.size }
+            if (selection.skipped > 0) Text(
+                "${Fmt.num(selection.skipped)} selected items were skipped (not a photo or video the app can read).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
 
-                Text("Time range", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (lastEnd != null) FilterChip(
-                        selected = from == lastEnd && to == null,
-                        onClick = { from = lastEnd; to = null },
-                        label = { Text("Since last import") },
-                    )
-                    listOf("Today" to 1, "3 days" to 3, "7 days" to 7).forEach { (label, days) ->
-                        val start = LocalDate.now().minusDays((days - 1).toLong()).atStartOfDay()
-                        FilterChip(selected = from == start && to == null, onClick = { from = start; to = null }, label = { Text(label) })
-                    }
-                    FilterChip(selected = from == null && to == null, onClick = { from = null; to = null }, label = { Text("All") })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(
-                        onClick = { pickDateTime(context, from ?: LocalDateTime.now().minusDays(1)) { from = it } },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("From " + (from?.format(SHOWN) ?: "the beginning")) }
-                    OutlinedButton(
-                        onClick = { pickDateTime(context, to ?: LocalDateTime.now()) { to = it.withSecond(59) } },
-                        modifier = Modifier.weight(1f),
-                    ) { Text("To " + (to?.format(SHOWN) ?: "now")) }
-                }
-                Text(
-                    "${Fmt.num(matching.size)} of ${Fmt.num(all.size)} files · ${Bytes.format(bytes)}",
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                if (all.isEmpty()) Text(
-                    "No photos or videos found in DCIM.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-                )
-
-                val known = slugStore.slugFor(model)
-                if (known != null) {
+            if (selection.companions.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Include matching RAW/JPEG files", style = MaterialTheme.typography.bodyLarge)
                     Text(
-                        "$model → $known", style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    OutlinedTextField(
-                        value = slugText, onValueChange = { slugText = it }, singleLine = true,
-                        label = { Text("Name tag (slug) for $model") },
-                        supportingText = { Text("Used in file names, e.g. 20261210_101500_0001_s26u.jpg") },
-                        modifier = Modifier.fillMaxWidth(),
+                        "${Fmt.num(selection.companions.size)} files with the same name next to your selection (e.g. the DNG of an Expert RAW photo).",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Switch(checked = withCompanions, onCheckedChange = { withCompanions = it })
+            }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Back up to Raspberry Pi", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            "Marks the new batch for Syncthing.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(checked = markForPi, onCheckedChange = { markForPi = it })
-                }
-                if (running) Text(
-                    "Another import is running. Wait for it to finish.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            if (known != null) {
+                Text("$model → $known", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                OutlinedTextField(
+                    value = slugText, onValueChange = { slugText = it }, singleLine = true,
+                    label = { Text("Name tag (slug) for $model") },
+                    supportingText = { Text("Used in file names, e.g. 20261210_101500_0001_s26u.jpg") },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Back up to Raspberry Pi", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Marks the new batch for Syncthing.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = markForPi, onCheckedChange = { markForPi = it })
+            }
+            if (running) Text(
+                "Another import is running. Wait for it to finish.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Close") }
-                val all = metas
-                val matching = all?.let { PhoneSource.inRange(it, from, to) }.orEmpty()
-                val slugOk = slugStore.slugFor(model) != null || Slug.normalize(slugText, Slug.MAX_LENGTH) != null
+                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Cancel") }
                 Button(
-                    enabled = all != null && matching.isNotEmpty() && slugOk && !running,
+                    enabled = files.isNotEmpty() && slugOk && !running,
                     onClick = {
-                        val plan = PhonePlan(matching, all!!, from, to, markForPi)
-                        onStart(plan, slugText.takeIf { slugStore.slugFor(model) == null })
+                        onStart(PhonePlan(files, selection.metas, markForPi), slugText.takeIf { known == null })
                     },
                     modifier = Modifier.weight(1f),
                 ) { Text("Save") }
