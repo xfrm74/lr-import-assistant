@@ -132,14 +132,22 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
     data class Activity(
         val time: Long, val cardUuid: String, val batch: String?,
         val copied: Int, val errors: Int, val bytes: Long,
+        /** Smazání dávky z lria-inbox (místo importu); [note] je popis „5 files · 78 MB". */
+        val deleted: Boolean = false, val note: String? = null,
     )
 
     @Synchronized
     fun lastActivity(): Activity? {
         val db = readableDatabase
         val (uuid, batch, time) = db.rawQuery(
-            "SELECT card_uuid, batch, imported_at FROM import_log ORDER BY id DESC LIMIT 1", null,
-        ).use { c -> if (c.moveToFirst()) Triple(c.getString(0), c.getString(1), c.getLong(2)) else return null }
+            "SELECT card_uuid, batch, imported_at, status, message, size FROM import_log ORDER BY id DESC LIMIT 1", null,
+        ).use { c ->
+            if (!c.moveToFirst()) return null
+            if (c.getString(3) == ImportStatus.DELETED.name) {
+                return Activity(c.getLong(2), c.getString(0), c.getString(1), 0, 0, c.getLong(5), deleted = true, note = c.getString(4))
+            }
+            Triple(c.getString(0), c.getString(1), c.getLong(2))
+        }
         // Dávka sdružuje záznamy jednoho importu; bez dávky (nic se nezkopírovalo) se berou chyby z posledních 10 minut.
         val (where, args) = if (batch != null) "card_uuid=? AND batch=?" to arrayOf(uuid, batch)
         else "card_uuid=? AND imported_at>=?" to arrayOf(uuid, (time - 10 * 60_000L).toString())

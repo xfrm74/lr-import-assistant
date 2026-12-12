@@ -1,6 +1,7 @@
 package cz.soukr.lria
 
-enum class ImportStatus { COPIED, ERROR }
+/** DELETED = ruční smazání dávky z lria-inbox (záznam jen pro přehled aktivity, na dedup nemá vliv). */
+enum class ImportStatus { COPIED, ERROR, DELETED }
 
 data class ImportEntry(
     val cardUuid: String,

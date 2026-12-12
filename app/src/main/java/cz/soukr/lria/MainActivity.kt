@@ -325,12 +325,13 @@ class MainActivity : ComponentActivity() {
         }
         val a = last ?: return
         // Čerstvý výsledek z této relace má bohatší souhrn (duplicity, důvod ukončení) než log.
-        val fresh = result?.takeIf { it.finishedAt >= a.time - 1_000 }
+        val fresh = result?.takeIf { !a.deleted && it.finishedAt >= a.time - 1_000 }
         val source = when {
+            a.deleted -> "Inbox"
             a.cardUuid == PhoneSource.UUID -> PhoneSource.LABEL
             else -> Fmt.cardLabel(cardDisplayName(a.cardUuid, fresh?.cardName), a.cardUuid)
         }
-        val summary = fresh?.summaryLine() ?: buildString {
+        val summary = if (a.deleted) "Deleted batch · ${a.note.orEmpty()}" else fresh?.summaryLine() ?: buildString {
             append("Copied ${a.copied} (${Bytes.format(a.bytes)})")
             if (a.errors > 0) append(", ${a.errors} errors")
         }
@@ -858,6 +859,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Text(
                                 if (row.status == "ERROR") (row.message ?: "Error")
+                                else if (row.status == "DELETED") "Deleted · ${row.message.orEmpty()}"
                                 else "${row.status.lowercase().replaceFirstChar { it.uppercase() }} → ${row.batch ?: "?"}/${row.destName ?: "?"}",
                                 style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                 color = if (row.status == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,

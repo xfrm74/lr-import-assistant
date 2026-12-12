@@ -50,6 +50,7 @@ import java.io.File
 @Composable
 fun InboxCleanupSheet(inbox: File, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var batches by remember { mutableStateOf<List<RemoteBackup.Batch>?>(null) }
     var queuedForPi by remember { mutableStateOf<Set<String>>(emptySet()) }
     val checked = remember { mutableSetOf<String>().toMutableStateList() }
@@ -148,9 +149,11 @@ fun InboxCleanupSheet(inbox: File, onClose: () -> Unit) {
                 TextButton(onClick = {
                     confirm = false
                     val names = picked.map { it.name }
+                    val info = picked.associateBy { it.name }
                     scope.launch {
                         val r = withContext(Dispatchers.IO) {
                             val res = RemoteBackup.deleteBatches(inbox, names)
+                            logDeletion(SqliteImportLog.get(context), info, res)
                             // Smazané dávky se vyřadí i z výběru pro zálohu na Pi (jinak by v .stignore zůstaly navždy).
                             val sel = RemoteBackup.load(inbox)
                             if (sel.any { it in res.deleted }) RemoteBackup.save(inbox, sel - res.deleted.toSet())
@@ -169,4 +172,16 @@ fun InboxCleanupSheet(inbox: File, onClose: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
     }
+}
+
+/** Zapíše do logu aktivity, co se smazalo (a co ne); log importu a dedup se tím nemění. */
+private fun logDeletion(log: SqliteImportLog, info: Map<String, RemoteBackup.Batch>, res: RemoteBackup.DeleteResult) {
+    val now = System.currentTimeMillis()
+    fun entry(name: String, status: ImportStatus, message: String, bytes: Long) =
+        ImportEntry("inbox", "lria-inbox/$name", null, name, bytes, 0, null, null, status, message, now)
+    for (name in res.deleted) {
+        val b = info[name]
+        log.record(entry(name, ImportStatus.DELETED, "${Fmt.num(b?.files ?: 0)} files · ${Bytes.format(b?.bytes ?: 0)}", b?.bytes ?: 0))
+    }
+    for ((name, reason) in res.failed) log.record(entry(name, ImportStatus.ERROR, "Delete failed: $reason", 0))
 }
