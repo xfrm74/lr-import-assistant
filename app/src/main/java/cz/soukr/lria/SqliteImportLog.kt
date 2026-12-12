@@ -128,6 +128,28 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         }
     }
 
+    /** Poslední aktivita v logu: čas, zdroj a souhrn dávky (nebo chyb, když se nic nezkopírovalo). */
+    data class Activity(
+        val time: Long, val cardUuid: String, val batch: String?,
+        val copied: Int, val errors: Int, val bytes: Long,
+    )
+
+    @Synchronized
+    fun lastActivity(): Activity? {
+        val db = readableDatabase
+        val (uuid, batch, time) = db.rawQuery(
+            "SELECT card_uuid, batch, imported_at FROM import_log ORDER BY id DESC LIMIT 1", null,
+        ).use { c -> if (c.moveToFirst()) Triple(c.getString(0), c.getString(1), c.getLong(2)) else return null }
+        // Dávka sdružuje záznamy jednoho importu; bez dávky (nic se nezkopírovalo) se berou chyby z posledních 10 minut.
+        val (where, args) = if (batch != null) "card_uuid=? AND batch=?" to arrayOf(uuid, batch)
+        else "card_uuid=? AND imported_at>=?" to arrayOf(uuid, (time - 10 * 60_000L).toString())
+        return db.rawQuery(
+            "SELECT IFNULL(SUM(status='COPIED'),0), IFNULL(SUM(status='ERROR'),0), " +
+                "IFNULL(SUM(CASE WHEN status='COPIED' THEN size ELSE 0 END),0) FROM import_log WHERE $where",
+            args,
+        ).use { c -> c.moveToFirst(); Activity(time, uuid, batch, c.getInt(0), c.getInt(1), c.getLong(2)) }
+    }
+
     @Synchronized
     fun count(): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM import_log", null).use { it.moveToFirst(); it.getInt(0) }

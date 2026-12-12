@@ -260,7 +260,7 @@ class MainActivity : ComponentActivity() {
                     if (!importing) DropdownMenuItem(text = { Text("Import from phone…") }, onClick = { menu = false; pickFromGallery() })
                     DropdownMenuItem(text = { Text("Back up to Raspberry Pi…") }, onClick = { menu = false; Session.remoteBackup = true })
                     if (!importing) DropdownMenuItem(text = { Text("Delete from inbox…") }, onClick = { menu = false; Session.cleanupInbox = true })
-                    DropdownMenuItem(text = { Text("View log") }, onClick = { menu = false; showLog(errorsOnly = false) })
+                    DropdownMenuItem(text = { Text("Activity log") }, onClick = { menu = false; showLog(errorsOnly = false) })
                     DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
                     if (!importing) {
                         DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
@@ -298,26 +298,7 @@ class MainActivity : ComponentActivity() {
                         "If the card is in the reader but not detected, unplug the reader from the phone and reconnect it.",
                 )
                 StorageCard(space)
-                ImportState.progress?.result?.let { r ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Last import", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                if (r.isPhone) PhoneSource.LABEL
-                                else Fmt.cardLabel(r.cardUuid?.let { cardDisplayName(it, r.cardName) } ?: r.cardName, r.cardUuid)
-                                    .ifEmpty { "Unknown card" },
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(r.summaryLine(), style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(java.util.Date(r.finishedAt)) +
-                                    (r.batch?.let { " · Pictures/lria-inbox/$it" } ?: ""),
-                                fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+                LastActivityTile()
             }
             is Screen.NeedAccess -> Hero(
                 Icons.Default.Lock, "Allow access to the card",
@@ -331,6 +312,41 @@ class MainActivity : ComponentActivity() {
             is Screen.Ready -> ReadyBody(screen, space)
             is Screen.Importing -> ImportingBody(screen.progress, space)
             is Screen.Finished -> FinishedBody(screen.result)
+        }
+    }
+
+    /** Poslední aktivita z logu (přežije i zavření appky); klepnutím se otevře Activity log. */
+    @Composable
+    private fun LastActivityTile() {
+        val result = ImportState.progress?.result
+        var last by remember { mutableStateOf<SqliteImportLog.Activity?>(null) }
+        androidx.compose.runtime.LaunchedEffect(result?.finishedAt) {
+            last = withContext(Dispatchers.IO) { SqliteImportLog.get(this@MainActivity).lastActivity() }
+        }
+        val a = last ?: return
+        // Čerstvý výsledek z této relace má bohatší souhrn (duplicity, důvod ukončení) než log.
+        val fresh = result?.takeIf { it.finishedAt >= a.time - 1_000 }
+        val source = when {
+            a.cardUuid == PhoneSource.UUID -> PhoneSource.LABEL
+            else -> Fmt.cardLabel(cardDisplayName(a.cardUuid, fresh?.cardName), a.cardUuid)
+        }
+        val summary = fresh?.summaryLine() ?: buildString {
+            append("Copied ${a.copied} (${Bytes.format(a.bytes)})")
+            if (a.errors > 0) append(", ${a.errors} errors")
+        }
+        Card(onClick = { showLog(errorsOnly = false) }, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Last activity", style = MaterialTheme.typography.titleSmall)
+                Text(source, style = MaterialTheme.typography.titleMedium)
+                Text(summary, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).format(java.util.Date(a.time)) +
+                        (a.batch?.let { " · Pictures/lria-inbox/$it" } ?: ""),
+                    fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text("Tap to open the activity log", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 
@@ -869,7 +885,7 @@ class MainActivity : ComponentActivity() {
     // ================================================================ logika
 
     private fun showLog(errorsOnly: Boolean) {
-        val title = if (errorsOnly) "Errors" else "Log"
+        val title = if (errorsOnly) "Errors" else "Activity log"
         thread {
             val log = SqliteImportLog.get(this)
             val rows = log.rows(100, errorsOnly)
