@@ -320,7 +320,8 @@ class MainActivity : ComponentActivity() {
     private fun LastActivityTile() {
         val result = ImportState.progress?.result
         var last by remember { mutableStateOf<SqliteImportLog.Activity?>(null) }
-        androidx.compose.runtime.LaunchedEffect(result?.finishedAt) {
+        // Znovu se načte i po zavření oken, která mění log (mazání dávek).
+        androidx.compose.runtime.LaunchedEffect(result?.finishedAt, Session.cleanupInbox, Session.phoneSelection) {
             last = withContext(Dispatchers.IO) { SqliteImportLog.get(this@MainActivity).lastActivity() }
         }
         val a = last ?: return
