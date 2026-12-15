@@ -40,6 +40,8 @@ data class Candidate(
  * z inboxu už smazali, se znovu kopírovat nebudou. Falešná shoda by znamenala ztracenou fotku,
  * proto se přeskakuje jen při shodě všech tří.
  */
+private const val HEAD_CHECK = 4096
+
 class Importer(
     private val inbox: File,
     private val log: ImportLog,
@@ -149,6 +151,11 @@ class Importer(
                     part.delete()
                     return fail(cardUuid, c, batch, "size mismatch after copy (${part.length()} != ${p.source.size})")
                 }
+                // Čtečka karty občas vrátí na začátku souboru samé nuly (soubor pak nemá platnou hlavičku a nejde otevřít).
+                // Žádný foto/video formát tak nezačíná; bere se to jako chyba čtení, takže se zkusí znovu.
+                if (hasZeroedHead(part)) {
+                    throw IOException("file starts with zero bytes (read error from the card?)")
+                }
                 // Co je na disku, musí odpovídat tomu, co se přečetlo z karty (jinak by log tvrdil „zkopírováno" u vadné kopie).
                 if (crcOfFile(part) != crc) {
                     part.delete()
@@ -215,6 +222,14 @@ class Importer(
             o.fd.sync()
         }
         return crc.value
+    }
+
+    private fun hasZeroedHead(file: File): Boolean {
+        val n = minOf(file.length(), HEAD_CHECK.toLong()).toInt()
+        if (n < 16) return false
+        val head = ByteArray(n)
+        file.inputStream().use { it.readNBytes(head, 0, n) }
+        return head.all { it == 0.toByte() }
     }
 
     private fun crcOfFile(file: File): Long {

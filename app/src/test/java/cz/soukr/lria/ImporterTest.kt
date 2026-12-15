@@ -104,6 +104,15 @@ class ImporterTest {
         assertEquals(ImportOutcome.Copied, run("UUID", "B2", ok))
     }
 
+    @Test fun fileStartingWithZeroBytesIsRejected() {
+        val bad = ByteArray(200_000) { if (it < 65536) 0 else (it % 251).toByte() }
+        val out = run("UUID", "B1", planned(bad))
+        assertTrue(out is ImportOutcome.Failed)
+        assertFalse(File(inbox, "B1/20260901_100000_0391_a7c.arw").exists())
+        assertFalse(File(inbox, "B1/20260901_100000_0391_a7c.arw.part").exists())
+        assertEquals(ImportStatus.ERROR, log.entries.single().status)
+    }
+
     @Test fun cancellationRemovesPartFile() {
         val p = planned(ByteArray(3_000_000) { 1 })
         val c = importer.analyze(p)
