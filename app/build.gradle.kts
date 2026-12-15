@@ -36,6 +36,18 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
 
+    // Stálý podpisový klíč pro release (aby šla appka aktualizovat přes sebe); mimo repo, hodnoty z prostředí / GitHub secrets.
+    val keystorePath = System.getenv("LRIA_KEYSTORE")
+    if (keystorePath != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keystorePath)
+            storePassword = System.getenv("LRIA_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("LRIA_KEY_ALIAS")
+            keyPassword = System.getenv("LRIA_KEY_PASSWORD")
+        }
+        buildTypes.getByName("release").signingConfig = signingConfigs.getByName("release")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -78,3 +90,11 @@ val copyLriaApk = tasks.register<Copy>("copyLriaApk") {
     rename { "lria_$appVersion.apk" }
 }
 tasks.configureEach { if (name == "assembleDebug") finalizedBy(copyLriaApk) }
+
+// Release APK (podepsaný stálým klíčem) pod stejným názvem; vzniká jen když je klíč k dispozici.
+val copyLriaReleaseApk = tasks.register<Copy>("copyLriaReleaseApk") {
+    from(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+    into(layout.buildDirectory.dir("outputs/lria"))
+    rename { "lria_$appVersion.apk" }
+}
+tasks.configureEach { if (name == "assembleRelease") finalizedBy(copyLriaReleaseApk) }

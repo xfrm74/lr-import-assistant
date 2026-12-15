@@ -298,6 +298,13 @@ ve stejném časovém rozsahu, které nemají záznam v záloze**, **soubory dá
 a kontrola, že soubory pořád leží v `lria-inbox` na telefonu a odpovídají logu. Zkopírované soubory se po kopii navíc
 kontrolují na nulový začátek (chyba čtení z karty), takový soubor se načte znovu a při opakování skončí chybou.
 
+## Vydání a instalace (Obtainium)
+
+Vydání se dělá tagem `v0.2.<číslo sestavení>` (číslo = počet commitů, viz `app/build.gradle.kts`). Workflow `release.yml`
+sestaví podepsaný APK a nahraje ho do GitHub Releases. Podpisový klíč není v repu: je v GitHub secrets
+(`LRIA_KEYSTORE_B64`, `LRIA_KEYSTORE_PASSWORD`) a zálohovaný mimo repo. Na telefonu stačí v appce **Obtainium** přidat
+tento repozitář; nové verze nabídne k instalaci sám. Lokální podepsaný build: `./deploy.sh` (s `--install` i adb install).
+
 ## Licence
 
 Copyright (C) 2026 Martin Frýzl. Program je svobodný software pod licencí **GNU GPL v3** (viz `LICENSE`):
