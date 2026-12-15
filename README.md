@@ -270,7 +270,7 @@ CI (`.github/workflows/build.yml`) po každém pushi spustí testy a sestaví AP
 
 ## Záloha na Raspberry Pi (Syncthing)
 
-V menu **Back up to Raspberry Pi…** zaškrtnete dávky, které se mají zálohovat. Appka výběr zapíše do souboru `.stignore` v `Pictures/lria-inbox` a **přenos dělá Syncthing-Fork**, který tuto složku sdílí jako *Send Only*. Appka sama nemá internet. Na Raspberry Pi je příjmová složka `/media/admin/exos12tb-b/lria-inbox` (*Receive Only*, mazání se neprojeví). ID i název složky v Syncthingu je `lria-inbox`; na telefonu i na Pi se ID musí shodovat. Stav přenosu se sleduje v Syncthing-Fork (tlačítko *Open Syncthing*).
+V menu **Back up to Raspberry Pi…** zaškrtnete dávky, které se mají zálohovat. Appka výběr zapíše do souboru `.stignore` v `Pictures/lria-inbox` a **přenos dělá Syncthing-Fork**, který tuto složku sdílí jako *Send Only*. Appka sama nemá internet. Na Raspberry Pi je příjmová složka `lria-inbox` na disku Pi (např. `/media/<uživatel>/<disk>/lria-inbox`) (*Receive Only*, mazání se neprojeví). ID i název složky v Syncthingu je `lria-inbox`; na telefonu i na Pi se ID musí shodovat. Stav přenosu se sleduje v Syncthing-Fork (tlačítko *Open Syncthing*).
 
 ## Odolnost proti výpadkům čtečky
 
