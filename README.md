@@ -297,3 +297,9 @@ Menu → **Verify backup…** (karta musí být vložená). Vyberete jednu dávk
 ve stejném časovém rozsahu, které nemají záznam v záloze**, **soubory dávky, které už na kartě nejsou** (jen informace)
 a kontrola, že soubory pořád leží v `lria-inbox` na telefonu a odpovídají logu. Zkopírované soubory se po kopii navíc
 kontrolují na nulový začátek (chyba čtení z karty), takový soubor se načte znovu a při opakování skončí chybou.
+
+## Licence
+
+Copyright (C) 2026 Martin Frýzl. Program je svobodný software pod licencí **GNU GPL v3** (viz `LICENSE`):
+můžete ho používat, upravovat a šířit, ale odvozené verze musí zůstat pod stejnou licencí se zdrojovými kódy.
+Bez jakékoli záruky.

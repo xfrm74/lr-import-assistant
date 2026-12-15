@@ -1,21 +1,17 @@
-# Security Policy
+# Security
 
-## Supported Versions
+LR Import Assistant is a personal hobby project. Only the latest version is supported.
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+The app never writes to or deletes anything on the camera card and has no network access. It reads the card and writes
+to the phone's `Pictures/lria-inbox`; backup to other devices is done by a separate tool (Syncthing).
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please open a private security advisory on GitHub (Security → Report a vulnerability) instead of a public issue.
+This is a spare-time project, so there is no guaranteed response time.
 
-Use this section to tell people how to report a vulnerability.
+## No warranty
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+The software is provided "as is", without warranty of any kind (see sections 15 and 16 of the GPL-3.0 in `LICENSE`).
+The author is not liable for lost, damaged or overwritten photos or other data. Keep your own backups, and verify
+important imports (menu → Verify backup…) before you format a card.
