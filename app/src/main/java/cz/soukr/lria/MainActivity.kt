@@ -220,6 +220,7 @@ class MainActivity : ComponentActivity() {
         sheet?.let { SheetView(it) }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
+        if (Session.verifyBackup) VerifyBackupSheet(Session.lastScanUuid, Session.lastScan, InboxLocation.dir()) { Session.verifyBackup = false }
         Session.phoneSelection?.let { sel ->
             PhoneImportSheet(sel, slugStore, onStart = { plan, slug ->
                 Session.phoneSelection = null
@@ -260,6 +261,7 @@ class MainActivity : ComponentActivity() {
                     if (!importing) DropdownMenuItem(text = { Text("Import from phone…") }, onClick = { menu = false; pickFromGallery() })
                     DropdownMenuItem(text = { Text("Back up to Raspberry Pi…") }, onClick = { menu = false; Session.remoteBackup = true })
                     if (!importing) DropdownMenuItem(text = { Text("Delete from inbox…") }, onClick = { menu = false; Session.cleanupInbox = true })
+                    if (!importing) DropdownMenuItem(text = { Text("Verify backup…") }, onClick = { menu = false; Session.verifyBackup = true })
                     DropdownMenuItem(text = { Text("Activity log") }, onClick = { menu = false; showLog(errorsOnly = false) })
                     DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
                     if (!importing) {

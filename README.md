@@ -289,3 +289,11 @@ Menu **Import from phone…** otevře Samsung Galerii (jinak systémový výběr
 - **Kopíruje se, nepřesouvá.** Originály zůstávají; smazat je může uživatel sám, až ověří zálohu.
 - **Slug:** všem souborům se přiřadí model telefonu (`Build.MODEL`), takže fotky i videa mají stejný slug; při prvním použití se appka zeptá.
 - **Záloha na Pi:** přepínač *Back up to Raspberry Pi* (výchozí zapnuto) po zkopírování zapíše novou dávku do `.stignore`, tedy do výběru pro Syncthing; přenos pak dělá Syncthing stejně jako u dávek z karty.
+
+## Kontrola zálohy (Verify backup)
+
+Menu → **Verify backup…** (karta musí být vložená). Vyberete jednu dávku z logu, soubory se znovu přečtou z karty
+(jen čtení) a porovná se jejich CRC32C s hodnotou zapsanou při kopírování. Výpis: **nesoulad obsahu**, **soubory na kartě
+ve stejném časovém rozsahu, které nemají záznam v záloze**, **soubory dávky, které už na kartě nejsou** (jen informace)
+a kontrola, že soubory pořád leží v `lria-inbox` na telefonu a odpovídají logu. Zkopírované soubory se po kopii navíc
+kontrolují na nulový začátek (chyba čtení z karty), takový soubor se načte znovu a při opakování skončí chybou.

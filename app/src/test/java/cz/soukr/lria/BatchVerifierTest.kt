@@ -1,0 +1,59 @@
+package cz.soukr.lria
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class BatchVerifierTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun card(path: String, bytes: ByteArray, modified: Long): SourceFile {
+        val f = tmp.newFile().also { it.writeBytes(bytes) }
+        return SourceFile(path, bytes.size.toLong(), modified, LocalFileSource(f))
+    }
+    private fun crc(b: ByteArray) = BatchVerifier.crcOf(b.inputStream())
+
+    @Test fun detectsMismatchMissingAndNotBackedUp() {
+        val good = ByteArray(5000) { (it % 251).toByte() }
+        val broken = ByteArray(5000) { if (it < 100) 0 else (it % 251).toByte() }   // na kartě správně, v záloze poškozené
+        val files = listOf(
+            card("DCIM/A.ARW", good, 100), card("DCIM/B.ARW", good, 110),
+            card("DCIM/D.ARW", good, 112),                                           // nikdy nezazálohováno
+        )
+        val entries = listOf(
+            VerifyEntry("DCIM/A.ARW", "a.arw", 5000, 100, crc(good)),
+            VerifyEntry("DCIM/B.ARW", "b.arw", 5000, 110, crc(broken)),
+            VerifyEntry("DCIM/C.ARW", "c.arw", 5000, 115, crc(good)),                // už není na kartě
+        )
+        val keys = entries.map { BatchVerifier.key(it.sourcePath, it.size) }.toSet()
+        val r = BatchVerifier.verify(entries, files, keys, null)
+        assertEquals(1, r.ok)
+        assertEquals(listOf("DCIM/B.ARW (content differs from the backed-up copy)"), r.mismatch)
+        assertEquals(listOf("DCIM/C.ARW"), r.missingOnCard)
+        assertEquals(listOf("DCIM/D.ARW"), r.missingInBackup)
+        assertTrue(!r.clean)
+    }
+
+    @Test fun checksInboxCopy() {
+        val data = ByteArray(3000) { (it % 7 + 1).toByte() }
+        val files = listOf(card("DCIM/A.ARW", data, 100))
+        val dir = File(tmp.root, "batch").also { it.mkdirs() }
+        File(dir, "a.arw").writeBytes(data.copyOf().also { it[10] = 0 })
+        val e = listOf(VerifyEntry("DCIM/A.ARW", "a.arw", 3000, 100, crc(data)), VerifyEntry("DCIM/A.ARW", "gone.arw", 3000, 100, crc(data)))
+        val r = BatchVerifier.verify(e, files, setOf(BatchVerifier.key("DCIM/A.ARW", 3000)), dir)
+        assertEquals(1, r.inboxMismatch.size)
+        assertEquals(listOf("batch/gone.arw"), r.missingInInbox)
+    }
+
+    @Test fun cleanWhenEverythingMatches() {
+        val data = ByteArray(3000) { (it % 7 + 1).toByte() }
+        val r = BatchVerifier.verify(
+            listOf(VerifyEntry("DCIM/A.ARW", "a.arw", 3000, 100, crc(data))),
+            listOf(card("DCIM/A.ARW", data, 100)), setOf(BatchVerifier.key("DCIM/A.ARW", 3000)), null,
+        )
+        assertTrue(r.clean)
+    }
+}

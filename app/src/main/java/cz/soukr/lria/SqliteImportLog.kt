@@ -158,6 +158,32 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         ).use { c -> c.moveToFirst(); Activity(time, uuid, batch, c.getInt(0), c.getInt(1), c.getLong(2)) }
     }
 
+    /** Dávky z logu (nejnovější první) pro kontrolu zálohy; jen úspěšně zkopírované soubory z karet. */
+    @Synchronized
+    fun verifyBatches(cardUuid: String): List<VerifyBatch> =
+        readableDatabase.rawQuery(
+            "SELECT batch, COUNT(*), IFNULL(SUM(size),0) FROM import_log " +
+                "WHERE card_uuid=? AND status='COPIED' AND batch IS NOT NULL GROUP BY batch ORDER BY batch DESC",
+            arrayOf(cardUuid),
+        ).use { c -> buildList { while (c.moveToNext()) add(VerifyBatch(c.getString(0), cardUuid, c.getInt(1), c.getLong(2))) } }
+
+    @Synchronized
+    fun verifyEntries(cardUuid: String, batch: String): List<VerifyEntry> =
+        readableDatabase.rawQuery(
+            "SELECT source_path, dest_name, size, source_modified, crc FROM import_log " +
+                "WHERE card_uuid=? AND batch=? AND status='COPIED' ORDER BY id",
+            arrayOf(cardUuid, batch),
+        ).use { c ->
+            buildList { while (c.moveToNext()) add(VerifyEntry(c.getString(0), c.getString(1), c.getLong(2), c.getLong(3), if (c.isNull(4)) null else c.getLong(4))) }
+        }
+
+    /** Klíče ([BatchVerifier.key]) všech souborů karty, které log vede jako zkopírované. */
+    @Synchronized
+    fun copiedKeys(cardUuid: String): Set<String> =
+        readableDatabase.rawQuery(
+            "SELECT source_path, size FROM import_log WHERE card_uuid=? AND status='COPIED'", arrayOf(cardUuid),
+        ).use { c -> buildSet { while (c.moveToNext()) add(BatchVerifier.key(c.getString(0), c.getLong(1))) } }
+
     @Synchronized
     fun count(): Int =
         readableDatabase.rawQuery("SELECT COUNT(*) FROM import_log", null).use { it.moveToFirst(); it.getInt(0) }

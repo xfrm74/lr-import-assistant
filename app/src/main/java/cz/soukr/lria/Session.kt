@@ -58,6 +58,7 @@ internal object Session {
     var sheet by mutableStateOf<SheetContent?>(null)
     var remoteBackup by mutableStateOf(false)
     var cleanupInbox by mutableStateOf(false)
+    var verifyBackup by mutableStateOf(false)
     var phoneSelection by mutableStateOf<PhoneSelection?>(null)
     /** Běžící nebo poslední import je z telefonu (ne z karty); mění texty na obrazovce. */
     var importingPhone by mutableStateOf(false)
