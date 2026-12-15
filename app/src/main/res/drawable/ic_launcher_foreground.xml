@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SD karta se šipkou dolů (import). Motiv leží v bezpečné zóně 66x66 uprostřed. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#F2F5F7"
+        android:pathData="M38,28 L62,28 L74,40 L74,76 Q74,80 70,80 L38,80 Q34,80 34,76 L34,32 Q34,28 38,28 Z" />
+    <path android:fillColor="#9AA9B5"
+        android:pathData="M39,31h3v9h-3z M45,31h3v9h-3z M51,31h3v9h-3z M57,31h3v9h-3z" />
+    <path android:fillColor="#F08A24"
+        android:pathData="M51,47 L57,47 L57,59 L64,59 L54,71 L44,59 L51,59 Z" />
+</vector>
