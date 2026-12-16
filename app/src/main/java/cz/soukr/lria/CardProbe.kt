@@ -1,12 +1,20 @@
 package cz.soukr.lria
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.storage.StorageManager
 
 /**
  * Zkušební čtení karty: každých několik sekund přečte 4 KB jednoho souboru na kartě a do časové osy zapíše jen změnu
  * (čte se / přestalo se číst a s jakou chybou). Pozná tak čtečku, která zůstane připojená, ale přestane odpovídat
  * (Android o tom jinak nic nehlásí). Zároveň drží čtečku vzhůru; v logu je vidět, jestli to pomohlo.
+ *
+ * Čte se z největšího souboru, aby odpověď nepřišla z mezipaměti systému. Při selhání přijde upozornění se zvukem:
+ * log jádra se rychle přepisuje, takže hlášení chyby je potřeba pořídit hned.
  */
 class CardProbe(private val ctx: Context) {
     private class State(var source: FileSource?, var name: String, var ok: Boolean?, var since: Long, var lastOk: Long, var note: String? = null,
@@ -21,6 +29,10 @@ class CardProbe(private val ctx: Context) {
     private fun tickChecked() {
         val sm = ctx.getSystemService(StorageManager::class.java)
         val uuids = sm.storageVolumes.filter { it.isRemovable && it.state == "mounted" }.mapNotNull { it.uuid }
+        // Karta zmizela (odpojená čtečka): upozornění na chybu čtení už neplatí.
+        if ((states.keys - uuids.toSet()).isNotEmpty()) {
+            ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+        }
         states.keys.retainAll(uuids.toSet())
         for (uuid in uuids) {
             val st = states.getOrPut(uuid) { State(null, "", null, 0, 0) }
@@ -59,6 +71,7 @@ class CardProbe(private val ctx: Context) {
                     "file ${st.name}: ${causeChain(failure)}")
                 st.ok = false; st.since = now; st.beat = 0
                 st.source = null   // příště se vybere soubor znovu (po přepojení se může změnit)
+                alert()
             }
         }
     }
@@ -68,27 +81,48 @@ class CardProbe(private val ctx: Context) {
         if (st.note != text) { st.note = text; ReaderEvents.log(ctx, "card probe $uuid: $text") }
     }
 
-    /** Prohledá strom do šířky (nejvýš 300 uzlů); vybere první soubor ≥ 1 MB, jinak první ≥ 4 KB. Složka DCIM jde první. */
+    private fun alert() {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Card read failures", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val text = "Take a bug report now (Developer options), then unplug the reader and plug it in again."
+        nm.notify(NOTIF_ID, Notification.Builder(ctx, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Card stopped reading")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setOnlyAlertOnce(true)
+            .build())
+    }
+
     private fun pick(uuid: String, tree: android.net.Uri, st: State) {
-        val root = DocumentNode.root(ctx.contentResolver, tree)
-        val rootKids = root.children()
-        val queue = ArrayDeque<FsNode>()
-        rootKids.filter { it.isDirectory && it.name == "DCIM" }.forEach { queue.add(it) }
-        queue.addAll(rootKids.filter { !(it.isDirectory && it.name == "DCIM") })
-        var seen = 0
-        var small: FsNode? = null
-        while (queue.isNotEmpty() && seen++ < 300) {
-            val n = queue.removeFirst()
-            if (n.isDirectory) queue.addAll(n.children())
-            else if (n.size >= 1 shl 20) { use(st, n); return }
-            else if (small == null && n.size >= 4096) small = n
-        }
-        small?.let { use(st, it) }
+        largestFile(DocumentNode.root(ctx.contentResolver, tree))?.let { use(st, it) }
     }
 
     private fun use(st: State, n: FsNode) { st.source = n.source(); st.name = n.name; st.size = n.size; st.note = null }
 
     companion object {
+        private const val CHANNEL = "card-read"
+        private const val NOTIF_ID = 1100
+
+        /**
+         * Největší soubor (≥ 4 KB) z nejvýš [maxDirs] složek, procházených do šířky; DCIM jde první.
+         * Omezuje se počet složek, ne souborů, jinak by plná složka fotek zakryla videa jinde na kartě.
+         */
+        fun largestFile(root: FsNode, maxDirs: Int = 60): FsNode? {
+            val queue = ArrayDeque<FsNode>()
+            queue.add(root)
+            var listed = 0
+            var best: FsNode? = null
+            while (queue.isNotEmpty() && listed++ < maxDirs) {
+                val (dirs, files) = queue.removeFirst().children().partition { it.isDirectory }
+                queue.addAll(dirs.sortedByDescending { it.name == "DCIM" })
+                for (f in files) if (f.size >= 4096 && f.size > (best?.size ?: 0)) best = f
+            }
+            return best
+        }
+
         /** Text výjimky včetně příčin, např. `IOException: I/O error <- ErrnoException: read failed: EIO`. */
         fun causeChain(e: Throwable): String = generateSequence(e) { it.cause }.take(4)
             .joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message.orEmpty()}" }
