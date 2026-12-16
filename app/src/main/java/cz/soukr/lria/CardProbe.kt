@@ -9,17 +9,22 @@ import android.os.storage.StorageManager
  * (Android o tom jinak nic nehlásí). Zároveň drží čtečku vzhůru; v logu je vidět, jestli to pomohlo.
  */
 class CardProbe(private val ctx: Context) {
-    private class State(var source: FileSource?, var name: String, var ok: Boolean?, var since: Long, var lastOk: Long)
+    private class State(var source: FileSource?, var name: String, var ok: Boolean?, var since: Long, var lastOk: Long, var note: String? = null)
 
     private val states = HashMap<String, State>()
 
     fun tick() {
+        try { tickChecked() } catch (e: Exception) { ReaderEvents.log(ctx, "card probe error: ${causeChain(e)}") }
+    }
+
+    private fun tickChecked() {
         val sm = ctx.getSystemService(StorageManager::class.java)
         val uuids = sm.storageVolumes.filter { it.isRemovable && it.state == "mounted" }.mapNotNull { it.uuid }
         states.keys.retainAll(uuids.toSet())
         for (uuid in uuids) {
-            val tree = CardAccess.treeUri(ctx, uuid) ?: continue
             val st = states.getOrPut(uuid) { State(null, "", null, 0, 0) }
+            val tree = CardAccess.treeUri(ctx, uuid)
+            if (tree == null) { note(uuid, st, "no access granted to this card, nothing to read"); continue }
             val now = System.currentTimeMillis()
             val failure: Exception? = try {
                 if (st.source == null) pick(uuid, tree, st)
@@ -28,7 +33,7 @@ class CardProbe(private val ctx: Context) {
             } catch (e: Exception) {
                 e
             }
-            if (st.source == null && failure == null) continue   // na kartě zatím není co číst
+            if (st.source == null && failure == null) { note(uuid, st, "no readable file (4 KB or larger) found on the card yet"); continue }
             if (failure == null) {
                 if (st.ok != true) ReaderEvents.log(ctx, "card probe $uuid: reading OK (${st.name})" +
                     if (st.ok == false) " after ${(now - st.since) / 1000} s of failure" else "")
@@ -43,14 +48,23 @@ class CardProbe(private val ctx: Context) {
         }
     }
 
+    /** Do osy zapíše důvod, proč se nic nečte, jednou za jeho výskyt (ne každých 16 s). */
+    private fun note(uuid: String, st: State, text: String) {
+        if (st.note != text) { st.note = text; ReaderEvents.log(ctx, "card probe $uuid: $text") }
+    }
+
+    /** Prohledá strom do šířky (nejvýš 300 uzlů) a vybere první soubor ≥ 4 KB; složka DCIM jde první. */
     private fun pick(uuid: String, tree: android.net.Uri, st: State) {
         val root = DocumentNode.root(ctx.contentResolver, tree)
-        var dir: FsNode = root.children().firstOrNull { it.isDirectory && it.name == "DCIM" } ?: root
-        repeat(2) {
-            val kids = dir.children()
-            val file = kids.firstOrNull { !it.isDirectory && it.size >= 4096 }
-            if (file != null) { st.source = file.source(); st.name = file.name; return }
-            dir = kids.firstOrNull { it.isDirectory } ?: return
+        val rootKids = root.children()
+        val queue = ArrayDeque<FsNode>()
+        rootKids.filter { it.isDirectory && it.name == "DCIM" }.forEach { queue.add(it) }
+        queue.addAll(rootKids.filter { !(it.isDirectory && it.name == "DCIM") })
+        var seen = 0
+        while (queue.isNotEmpty() && seen++ < 300) {
+            val n = queue.removeFirst()
+            if (n.isDirectory) queue.addAll(n.children())
+            else if (n.size >= 4096) { st.source = n.source(); st.name = n.name; st.note = null; return }
         }
     }
 
