@@ -9,7 +9,8 @@ import android.os.storage.StorageManager
  * (Android o tom jinak nic nehlásí). Zároveň drží čtečku vzhůru; v logu je vidět, jestli to pomohlo.
  */
 class CardProbe(private val ctx: Context) {
-    private class State(var source: FileSource?, var name: String, var ok: Boolean?, var since: Long, var lastOk: Long, var note: String? = null)
+    private class State(var source: FileSource?, var name: String, var ok: Boolean?, var since: Long, var lastOk: Long, var note: String? = null,
+        var size: Long = 0, var reads: Int = 0, var maxMs: Long = 0, var beat: Long = 0)
 
     private val states = HashMap<String, State>()
 
@@ -28,7 +29,16 @@ class CardProbe(private val ctx: Context) {
             val now = System.currentTimeMillis()
             val failure: Exception? = try {
                 if (st.source == null) pick(uuid, tree, st)
-                st.source?.openStream()?.use { it.read(ByteArray(4096)) }
+                val t0 = System.currentTimeMillis()
+                st.source?.openStream()?.use { i ->
+                    // Jiné místo souboru při každém čtení, aby odpověď nepřišla z mezipaměti systému.
+                    val max = (st.size - 4096).coerceAtLeast(0)
+                    if (max > 0) i.skip(kotlin.random.Random.nextLong(max + 1))
+                    i.read(ByteArray(4096))
+                }
+                val ms = System.currentTimeMillis() - t0
+                st.reads++; st.maxMs = maxOf(st.maxMs, ms)
+                if (ms >= 3_000) ReaderEvents.log(ctx, "card probe $uuid: slow read, $ms ms (${st.name})")
                 null
             } catch (e: Exception) {
                 e
@@ -39,10 +49,15 @@ class CardProbe(private val ctx: Context) {
                     if (st.ok == false) " after ${(now - st.since) / 1000} s of failure" else "")
                 if (st.ok != true) st.since = now
                 st.ok = true; st.lastOk = now
+                // Pravidelný záznam, aby bylo vidět, že zkušební čtení běží (jinak se zapisuje jen změna).
+                if (now - st.beat >= 5 * 60_000L) {
+                    if (st.beat > 0) ReaderEvents.log(ctx, "card probe $uuid: still OK, ${st.reads} reads, slowest ${st.maxMs} ms (${st.name})")
+                    st.beat = now; st.reads = 0; st.maxMs = 0
+                }
             } else if (st.ok != false) {
                 ReaderEvents.log(ctx, "card probe $uuid: reading FAILED after ${if (st.lastOk > 0) (now - st.lastOk) / 1000 else 0} s of OK, " +
                     "file ${st.name}: ${causeChain(failure)}")
-                st.ok = false; st.since = now
+                st.ok = false; st.since = now; st.beat = 0
                 st.source = null   // příště se vybere soubor znovu (po přepojení se může změnit)
             }
         }
@@ -53,7 +68,7 @@ class CardProbe(private val ctx: Context) {
         if (st.note != text) { st.note = text; ReaderEvents.log(ctx, "card probe $uuid: $text") }
     }
 
-    /** Prohledá strom do šířky (nejvýš 300 uzlů) a vybere první soubor ≥ 4 KB; složka DCIM jde první. */
+    /** Prohledá strom do šířky (nejvýš 300 uzlů); vybere první soubor ≥ 1 MB, jinak první ≥ 4 KB. Složka DCIM jde první. */
     private fun pick(uuid: String, tree: android.net.Uri, st: State) {
         val root = DocumentNode.root(ctx.contentResolver, tree)
         val rootKids = root.children()
@@ -61,12 +76,17 @@ class CardProbe(private val ctx: Context) {
         rootKids.filter { it.isDirectory && it.name == "DCIM" }.forEach { queue.add(it) }
         queue.addAll(rootKids.filter { !(it.isDirectory && it.name == "DCIM") })
         var seen = 0
+        var small: FsNode? = null
         while (queue.isNotEmpty() && seen++ < 300) {
             val n = queue.removeFirst()
             if (n.isDirectory) queue.addAll(n.children())
-            else if (n.size >= 4096) { st.source = n.source(); st.name = n.name; st.note = null; return }
+            else if (n.size >= 1 shl 20) { use(st, n); return }
+            else if (small == null && n.size >= 4096) small = n
         }
+        small?.let { use(st, it) }
     }
+
+    private fun use(st: State, n: FsNode) { st.source = n.source(); st.name = n.name; st.size = n.size; st.note = null }
 
     companion object {
         /** Text výjimky včetně příčin, např. `IOException: I/O error <- ErrnoException: read failed: EIO`. */
