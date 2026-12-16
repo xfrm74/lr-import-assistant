@@ -56,4 +56,36 @@ class BatchVerifierTest {
         )
         assertTrue(r.clean)
     }
+
+    @Test fun statisticsByModelAndExtension() {
+        val data = ByteArray(3000) { (it % 7 + 1).toByte() }
+        val e = listOf(
+            VerifyEntry("DCIM/A.ARW", "20261216_100837_0001_a7c.arw", 3000, 100, crc(data)),
+            VerifyEntry("DCIM/B.JPG", "20261216_100838_0002_x100f.jpg", 3000, 101, crc(data)),
+        )
+        val r = BatchVerifier.verify(
+            e, listOf(card("DCIM/A.ARW", data, 100), card("DCIM/B.JPG", data, 101)),
+            e.map { BatchVerifier.key(it.sourcePath, it.size) }.toSet(), null,
+        )
+        assertEquals(setOf("a7c", "x100f"), r.stats.byModel.keys)
+        assertEquals(setOf("arw", "jpg"), r.stats.byExtension.keys)
+        assertEquals(6000L, r.stats.cardBytes)
+        assertEquals("?", BatchVerifier.modelOf(null))
+    }
+
+    @Test fun unreadableFileIsReportedNotThrown() {
+        val data = ByteArray(3000) { 5 }
+        val broken = object : FileSource {
+            override fun openReader(): RandomReader = throw java.io.IOException("I/O error")
+            override fun openStream(): java.io.InputStream = throw java.io.IOException("I/O error")
+        }
+        val r = BatchVerifier.verify(
+            listOf(VerifyEntry("DCIM/A.ARW", "a.arw", 3000, 100, crc(data))),
+            listOf(SourceFile("DCIM/A.ARW", 3000, 100, broken)), setOf(BatchVerifier.key("DCIM/A.ARW", 3000)), null,
+        )
+        assertEquals(1, r.readErrors.size)
+        assertEquals(2, r.stats.retries)
+        assertEquals(0, r.ok)
+        assertTrue(!r.clean)
+    }
 }

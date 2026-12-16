@@ -116,6 +116,12 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                         clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("reader diagnostics", text)))
                     }
                 }, modifier = Modifier.weight(1f)) { Text("Copy") }
+                TextButton(onClick = {
+                    val text = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
+                        "\n\n" + events.joinToString("\n")
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                    context.startActivity(Intent.createChooser(send, "Share diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, modifier = Modifier.weight(1f)) { Text("Share") }
                 TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Close") }
             }
         }

@@ -190,9 +190,12 @@ object ReaderEvents {
             val sm = ctx.getSystemService(StorageManager::class.java)
             var devices = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
             var vols = sm.storageVolumes.filter { it.isRemovable }.associate { (it.uuid ?: it.getDescription(ctx)) to it.state }
+            val probe = CardProbe(ctx)
+            var n = 0
             while (true) {
                 try {
                     Thread.sleep(2_000)
+                    if (++n % 8 == 0) probe.tick()   // každých 16 s
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
                     (nd.keys - devices.keys).forEach { log(ctx, "USB device appeared: ${nd[it]}") }
                     (devices.keys - nd.keys).forEach { log(ctx, "USB device disappeared: ${devices[it]}") }

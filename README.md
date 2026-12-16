@@ -304,7 +304,11 @@ Menu → **Reader diagnostics**: kontrola nastavení, která mohou odpojovat USB
 teplota, optimalizace baterie pro appku, připojená USB zařízení a jejich proudový odběr, stav svazků karty) a časová osa
 událostí (USB připojeno/odpojeno, stav karty, BAD_REMOVAL, změny baterie, teploty a úspory energie, ztráta karty při
 kopírování) s baterií a teplotou u každého řádku. Osa se ukládá do `reader-events.log` v datech appky (max. 256 KB).
-Na stránce nalezené karty se zobrazí řádek s upozorněním, pokud je něco ve výstraze. Systémový USB log jde zachytit přes
+Každých 16 s appka zkusmo přečte 4 KB jednoho souboru na kartě a do osy zapíše, kdy čtení přestalo fungovat a s jakou
+chybou (čtečka může zůstat připojená, ale nereagovat; Android to jinak nehlásí). Tlačítko **Share** pošle celý výpis dál.
+Při hromadném výpadku čtení už při kontrole duplicit appka vyzve k přepojení čtečky a po návratu karty pokračuje.
+**Verify backup** teď ukazuje statistiku (přečtené bajty, rychlost čtení, nejpomalejší soubor, rozpad podle foťáku a
+přípony) a nečitelné soubory hlásí zvlášť místo pádu. Na stránce nalezené karty se zobrazí řádek s upozorněním, pokud je něco ve výstraze. Systémový USB log jde zachytit přes
 bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.
 
 ## Vydání a instalace (Obtainium)

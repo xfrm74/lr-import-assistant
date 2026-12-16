@@ -72,13 +72,30 @@ class ImportService : Service() {
         val outOfRange = allPlanned.size - planned.size
 
         publish(ImportProgress(Phase.CHECKING, 0, planned.size))
-        val candidates = importer.analyzeAll(planned, ignoreLog = job.force) { done, total ->
+        var candidates = importer.analyzeAll(planned, ignoreLog = job.force) { done, total ->
             publish(ImportProgress(Phase.CHECKING, done, total))
+        }
+        // Hromadné selhání čtení = výpadek čtečky: počká se na návrat karty (výzva k přepojení) a nečitelné soubory se zkusí znovu.
+        var waits = 0
+        while (waits++ < 3) {
+            val bad = candidates.filter { it.ioFailure }
+            if (bad.size < minOf(3, candidates.size) || bad.size * 2 < candidates.size) break
+            ReaderEvents.log(this, "duplicate check: ${bad.size} of ${candidates.size} files unreadable (${bad.first().error}), waiting for the reader")
+            if (!awaitCard(bad.first(), 0, planned.size, 0, 0, System.currentTimeMillis(), Phase.CHECKING, "duplicate check")) break
+            val redo = importer.analyzeAll(bad.map { it.planned }, ignoreLog = job.force) { done, total ->
+                publish(ImportProgress(Phase.CHECKING, done, total))
+            }
+            val replacement = bad.indices.associate { bad[it].planned to redo[it] }
+            candidates = candidates.map { if (it.ioFailure) replacement[it.planned] ?: it else it }
         }
         val duplicates = candidates.count { it.duplicate }
         val problems = candidates.filter { it.error != null }
         problems.forEach { importer.recordFailure(job.cardUuid, it) }
         val ioFailures = candidates.count { it.ioFailure }
+        if (ioFailures > 0) {
+            val first = candidates.first { it.ioFailure }
+            ReaderEvents.log(this, "duplicate check: $ioFailures of ${candidates.size} files unreadable, first ${first.planned.source.relativePath}: ${first.error}")
+        }
         val toCopy = candidates.filter { it.copyable }
         val bytesTotal = toCopy.sumOf { it.planned.source.size }
         val firstProblem = problems.firstOrNull()?.let { "${it.planned.source.name}: ${it.error}" }
@@ -159,13 +176,16 @@ class ImportService : Service() {
      * Čeká (nejvýš [CARD_WAIT_MS]), až bude karta zase čitelná. USB čtečka na chvíli vypadne a vrátí se sama
      * nebo po přepojení. Vrací `true`, když karta odpovídá; `false`, když se import ruší/zastavuje nebo čas vypršel.
      */
-    private fun awaitCard(c: Candidate, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long): Boolean {
+    private fun awaitCard(
+        c: Candidate, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long,
+        phase: Phase = Phase.COPYING, stage: String = "copy",
+    ): Boolean {
         if (cardGone) return false
-        ReaderEvents.log(this, "card lost during copy ${c.planned.source.relativePath}, waiting for the reader")
+        ReaderEvents.log(this, "card lost during $stage ${c.planned.source.relativePath}, waiting for the reader")
         val deadline = System.currentTimeMillis() + CARD_WAIT_MS
         while (System.currentTimeMillis() < deadline) {
             if (ImportState.cancelRequested || ImportState.stopRequested) return false
-            publish(ImportProgress(Phase.COPYING, index, total, bytesDone, bytesTotal, "Card lost. Unplug the reader and plug it in again", startedAt))
+            publish(ImportProgress(phase, index, total, bytesDone, bytesTotal, "Card lost. Unplug the reader and plug it in again", startedAt))
             val readable = try {
                 c.planned.source.source.openStream().use { it.read(ByteArray(4096)) }
                 true

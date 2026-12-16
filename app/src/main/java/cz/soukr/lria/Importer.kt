@@ -70,7 +70,7 @@ class Importer(
     private fun describe(e: Exception): String {
         val msg = e.message.orEmpty()
         return if ("No root for" in msg) "the card is no longer available (removed, or the reader lost contact)"
-        else "${e.javaClass.simpleName}: $msg"
+        else CardProbe.causeChain(e)
     }
 
     /** USB čtečka občas na chvíli vypadne; čtení se zopakuje, než se soubor prohlásí za nečitelný. */

@@ -147,6 +147,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
 @Composable
 private fun ReportView(r: BatchVerifier.Report, modifier: Modifier) {
     val sections = listOf(
+        "Could not be read from the card (reader dropped out)" to r.readErrors,
         "Checksum mismatch (backup differs from the card)" to r.mismatch,
         "On the card but not in the backup (same time range)" to r.missingInBackup,
         "Backup file differs from the log (lria-inbox)" to r.inboxMismatch,
@@ -169,11 +170,32 @@ private fun ReportView(r: BatchVerifier.Report, modifier: Modifier) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+        item { StatsView(r.stats) }
         for ((title, lines) in sections) {
             if (lines.isEmpty()) continue
             item { Text("$title: ${lines.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
             items(lines.take(200)) { Text(it, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
             if (lines.size > 200) item { Text("… and ${lines.size - 200} more", style = MaterialTheme.typography.bodySmall) }
         }
+    }
+}
+
+@Composable
+private fun StatsView(st: BatchVerifier.Stats) {
+    if (st.cardBytes == 0L && st.totalMillis == 0L) return
+    fun group(m: Map<String, Pair<Int, Long>>) = m.entries.joinToString(" · ") { "${it.key} ${Fmt.num(it.value.first)}× ${Bytes.format(it.value.second)}" }
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text("Statistics", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Read ${Bytes.format(st.cardBytes)} from the card in ${Fmt.duration(st.cardMillis / 1000)} (avg " +
+                "${"%.1f".format(java.util.Locale.ROOT, st.avgMBps)} MB/s); whole run ${Fmt.duration(st.totalMillis / 1000)}.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        st.slowestFile?.let {
+            Text("Slowest file: $it, ${"%.1f".format(java.util.Locale.ROOT, st.slowestMBps)} MB/s.", style = MaterialTheme.typography.bodySmall)
+        }
+        if (st.retries > 0) Text("Read retries after errors: ${st.retries}.", style = MaterialTheme.typography.bodySmall)
+        if (st.byModel.isNotEmpty()) Text("By camera: ${group(st.byModel)}", style = MaterialTheme.typography.bodySmall)
+        if (st.byExtension.isNotEmpty()) Text("By type: ${group(st.byExtension)}", style = MaterialTheme.typography.bodySmall)
     }
 }

@@ -39,9 +39,30 @@ object BatchVerifier {
         /** Záznamy bez CRC, u kterých šla porovnat jen velikost. */
         val noChecksum: Int,
         val cancelled: Boolean = false,
+        /** Soubory, které se z karty nepodařilo přečíst ani po opakování (výpadek čtečky). */
+        val readErrors: List<String> = emptyList(),
+        val stats: Stats = Stats(),
     ) {
-        val clean get() = !cancelled && mismatch.isEmpty() && missingInBackup.isEmpty() && inboxMismatch.isEmpty()
+        val clean get() = !cancelled && mismatch.isEmpty() && missingInBackup.isEmpty() && inboxMismatch.isEmpty() && readErrors.isEmpty()
     }
+
+    /** Statistika běhu: kolik se přečetlo z karty, jak dlouho a jak rychle, rozpad podle modelu a přípony. */
+    class Stats(
+        val cardBytes: Long = 0,
+        val cardMillis: Long = 0,
+        val totalMillis: Long = 0,
+        val retries: Int = 0,
+        val byModel: Map<String, Pair<Int, Long>> = emptyMap(),
+        val byExtension: Map<String, Pair<Int, Long>> = emptyMap(),
+        val slowestMBps: Double = 0.0,
+        val slowestFile: String? = null,
+    ) {
+        val avgMBps get() = if (cardMillis > 0) cardBytes / 1048576.0 / (cardMillis / 1000.0) else 0.0
+    }
+
+    /** Slug modelu z názvu `YYYYMMDD_HHMMSS_NNNN_slug.ext`; jinak `?`. */
+    fun modelOf(destName: String?): String =
+        destName?.substringBeforeLast('.')?.split('_')?.takeIf { it.size >= 4 }?.drop(3)?.joinToString("_") ?: "?"
 
     fun crcOf(input: InputStream, cancelled: () -> Boolean = { false }, onBytes: (Long) -> Unit = {}): Long {
         val crc = CRC32C()
@@ -76,6 +97,12 @@ object BatchVerifier {
         val total = entries.sumOf { it.size }
         var done = 0L
         var ok = 0; var noCrc = 0; var checked = 0
+        val startedAt = System.currentTimeMillis()
+        var cardBytes = 0L; var cardMillis = 0L; var retries = 0
+        var slowest = Double.MAX_VALUE; var slowestFile: String? = null
+        val byModel = sortedMapOf<String, Pair<Int, Long>>()
+        val byExt = sortedMapOf<String, Pair<Int, Long>>()
+        val readErrors = mutableListOf<String>()
         val mismatch = mutableListOf<String>()
         val missingOnCard = mutableListOf<String>()
         val missingInInbox = mutableListOf<String>()
@@ -93,9 +120,31 @@ object BatchVerifier {
                     noCrc++; ok++
                 } else {
                     val base = done
-                    val crc = crcOf(file.source.openStream(), cancelled) { onProgress(base + it, total) }
+                    val t0 = System.currentTimeMillis()
+                    var crc: Long? = null
+                    var err: Exception? = null
+                    for (attempt in 1..3) {
+                        try {
+                            crc = crcOf(file.source.openStream(), cancelled) { onProgress(base + it, total) }
+                            err = null; break
+                        } catch (ex: java.io.IOException) {
+                            err = ex
+                            if (attempt < 3) { retries++; Thread.sleep(1_000) }
+                        }
+                    }
                     if (cancelled()) break
-                    if (crc == e.crc) ok++ else mismatch += "${e.sourcePath} (content differs from the backed-up copy)"
+                    val ms = (System.currentTimeMillis() - t0).coerceAtLeast(1)
+                    if (crc == null) {
+                        readErrors += "${e.sourcePath}: ${CardProbe.causeChain(err!!)}"
+                    } else {
+                        cardBytes += e.size; cardMillis += ms
+                        val speed = e.size / 1048576.0 / (ms / 1000.0)
+                        if (e.size >= 1048576 && speed < slowest) { slowest = speed; slowestFile = e.sourcePath }
+                        if (crc == e.crc) ok++ else mismatch += "${e.sourcePath} (content differs from the backed-up copy)"
+                        val m = modelOf(e.destName); val x = e.sourcePath.substringAfterLast('.', "?").lowercase()
+                        byModel[m] = (byModel[m]?.first ?: 0) + 1 to (byModel[m]?.second ?: 0) + e.size
+                        byExt[x] = (byExt[x]?.first ?: 0) + 1 to (byExt[x]?.second ?: 0) + e.size
+                    }
                 }
             }
             if (inboxBatchDir != null && e.destName != null) {
@@ -120,7 +169,11 @@ object BatchVerifier {
         }
         return Report(
             checked, ok, mismatch, missingOnCard.sorted(), missingInBackup, missingInInbox.sorted(), inboxMismatch,
-            noCrc, cancelled(),
+            noCrc, cancelled(), readErrors,
+            Stats(
+                cardBytes, cardMillis, System.currentTimeMillis() - startedAt, retries, byModel, byExt,
+                if (slowestFile != null) slowest else 0.0, slowestFile,
+            ),
         )
     }
 
