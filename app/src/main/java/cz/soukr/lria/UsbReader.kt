@@ -55,6 +55,9 @@ class UsbReader private constructor(
         connection.close()
     }
 
+    /** Jak čtečku po převzetí připravit; zkouší se po řadě, dokud některý způsob nezačne číst. */
+    enum class Takeover { PLAIN, RESET, SET_INTERFACE }
+
     companion object {
         private const val TIMEOUT_MS = 10_000
         private const val CHUNK = 16 * 1024
@@ -70,7 +73,7 @@ class UsbReader private constructor(
 
         fun find(manager: UsbManager): UsbDevice? = manager.deviceList.values.firstOrNull { storageInterface(it) != null }
 
-        fun open(manager: UsbManager, device: UsbDevice, log: (String) -> Unit): UsbReader {
+        fun open(manager: UsbManager, device: UsbDevice, takeover: Takeover, log: (String) -> Unit): UsbReader {
             val iface = storageInterface(device) ?: throw IOException("not a mass storage reader")
             val endpoints = (0 until iface.endpointCount).map { iface.getEndpoint(it) }
                 .filter { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
@@ -81,14 +84,18 @@ class UsbReader private constructor(
                 connection.close()
                 throw IOException("cannot claim the reader")
             }
-            // Po odpojení ovladače jádra: chvíli počkat, resetovat příkazovou část čtečky (Bulk-Only Mass Storage Reset)
-            // a nastavit rozhraní znovu, čímž se oba kanály srovnají na straně telefonu i čtečky.
+            // Po odpojení ovladače jádra chvíli počkat. `setInterface` se běžně nevolá: na Samsungu po něm první
+            // přenos skončil chybou protokolu (v logu jádra `BULK error ret=-71`).
             Thread.sleep(SETTLE_MS)
-            val reset = connection.controlTransfer(0x21, 0xFF, 0, iface.id, null, 0, TIMEOUT_MS)
-            Thread.sleep(SETTLE_MS)
-            val selected = connection.setInterface(iface)
-            log("reader taken over: interfaces ${describe(device)}, using ${iface.id}/${iface.alternateSetting}, " +
-                "reset result $reset, set interface $selected, endpoints in ${input.address} out ${output.address}")
+            var steps = "claim only"
+            if (takeover == Takeover.RESET) {
+                steps = "reset result ${connection.controlTransfer(0x21, 0xFF, 0, iface.id, null, 0, TIMEOUT_MS)}"
+                Thread.sleep(SETTLE_MS)
+            } else if (takeover == Takeover.SET_INTERFACE) {
+                steps = "set interface ${connection.setInterface(iface)}"
+            }
+            log("reader taken over ($steps): interfaces ${describe(device)}, using ${iface.id}/${iface.alternateSetting}, " +
+                "endpoints in ${input.address} out ${output.address}")
             return UsbReader(connection, iface, input, output)
         }
     }
