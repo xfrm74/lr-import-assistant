@@ -70,6 +70,7 @@ class DirectTestService : Service() {
         val manager = getSystemService(UsbManager::class.java)
         val stats = Stats()
         var lastError = ""
+        var repeats = 0
         while (running) {
             try {
                 val device = UsbReader.find(manager)
@@ -78,12 +79,19 @@ class DirectTestService : Service() {
                     throw IOException("no card reader connected")
                 }
                 if (!manager.hasPermission(device)) throw IOException("no USB permission, stop the test and start it again")
-                UsbReader.open(manager, device).use { session(it, stats) }
+                // Popis převzetí se zapíše jen při prvním pokusu a po změně chyby, ať nezaplní osu.
+                val reader = UsbReader.open(manager, device) { if (repeats == 0) log(it) }
+                try {
+                    session(reader, stats)
+                } finally {
+                    reader.close(giveBackToAndroid = !running)
+                }
                 lastError = ""
             } catch (e: Exception) {
                 if (stats.failedAt == 0L) stats.failedAt = System.currentTimeMillis()
                 val text = CardProbe.causeChain(e)
-                if (text != lastError) log("FAILED: $text (read so far ${stats.bytes / MB} MB), reopening")
+                repeats = if (text == lastError) repeats + 1 else 0
+                if (repeats % 30 == 0) log("FAILED: $text (read so far ${stats.bytes / MB} MB, attempt ${repeats + 1}), reopening")
                 lastError = text
                 show("Reading failed, reopening the reader…")
                 Thread.sleep(2_000)

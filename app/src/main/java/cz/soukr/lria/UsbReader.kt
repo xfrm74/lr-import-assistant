@@ -17,17 +17,20 @@ class UsbReader private constructor(
     private val iface: UsbInterface,
     private val input: UsbEndpoint,
     private val output: UsbEndpoint,
-) : BulkTransport, AutoCloseable {
+) : BulkTransport {
 
     override fun send(data: ByteArray) {
-        if (connection.bulkTransfer(output, data, data.size, TIMEOUT_MS) != data.size) throw IOException("USB send failed")
+        val started = System.currentTimeMillis()
+        val n = connection.bulkTransfer(output, data, data.size, TIMEOUT_MS)
+        if (n != data.size) throw IOException("USB send failed: result $n of ${data.size} after ${System.currentTimeMillis() - started} ms")
     }
 
     override fun receive(dst: ByteArray, offset: Int, length: Int) {
         var done = 0
         while (done < length) {
+            val started = System.currentTimeMillis()
             val n = connection.bulkTransfer(input, dst, offset + done, minOf(length - done, CHUNK), TIMEOUT_MS)
-            if (n <= 0) throw IOException("USB receive failed")
+            if (n <= 0) throw IOException("USB receive failed: result $n, $done of $length B after ${System.currentTimeMillis() - started} ms")
             done += n
         }
     }
@@ -43,8 +46,12 @@ class UsbReader private constructor(
         return if (connection.controlTransfer(0xA1, 0xFE, 0, iface.id, b, 1, TIMEOUT_MS) == 1) b[0] + 1 else 1
     }
 
-    override fun close() {
-        connection.releaseInterface(iface)
+    /**
+     * Uvolnění rozhraní (`releaseInterface`) vrací čtečku ovladači jádra a Android si kartu znovu připojí.
+     * Mezi dvěma pokusy se to nedělá, jen se zavře spojení.
+     */
+    fun close(giveBackToAndroid: Boolean) {
+        if (giveBackToAndroid) connection.releaseInterface(iface)
         connection.close()
     }
 
@@ -52,14 +59,18 @@ class UsbReader private constructor(
         private const val TIMEOUT_MS = 10_000
         private const val CHUNK = 16 * 1024
         private const val BULK_ONLY = 0x50
+        private const val SETTLE_MS = 500L
 
         private fun storageInterface(device: UsbDevice): UsbInterface? =
             (0 until device.interfaceCount).map { device.getInterface(it) }
                 .firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE && it.interfaceProtocol == BULK_ONLY }
 
+        private fun describe(device: UsbDevice) = (0 until device.interfaceCount).map { device.getInterface(it) }
+            .joinToString { "${it.id}/${it.alternateSetting} protocol ${it.interfaceProtocol}" }
+
         fun find(manager: UsbManager): UsbDevice? = manager.deviceList.values.firstOrNull { storageInterface(it) != null }
 
-        fun open(manager: UsbManager, device: UsbDevice): UsbReader {
+        fun open(manager: UsbManager, device: UsbDevice, log: (String) -> Unit): UsbReader {
             val iface = storageInterface(device) ?: throw IOException("not a mass storage reader")
             val endpoints = (0 until iface.endpointCount).map { iface.getEndpoint(it) }
                 .filter { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
@@ -70,7 +81,14 @@ class UsbReader private constructor(
                 connection.close()
                 throw IOException("cannot claim the reader")
             }
-            connection.setInterface(iface)
+            // Po odpojení ovladače jádra: chvíli počkat, resetovat příkazovou část čtečky (Bulk-Only Mass Storage Reset)
+            // a nastavit rozhraní znovu, čímž se oba kanály srovnají na straně telefonu i čtečky.
+            Thread.sleep(SETTLE_MS)
+            val reset = connection.controlTransfer(0x21, 0xFF, 0, iface.id, null, 0, TIMEOUT_MS)
+            Thread.sleep(SETTLE_MS)
+            val selected = connection.setInterface(iface)
+            log("reader taken over: interfaces ${describe(device)}, using ${iface.id}/${iface.alternateSetting}, " +
+                "reset result $reset, set interface $selected, endpoints in ${input.address} out ${output.address}")
             return UsbReader(connection, iface, input, output)
         }
     }
