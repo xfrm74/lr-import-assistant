@@ -308,6 +308,8 @@ Každých 16 s appka zkusmo přečte 4 KB z náhodného místa největšího sou
 chybou (čtečka může zůstat připojená, ale nereagovat; Android to jinak nehlásí). Při selhání přijde upozornění se zvukem
 **Card stopped reading**: nejdřív pořiď hlášení chyby (Vývojářské možnosti), do dvou minut, a teprve pak čtečku přepoj. Tlačítko **Share** pošle celý výpis dál.
 Při hromadném výpadku čtení už při kontrole duplicit appka vyzve k přepojení čtečky a po návratu karty pokračuje.
+Jestli karta opravdu čte, se při importu ověřuje z náhodných míst souborů, které se ještě nečetly celé (začátek
+rozkopírovaného souboru by mohl přijít z mezipaměti i s mrtvou čtečkou).
 **Verify backup** teď ukazuje statistiku (přečtené bajty, rychlost čtení, nejpomalejší soubor, rozpad podle foťáku a
 přípony) a nečitelné soubory hlásí zvlášť místo pádu. Na stránce nalezené karty se zobrazí řádek s upozorněním, pokud je něco ve výstraze. Systémový USB log jde zachytit přes
 bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.

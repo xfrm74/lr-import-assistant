@@ -81,7 +81,7 @@ class ImportService : Service() {
             val bad = candidates.filter { it.ioFailure }
             if (bad.size < minOf(3, candidates.size) || bad.size * 2 < candidates.size) break
             ReaderEvents.log(this, "duplicate check: ${bad.size} of ${candidates.size} files unreadable (${bad.first().error}), waiting for the reader")
-            if (!awaitCard(bad.first(), 0, planned.size, 0, 0, System.currentTimeMillis(), Phase.CHECKING, "duplicate check")) break
+            if (!awaitCard(bad.first(), bad, 0, planned.size, 0, 0, System.currentTimeMillis(), Phase.CHECKING, "duplicate check")) break
             val redo = importer.analyzeAll(bad.map { it.planned }, ignoreLog = job.force) { done, total ->
                 publish(ImportProgress(Phase.CHECKING, done, total))
             }
@@ -142,7 +142,7 @@ class ImportService : Service() {
             val res = try {
                 importer.copy(
                     job.cardUuid, batch, c, cancelled = { ImportState.cancelRequested },
-                    recover = { awaitCard(c, i + 1, toCopy.size, bytesDone, bytesTotal, copyStarted) },
+                    recover = { awaitCard(c, toCopy.subList(i, toCopy.size), i + 1, toCopy.size, bytesDone, bytesTotal, copyStarted) },
                 ) { n ->
                     bytesDone += n
                     publishThrottled(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted))
@@ -177,7 +177,7 @@ class ImportService : Service() {
      * nebo po přepojení. Vrací `true`, když karta odpovídá; `false`, když se import ruší/zastavuje nebo čas vypršel.
      */
     private fun awaitCard(
-        c: Candidate, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long,
+        c: Candidate, unread: List<Candidate>, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long,
         phase: Phase = Phase.COPYING, stage: String = "copy",
     ): Boolean {
         if (cardGone) return false
@@ -186,10 +186,7 @@ class ImportService : Service() {
         while (System.currentTimeMillis() < deadline) {
             if (ImportState.cancelRequested || ImportState.stopRequested) return false
             publish(ImportProgress(phase, index, total, bytesDone, bytesTotal, "Card lost. Unplug the reader and plug it in again", startedAt))
-            val readable = try {
-                c.planned.source.source.openStream().use { it.read(ByteArray(4096)) }
-                true
-            } catch (_: Exception) { false }
+            val readable = CardCheck.readable(unread.map { it.planned.source.source to it.planned.source.size })
             if (readable) { ReaderEvents.log(this, "card readable again"); return true }
             Thread.sleep(3_000)
         }
