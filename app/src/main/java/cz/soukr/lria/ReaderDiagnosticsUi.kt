@@ -94,6 +94,21 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     }
                 }
                 item {
+                    Text("Direct read test (experimental)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "Reads the card over USB without Android, to see whether reading survives a dropped connection. " +
+                            "Eject the card in Android first. Nothing is written to the card. Replug the reader afterwards.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    var problem by remember { mutableStateOf<String?>(null) }
+                    var active by remember { mutableStateOf(DirectTestService.running) }
+                    LaunchedEffect(Unit) { while (true) { active = DirectTestService.running; delay(1_000) } }
+                    Button(onClick = {
+                        if (active) DirectTestService.stop(context) else problem = DirectTestService.start(context)
+                    }) { Text(if (active) "Stop test" else "Start test") }
+                    problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+                item {
                     Text("Settings the app cannot read", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     ReaderDiagnostics.manualTips.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
                     Text("Timeline (newest first)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))

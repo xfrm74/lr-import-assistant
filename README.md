@@ -314,6 +314,14 @@ rozkopírovaného souboru by mohl přijít z mezipaměti i s mrtvou čtečkou).
 přípony) a nečitelné soubory hlásí zvlášť místo pádu. Na stránce nalezené karty se zobrazí řádek s upozorněním, pokud je něco ve výstraze. Systémový USB log jde zachytit přes
 bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.
 
+### Zkouška přímého čtení (experimentální)
+
+Když spadne USB 3 linka, čtečka potom ohlásí „karta se mohla vyměnit" a Android už z karty nic nepřečte, dokud se
+nepřepojí. **Reader diagnostics → Direct read test** čte kartu přímo přes USB (vlastní SCSI příkazy, vlastní čtení
+exFAT a FAT32), to hlášení vezme na vědomí a po chybě čtečku sama otevře znovu. Jen čte. Kartu je potřeba v Androidu
+nejdřív vysunout; po dobu zkoušky ji jiné aplikace nevidí a po ní je nutné čtečku přepojit. Výsledky jsou v časové
+ose s předponou `direct read:`. Import zatím čte kartu postaru.
+
 ## Vydání a instalace (Obtainium)
 
 Vydání se dělá tagem `v0.2.<číslo sestavení>` (číslo = počet commitů, viz `app/build.gradle.kts`). Workflow `release.yml`
