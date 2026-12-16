@@ -27,6 +27,8 @@ class CardProbe(private val ctx: Context) {
     }
 
     private fun tickChecked() {
+        // Přímé čtení si kartu bere mimo Android; zkušební čtení by mu jen hlásilo výpadky.
+        if (DirectCard.active) return
         val sm = ctx.getSystemService(StorageManager::class.java)
         val uuids = sm.storageVolumes.filter { it.isRemovable && it.state == "mounted" }.mapNotNull { it.uuid }
         // Karta zmizela (odpojená čtečka): upozornění na chybu čtení už neplatí.

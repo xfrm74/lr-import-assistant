@@ -5,10 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.usb.UsbManager
 import android.os.IBinder
@@ -210,7 +208,6 @@ class DirectTestService : Service() {
         private const val CHANNEL = "direct-test"
         private const val NOTIF_ID = 1200
         private const val ACTION_STOP = "cz.soukr.lria.STOP_DIRECT_TEST"
-        private const val ACTION_PERMISSION = "cz.soukr.lria.USB_PERMISSION"
         private const val MB = 1024L * 1024
         private const val PAUSE_MS = 200L
 
@@ -225,17 +222,7 @@ class DirectTestService : Service() {
             val device = UsbReader.find(manager) ?: return "No card reader connected"
             if (ImportState.progress?.finished == false) return "An import is running"
             val go = { app.startForegroundService(Intent(app, DirectTestService::class.java)); Unit }
-            if (manager.hasPermission(device)) { go(); return null }
-            app.registerReceiver(object : BroadcastReceiver() {
-                override fun onReceive(c: Context, i: Intent) {
-                    app.unregisterReceiver(this)
-                    if (manager.hasPermission(device)) go()
-                }
-            }, IntentFilter(ACTION_PERMISSION), Context.RECEIVER_NOT_EXPORTED)
-            val answer = PendingIntent.getBroadcast(
-                app, 0, Intent(ACTION_PERMISSION).setPackage(app.packageName), PendingIntent.FLAG_MUTABLE,
-            )
-            manager.requestPermission(device, answer)
+            UsbReader.requestAccess(app, device) { granted -> if (granted) go() }
             return null
         }
     }

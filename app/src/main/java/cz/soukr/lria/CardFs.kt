@@ -96,6 +96,23 @@ abstract class CardFs internal constructor(
         return dataStart + (cluster - 2) * clusterSize
     }
 
+    // Kde se v posledním řetězu skončilo, aby se u velkého souboru neprocházela FAT pokaždé od začátku.
+    private var walkFirst = -1L
+    private var walkIndex = 0
+    private var walkCluster = 0L
+
+    private fun seekChain(first: Long, index: Int): Long {
+        var i = 0
+        var cluster = first
+        if (walkFirst == first && walkIndex <= index) { i = walkIndex; cluster = walkCluster }
+        while (i < index) {
+            cluster = next(cluster) ?: throw IOException("cluster chain ends early")
+            i++
+        }
+        walkFirst = first; walkIndex = index; walkCluster = cluster
+        return cluster
+    }
+
     /** Čte souvislé úseky najednou; [from] je pozice v řetězu clusterů začínajícím na [first]. */
     private fun readChain(first: Long, contiguous: Boolean, from: Long, dst: ByteArray, offset: Int, length: Int) {
         if (length == 0) return
@@ -103,8 +120,7 @@ abstract class CardFs internal constructor(
             device.readBytes(offsetOf(first) + from, dst, offset, length)
             return
         }
-        var cluster = first
-        repeat((from / clusterSize).toInt()) { cluster = next(cluster) ?: throw IOException("cluster chain ends early") }
+        var cluster = seekChain(first, (from / clusterSize).toInt())
         var within = (from % clusterSize).toInt()
         var off = offset
         var left = length

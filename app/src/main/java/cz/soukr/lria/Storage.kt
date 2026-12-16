@@ -21,17 +21,15 @@ interface RandomReader : Closeable {
     fun skipBytes(n: Int)
 }
 
-/** Big-endian čtečka nad [FileChannel] s malou cache (čtení po jednotlivých bajtech je jinak pomalé). */
-class ChannelReader(
-    private val channel: FileChannel,
-    private val onClose: Closeable? = null,
-) : RandomReader {
+/** Big-endian čtečka s malou cache (čtení po jednotlivých bajtech je jinak pomalé). */
+abstract class CachedReader : RandomReader {
+    /** Přečte od [position] nejvýš [length] bajtů do [dst] od [offset]; vrací počet, na konci -1. */
+    protected abstract fun readAt(position: Long, dst: ByteArray, offset: Int, length: Int): Int
+
     private val block = ByteArray(BLOCK)
     private var blockStart = -1L
     private var blockLen = 0
     private var pos = 0L
-
-    override val length: Long get() = channel.size()
 
     override fun seek(pos: Long) { this.pos = pos }
     override fun skipBytes(n: Int) { pos += n }
@@ -39,10 +37,9 @@ class ChannelReader(
     private fun ensure(): Boolean {
         if (pos >= blockStart && pos < blockStart + blockLen) return true
         blockStart = pos - pos % BLOCK
-        val bb = ByteBuffer.wrap(block)
         var total = 0
         while (total < BLOCK) {
-            val n = channel.read(bb, blockStart + total)
+            val n = readAt(blockStart + total, block, total, BLOCK - total)
             if (n < 0) break
             total += n
         }
@@ -79,12 +76,25 @@ class ChannelReader(
     override fun readLong(): Long =
         ((readInt().toLong() and 0xFFFFFFFFL) shl 32) or (readInt().toLong() and 0xFFFFFFFFL)
 
+    override fun close() {}
+
+    private companion object { const val BLOCK = 8192 }
+}
+
+/** [CachedReader] nad [FileChannel]. */
+class ChannelReader(
+    private val channel: FileChannel,
+    private val onClose: Closeable? = null,
+) : CachedReader() {
+    override val length: Long get() = channel.size()
+
+    override fun readAt(position: Long, dst: ByteArray, offset: Int, length: Int): Int =
+        channel.read(ByteBuffer.wrap(dst, offset, length), position)
+
     override fun close() {
         runCatching { channel.close() }
         runCatching { onClose?.close() }
     }
-
-    private companion object { const val BLOCK = 8192 }
 }
 
 /** Něco, z čeho jde soubor přečíst (metadata) nebo zkopírovat (stream). */

@@ -314,13 +314,20 @@ rozkopírovaného souboru by mohl přijít z mezipaměti i s mrtvou čtečkou).
 přípony) a nečitelné soubory hlásí zvlášť místo pádu. Na stránce nalezené karty se zobrazí řádek s upozorněním, pokud je něco ve výstraze. Systémový USB log jde zachytit přes
 bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.
 
-### Zkouška přímého čtení (experimentální)
+### Přímé čtení karty přes USB
 
 Když spadne USB 3 linka, čtečka potom ohlásí „karta se mohla vyměnit" a Android už z karty nic nepřečte, dokud se
-nepřepojí. **Reader diagnostics → Direct read test** čte kartu přímo přes USB (vlastní SCSI příkazy, vlastní čtení
-exFAT a FAT32), to hlášení vezme na vědomí a po chybě čtečku sama otevře znovu. Jen čte. Kartu je potřeba v Androidu
-nejdřív vysunout; po dobu zkoušky ji jiné aplikace nevidí a po ní je nutné čtečku přepojit. Výsledky jsou v časové
-ose s předponou `direct read:`. Import zatím čte kartu postaru.
+nepřepojí. Import proto po klepnutí na „Save" čte kartu přímo přes USB (vlastní SCSI příkazy, vlastní čtení exFAT
+a FAT32; `DirectImport`, `DirectCard`). Po výpadku čtečku sám otevře znovu, ověří, že je v ní táž karta, a pokračuje
+v rozkopírovaném souboru od stejného místa. Na čtečku čeká nejvýš 5 minut. Na kartu se nic nezapisuje.
+
+- Po dobu importu Android kartu nevidí a jiné aplikace do ní nezasahují; po importu se čtečka Androidu vrátí.
+- Napoprvé a po každém zapojení čtečky si Android může vyžádat potvrzení přístupu k USB zařízení.
+- Když přímé čtení nejde (odmítnutý přístup, jiný souborový systém), import proběhne postaru přes Android.
+- Načtení karty před „Save" jde dál přes Android.
+
+Průběh je v časové ose s předponou `direct import:` (na konci objem, rychlost a počet obnovení). Samostatná zkouška
+zůstala v **Reader diagnostics → Direct read test** (`direct read:`); po ní je dobré čtečku přepojit.
 
 ## Vydání a instalace (Obtainium)
 

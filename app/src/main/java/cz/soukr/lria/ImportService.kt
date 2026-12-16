@@ -48,6 +48,7 @@ class ImportService : Service() {
                     cardName = job.cardName,
                 )))
             } finally {
+                releaseCard()
                 wake.release()
                 running = false
                 stopForeground(STOP_FOREGROUND_DETACH)
@@ -65,7 +66,15 @@ class ImportService : Service() {
         val importer = Importer(inbox, log)
         cardGone = false
 
-        val allPlanned = ImportPlanner.plan(job.files, store::slugFor) { job.metas.getValue(it) }
+        var files = job.files
+        var metas = job.metas
+        if (job.cardUuid != PhoneSource.UUID) {
+            direct = DirectImport.open(this, job.cardUuid, job.files, ::waitingForReader)?.also { d ->
+                files = d.files
+                metas = job.files.indices.associate { d.files[it] to job.metas.getValue(job.files[it]) }
+            }
+        }
+        val allPlanned = ImportPlanner.plan(files, store::slugFor) { metas.getValue(it) }
         // Jen zvolený rozsah dnů; ostatní soubory se nechají na kartě a nehlásí se jako chyby.
         val cutoff = RangeFilter.cutoff(job.sinceDays)
         val planned = allPlanned.filter { RangeFilter.within(cutoff, it.capturedAt) }
@@ -156,7 +165,7 @@ class ImportService : Service() {
                 is ImportOutcome.Failed -> {
                     failed++; consecutive++
                     bytesDone = before + c.planned.source.size
-                    if (cardGone || consecutive >= 5) { outcome = Outcome.CARD_PROBLEM; break }
+                    if (cardGone || direct?.dead == true || consecutive >= 5) { outcome = Outcome.CARD_PROBLEM; break }
                 }
                 ImportOutcome.Duplicate -> {}
             }
@@ -167,6 +176,27 @@ class ImportService : Service() {
         publish(ImportProgress(Phase.FINISHED, result = result(
             outcome, if (copied > 0 || failed > 0) batch else null, copied, failed, markedForPi = marked,
         )))
+    }
+
+    /** Přímé čtení karty přes USB; `null` = import čte přes Android. */
+    @Volatile private var direct: DirectImport? = null
+
+    /** Poslední stav průběhu, aby čekání na čtečku nepřepsalo počty. */
+    private fun waitingForReader(millis: Long) {
+        val p = ImportState.progress ?: return
+        val text = if (millis < 15_000) "Reader lost contact, reconnecting…" else "Card lost. Unplug the reader and plug it in again"
+        publish(p.copy(current = text))
+    }
+
+    /** Vrátí čtečku Androidu a počká, až kartu znovu připojí, jinak by obrazovka s výsledkem hned zmizela. */
+    private fun releaseCard() {
+        val d = direct ?: return
+        direct = null
+        if (!d.close()) return
+        val until = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < until && VolumeFinder.removable(this).none { it.uuid == d.uuid }) {
+            Thread.sleep(500)
+        }
     }
 
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
@@ -180,6 +210,8 @@ class ImportService : Service() {
         c: Candidate, unread: List<Candidate>, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long,
         phase: Phase = Phase.COPYING, stage: String = "copy",
     ): Boolean {
+        // Přímé čtení už na čtečku čekalo samo; když to vzdalo, další čekání nemá smysl.
+        if (direct?.dead == true) cardGone = true
         if (cardGone) return false
         ReaderEvents.log(this, "card lost during $stage ${c.planned.source.relativePath}, waiting for the reader")
         val deadline = System.currentTimeMillis() + CARD_WAIT_MS
@@ -202,6 +234,7 @@ class ImportService : Service() {
     }
 
     private fun publish(p: ImportProgress) {
+        if (p.finished) releaseCard()
         ImportState.progress = p
         if (!p.finished) {
             val text = when (p.phase) {

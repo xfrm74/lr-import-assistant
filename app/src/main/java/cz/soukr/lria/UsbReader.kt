@@ -1,5 +1,10 @@
 package cz.soukr.lria
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
@@ -71,7 +76,27 @@ class UsbReader private constructor(
         private fun describe(device: UsbDevice) = (0 until device.interfaceCount).map { device.getInterface(it) }
             .joinToString { "${it.id}/${it.alternateSetting} protocol ${it.interfaceProtocol}" }
 
-        fun find(manager: UsbManager): UsbDevice? = manager.deviceList.values.firstOrNull { storageInterface(it) != null }
+        fun findAll(manager: UsbManager): List<UsbDevice> = manager.deviceList.values.filter { storageInterface(it) != null }
+
+        fun find(manager: UsbManager): UsbDevice? = findAll(manager).firstOrNull()
+
+        private const val ACTION_PERMISSION = "cz.soukr.lria.USB_PERMISSION"
+
+        /** Vyžádá přístup k zařízení (systémový dialog) a zavolá [answer] s výsledkem; když už ho appka má, hned. */
+        fun requestAccess(context: Context, device: UsbDevice, answer: (Boolean) -> Unit) {
+            val app = context.applicationContext
+            val manager = app.getSystemService(UsbManager::class.java)
+            if (manager.hasPermission(device)) { answer(true); return }
+            app.registerReceiver(object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    app.unregisterReceiver(this)
+                    answer(manager.hasPermission(device))
+                }
+            }, IntentFilter(ACTION_PERMISSION), Context.RECEIVER_NOT_EXPORTED)
+            manager.requestPermission(device, PendingIntent.getBroadcast(
+                app, 0, Intent(ACTION_PERMISSION).setPackage(app.packageName), PendingIntent.FLAG_MUTABLE,
+            ))
+        }
 
         fun open(manager: UsbManager, device: UsbDevice, takeover: Takeover, log: (String) -> Unit): UsbReader {
             val iface = storageInterface(device) ?: throw IOException("not a mass storage reader")

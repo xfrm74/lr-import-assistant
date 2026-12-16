@@ -951,6 +951,8 @@ class MainActivity : ComponentActivity() {
 
     private fun needsRefresh(): Boolean {
         if (!Environment.isExternalStorageManager()) return true
+        // Během importu si appka bere čtečku pro sebe a svazek karty mizí; to se jako změna karty nebere.
+        if (ImportState.progress?.let { !it.finished } == true) return false
         if (state !is UiState.Ready) return true
         val shown = Session.volumeUuids ?: return true
         return VolumeFinder.removable(this).map { it.uuid }.toSet() != shown
@@ -1224,7 +1226,11 @@ class MainActivity : ComponentActivity() {
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
-        startForegroundService(Intent(this, ImportService::class.java))
+        val go = { startForegroundService(Intent(this, ImportService::class.java)); Unit }
+        // Přístup ke čtečce pro přímé čtení; bez něj import proběhne postaru přes Android.
+        val manager = getSystemService(android.hardware.usb.UsbManager::class.java)
+        val reader = UsbReader.find(manager)
+        if (reader == null) go() else UsbReader.requestAccess(this, reader) { go() }
     }
 
     // ---------------------------------------------------------------- přístup ke kartě
