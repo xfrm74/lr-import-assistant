@@ -1,0 +1,123 @@
+package cz.soukr.lria
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Jedna řádka s upozorněním na stránce karty: kolik věcí může odpojování způsobovat; klepnutím se otevře diagnostika. */
+@Composable
+fun ReaderWarningLine(onClick: () -> Unit) {
+    val context = LocalContext.current
+    val warns by produceWarnings(context)
+    if (warns > 0) TextButton(onClick = onClick) {
+        Text("⚠ $warns ${if (warns == 1) "thing" else "things"} may disconnect the reader · details", color = MaterialTheme.colorScheme.error)
+    }
+}
+
+@Composable
+private fun produceWarnings(context: android.content.Context) = androidx.compose.runtime.produceState(0) {
+    value = withContext(Dispatchers.IO) { ReaderDiagnostics.checks(context).count { it.warn } }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
+    val context = LocalContext.current
+    var tick by remember { mutableIntStateOf(0) }
+    var checks by remember { mutableStateOf<List<ReaderCheck>?>(null) }
+    var events by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(tick) {
+        while (true) {
+            val (c, e) = withContext(Dispatchers.IO) { ReaderDiagnostics.checks(context) to ReaderEvents.recentLines(context, 150) }
+            checks = c; events = e
+            delay(3_000)
+        }
+    }
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    LaunchedEffect(Unit) { sheetState.expand() }
+
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxHeight(0.92f).heightIn(max = 760.dp).padding(horizontal = 16.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Reader diagnostics", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Checks of phone settings that can make a USB card reader drop out, and a timeline of USB, card, battery and " +
+                    "temperature events (refreshes every 3 s).",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            LazyColumn(Modifier.weight(1f)) {
+                items(checks.orEmpty(), key = { it.title }) { c ->
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Text(
+                            (if (c.warn) "⚠ " else "✓ ") + c.title, style = MaterialTheme.typography.titleSmall,
+                            color = if (c.warn) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        )
+                        Text(c.detail, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                item {
+                    Text("Settings the app cannot read", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    ReaderDiagnostics.manualTips.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
+                    Text("Timeline (newest first)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                    HorizontalDivider()
+                }
+                items(events.size) { i ->
+                    Text(events[i], style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 2.dp))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, modifier = Modifier.weight(1f)) { Text("Battery settings") }
+                val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                Button(onClick = {
+                    val text = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
+                        "\n\n" + events.joinToString("\n")
+                    scope.launch {
+                        clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("reader diagnostics", text)))
+                    }
+                }, modifier = Modifier.weight(1f)) { Text("Copy") }
+                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Close") }
+            }
+        }
+    }
+}

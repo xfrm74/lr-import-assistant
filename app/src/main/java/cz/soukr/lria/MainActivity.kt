@@ -141,6 +141,7 @@ class MainActivity : ComponentActivity() {
             Session.cardNamesLoaded = true
             Session.cardNames.putAll(CardNames.loadAll(this))
         }
+        ReaderEvents.start(applicationContext)
         setContent { LrTheme { App() } }
         handleShare(intent)
     }
@@ -220,6 +221,7 @@ class MainActivity : ComponentActivity() {
         sheet?.let { SheetView(it) }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
+        if (Session.readerDiag) ReaderDiagnosticsSheet { Session.readerDiag = false }
         if (Session.verifyBackup) VerifyBackupSheet(Session.lastScanUuid, Session.lastScan, InboxLocation.dir()) { Session.verifyBackup = false }
         Session.phoneSelection?.let { sel ->
             PhoneImportSheet(sel, slugStore, onStart = { plan, slug ->
@@ -262,6 +264,7 @@ class MainActivity : ComponentActivity() {
                     DropdownMenuItem(text = { Text("Back up to Raspberry Pi…") }, onClick = { menu = false; Session.remoteBackup = true })
                     if (!importing) DropdownMenuItem(text = { Text("Delete from inbox…") }, onClick = { menu = false; Session.cleanupInbox = true })
                     if (!importing) DropdownMenuItem(text = { Text("Verify backup…") }, onClick = { menu = false; Session.verifyBackup = true })
+                    DropdownMenuItem(text = { Text("Reader diagnostics") }, onClick = { menu = false; Session.readerDiag = true })
                     DropdownMenuItem(text = { Text("Activity log") }, onClick = { menu = false; showLog(errorsOnly = false) })
                     DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
                     if (!importing) {
@@ -412,6 +415,7 @@ class MainActivity : ComponentActivity() {
                 "Not enough free space for everything. Files already saved are skipped, so it may still fit.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            ReaderWarningLine { Session.readerDiag = true }
             if (newCount != null) Text(
                 if (newCount == 0) "Everything here is already saved." else "${Fmt.num(newCount)} new to save",
                 style = MaterialTheme.typography.bodyMedium,

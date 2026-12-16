@@ -161,6 +161,7 @@ class ImportService : Service() {
      */
     private fun awaitCard(c: Candidate, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long): Boolean {
         if (cardGone) return false
+        ReaderEvents.log(this, "card lost during copy ${c.planned.source.relativePath}, waiting for the reader")
         val deadline = System.currentTimeMillis() + CARD_WAIT_MS
         while (System.currentTimeMillis() < deadline) {
             if (ImportState.cancelRequested || ImportState.stopRequested) return false
@@ -169,9 +170,10 @@ class ImportService : Service() {
                 c.planned.source.source.openStream().use { it.read(ByteArray(4096)) }
                 true
             } catch (_: Exception) { false }
-            if (readable) return true
+            if (readable) { ReaderEvents.log(this, "card readable again"); return true }
             Thread.sleep(3_000)
         }
+        ReaderEvents.log(this, "card did not return, giving up")
         cardGone = true
         return false
     }

@@ -298,6 +298,15 @@ ve stejném časovém rozsahu, které nemají záznam v záloze**, **soubory dá
 a kontrola, že soubory pořád leží v `lria-inbox` na telefonu a odpovídají logu. Zkopírované soubory se po kopii navíc
 kontrolují na nulový začátek (chyba čtení z karty), takový soubor se načte znovu a při opakování skončí chybou.
 
+## Diagnostika čtečky (Reader diagnostics)
+
+Menu → **Reader diagnostics**: kontrola nastavení, která mohou odpojovat USB čtečku (baterie a nabíjení, úspora energie,
+teplota, optimalizace baterie pro appku, připojená USB zařízení a jejich proudový odběr, stav svazků karty) a časová osa
+událostí (USB připojeno/odpojeno, stav karty, BAD_REMOVAL, změny baterie, teploty a úspory energie, ztráta karty při
+kopírování) s baterií a teplotou u každého řádku. Osa se ukládá do `reader-events.log` v datech appky (max. 256 KB).
+Na stránce nalezené karty se zobrazí řádek s upozorněním, pokud je něco ve výstraze. Systémový USB log jde zachytit přes
+bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.
+
 ## Vydání a instalace (Obtainium)
 
 Vydání se dělá tagem `v0.2.<číslo sestavení>` (číslo = počet commitů, viz `app/build.gradle.kts`). Workflow `release.yml`
