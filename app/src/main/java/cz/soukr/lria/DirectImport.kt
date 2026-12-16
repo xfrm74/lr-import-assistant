@@ -15,6 +15,7 @@ class DirectImport private constructor(
     private val started = System.currentTimeMillis()
 
     val dead: Boolean get() = card.dead
+    val recoveries: Int get() = card.recoveries
 
     /** Vrací `true`, když se čtečka vrátila Androidu. */
     fun close(): Boolean {

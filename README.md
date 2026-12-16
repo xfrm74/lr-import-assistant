@@ -326,6 +326,10 @@ v rozkopírovaném souboru od stejného místa. Na čtečku čeká nejvýš 5 mi
 - Když přímé čtení nejde (odmítnutý přístup, jiný souborový systém), import proběhne postaru přes Android.
 - Načtení karty před „Save" jde dál přes Android.
 
+**Zkouška importu:** menu → **Repeat import (test)** kopíruje soubory z karty pořád dokola (cca 10 MB/s), dokud
+nedáte Stop. Kopie jdou do dočasné složky appky a hned se mažou, do `lria-inbox` ani do logu se nic nezapíše. Od
+druhého kola se obsah porovnává s prvním. V časové ose je `import test:` (počty, rozdíly, obnovení).
+
 Průběh je v časové ose s předponou `direct import:` (na konci objem, rychlost a počet obnovení). Samostatná zkouška
 zůstala v **Reader diagnostics → Direct read test** (`direct read:`); po ní je dobré čtečku přepojit.
 
