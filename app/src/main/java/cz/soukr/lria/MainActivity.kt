@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingForce = false
     private var pendingRepeat = false
+    private var pendingViaAndroid = false
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -273,6 +274,10 @@ class MainActivity : ComponentActivity() {
                         DropdownMenuItem(
                             text = { Text("Repeat import (test)") }, enabled = ready,
                             onClick = { menu = false; onSaveClicked(force = true, repeat = true) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Repeat import via Android (test)") }, enabled = ready,
+                            onClick = { menu = false; onSaveClicked(force = true, repeat = true, viaAndroid = true) },
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
@@ -1131,9 +1136,10 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- uložení
 
-    private fun onSaveClicked(force: Boolean, repeat: Boolean = false) {
+    private fun onSaveClicked(force: Boolean, repeat: Boolean = false, viaAndroid: Boolean = false) {
         pendingForce = force
         pendingRepeat = repeat
+        pendingViaAndroid = viaAndroid
         val prep = prepared ?: return
         // Karta mohla mezitím zmizet (vyjmutá, čtečka ztratila spojení) a v paměti zůstala stará příprava.
         busy = Busy("Checking the card…")
@@ -1230,6 +1236,7 @@ class MainActivity : ComponentActivity() {
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
             repeatTest = pendingRepeat,
+            viaAndroid = pendingViaAndroid,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
@@ -1237,7 +1244,7 @@ class MainActivity : ComponentActivity() {
         // Přístup ke čtečce pro přímé čtení; bez něj import proběhne postaru přes Android.
         val manager = getSystemService(android.hardware.usb.UsbManager::class.java)
         val reader = UsbReader.find(manager)
-        if (reader == null) go() else UsbReader.requestAccess(this, reader) { go() }
+        if (reader == null || pendingRepeat && pendingViaAndroid) go() else UsbReader.requestAccess(this, reader) { go() }
     }
 
     // ---------------------------------------------------------------- přístup ke kartě

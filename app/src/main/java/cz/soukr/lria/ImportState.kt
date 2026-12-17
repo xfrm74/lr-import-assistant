@@ -21,6 +21,8 @@ class ImportJob(
     val markForPi: Boolean = false,
     /** Zkouška: kopírovat z karty dokola do dočasné složky, dokud se nezastaví; do inboxu ani do logu nic. */
     val repeatTest: Boolean = false,
+    /** Zkouška čte kartu přes Android (jako běžná appka), ne přímo přes USB. */
+    val viaAndroid: Boolean = false,
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }

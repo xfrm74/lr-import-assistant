@@ -335,9 +335,15 @@ chyby. Každý soubor se proto po zkopírování přečte z karty znovu. Kde se 
 neshodnou; když se neshodnou ani po šesti čteních, soubor se nahlásí jako chyba. V časové ose je `MISMATCH` s popisem
 rozdílu. Import kvůli tomu čte kartu dvakrát.
 
-**Zkouška importu:** menu → **Repeat import (test)** kopíruje soubory z karty pořád dokola (cca 10 MB/s), dokud
+**Zkouška importu:** menu → **Repeat import (test)** kopíruje prvních 30 souborů z karty pořád dokola (cca 10 MB/s), dokud
 nedáte Stop. Kopie jdou do dočasné složky appky a hned se mažou, do `lria-inbox` ani do logu se nic nezapíše. Od
 druhého kola se obsah porovnává s prvním. V časové ose je `import test:` (počty, rozdíly, obnovení).
+Po každém kole se zapíše jeho rychlost (`round N done`). V souhrnu je i celková rychlost kopírování (`copying at … MB/s`, bez brzdy mezi soubory; u přímého čtení včetně druhého
+čtení). Po třech selháních za sebou se zkouška ukončí.
+
+**Repeat import via Android (test)** dělá totéž, ale kartu čte přes Android jako appka bez přímého čtení. Druhé
+čtení ani obnovení tu nejsou, vadná data se poznají jen porovnáním mezi koly. Před čtením se soubor vyhazuje
+z mezipaměti; nesmyslně vysoká rychlost by znamenala, že se přesto čte z paměti a ne z karty.
 
 Průběh je v časové ose s předponou `direct import:` (na konci objem, rychlost a počet obnovení). Samostatná zkouška
 zůstala v **Reader diagnostics → Direct read test** (`direct read:`); po ní je dobré čtečku přepojit.
