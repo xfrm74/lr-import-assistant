@@ -63,7 +63,8 @@ class ImportService : Service() {
         val store = SlugStore(PrefsStore(this))
         val log = SqliteImportLog.get(this)
         val inbox = InboxLocation.dir()
-        val importer = Importer(inbox, log)
+        val importer = Importer(inbox, log, onMismatch = ::mismatch)
+        mismatches = 0
         cardGone = false
 
         var files = job.files
@@ -182,6 +183,14 @@ class ImportService : Service() {
         )))
     }
 
+    /** Kolik čtení z karty se při ověřování neshodovalo. */
+    @Volatile private var mismatches = 0
+
+    private fun mismatch(text: String) {
+        mismatches++
+        ReaderEvents.log(this, "MISMATCH $text")
+    }
+
     /** Přímé čtení karty přes USB; `null` = import čte přes Android. */
     @Volatile private var direct: DirectImport? = null
 
@@ -196,6 +205,7 @@ class ImportService : Service() {
     private fun releaseCard() {
         val d = direct ?: return
         direct = null
+        if (mismatches > 0) ReaderEvents.log(this, "direct import: $mismatches bad reads found by reading twice")
         if (!d.close()) return
         val until = System.currentTimeMillis() + 20_000
         while (System.currentTimeMillis() < until && VolumeFinder.removable(this).none { it.uuid == d.uuid }) {
@@ -226,7 +236,7 @@ class ImportService : Service() {
         var failed = 0
         var different = 0
         var round = 0
-        fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, ${card.recoveries} recoveries"
+        fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, $mismatches bad reads, ${card.recoveries} recoveries"
         note("started, ${planned.size} files per round")
         try {
             while (!ImportState.stopRequested && !ImportState.cancelRequested && !card.dead) {
@@ -236,7 +246,7 @@ class ImportService : Service() {
                     if (ImportState.stopRequested || ImportState.cancelRequested || card.dead) break
                     dir.deleteRecursively()
                     val log = MemoryImportLog()
-                    val importer = Importer(dir, log)
+                    val importer = Importer(dir, log, onMismatch = ::mismatch)
                     val progress = ImportProgress(
                         Phase.COPYING, i + 1, planned.size, current = "Test round $round: ${p.source.name}", copyStartedAt = started,
                     )

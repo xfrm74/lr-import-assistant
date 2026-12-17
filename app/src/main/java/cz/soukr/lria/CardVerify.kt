@@ -1,0 +1,93 @@
+package cz.soukr.lria
+
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.util.concurrent.CancellationException
+import java.util.zip.CRC32C
+
+/** Zdroj, jehož každé čtení jde až na kartu (ne z mezipaměti systému), takže má smysl ho ověřit druhým čtením. */
+interface RereadSource : FileSource
+
+/**
+ * Přečte soubor z karty znovu a porovná ho s kopií. Při přímém čtení se stalo, že dvě čtení téhož souboru dala
+ * jiný obsah, aniž by čtečka ohlásila chybu. Kde se čtení liší, čte se úsek dál, dokud se dvě čtení neshodnou,
+ * a do kopie se zapíše shodný obsah.
+ */
+object CardVerify {
+    private const val CHUNK = 1 shl 20
+    private const val MAX_READS = 6
+
+    /** Vrací CRC32C opravené kopie; když se žádná dvě čtení úseku neshodnou, vyhodí [IOException]. */
+    fun verify(source: FileSource, copy: File, cancelled: () -> Boolean, report: (String) -> Unit): Long {
+        val crc = CRC32C()
+        RandomAccessFile(copy, "rw").use { out ->
+            source.openStream().use { card ->
+                var at = 0L
+                var changed = false
+                while (at < out.length()) {
+                    if (cancelled()) throw CancellationException("cancelled")
+                    val n = minOf(CHUNK.toLong(), out.length() - at).toInt()
+                    val mine = ByteArray(n).also { out.seek(at); out.readFully(it) }
+                    val again = card.readNBytes(n)
+                    if (again.size != n) throw IOException("file ends early on the second read")
+                    val good = if (mine.contentEquals(again)) mine else agree(source, at, mine, again, report)
+                    if (good !== mine && !good.contentEquals(mine)) {
+                        out.seek(at)
+                        out.write(good)
+                        changed = true
+                    }
+                    crc.update(good)
+                    at += n
+                }
+                if (changed) out.fd.sync()
+            }
+        }
+        return crc.value
+    }
+
+    private fun agree(source: FileSource, at: Long, first: ByteArray, second: ByteArray, report: (String) -> Unit): ByteArray {
+        val reads = mutableListOf(first, second)
+        while (reads.size < MAX_READS) {
+            val next = source.openStream().use { s ->
+                var left = at
+                while (left > 0) left -= s.skip(left).also { if (it <= 0) throw IOException("cannot seek in the file") }
+                s.readNBytes(first.size)
+            }
+            val match = reads.firstOrNull { it.contentEquals(next) }
+            reads += next
+            if (match != null) {
+                reads.forEachIndexed { i, r ->
+                    if (!r.contentEquals(match)) report("read ${i + 1} of ${reads.size} was wrong at ${describe(at, match, r)}")
+                }
+                return match
+            }
+        }
+        report("no two of $MAX_READS reads agree at offset $at; first two differ at ${describe(at, first, second)}")
+        throw IOException("the card returns different data on every read")
+    }
+
+    /** Kde a jak se vadné čtení liší; podle toho se pozná nulový blok, posunutá data nebo náhodné bajty. */
+    fun describe(at: Long, good: ByteArray, bad: ByteArray): String {
+        var from = -1
+        var to = -1
+        var count = 0
+        var zeros = 0
+        for (i in 0 until minOf(good.size, bad.size)) {
+            if (good[i] == bad[i]) continue
+            if (from < 0) from = i
+            to = i
+            count++
+            if (bad[i] == 0.toByte()) zeros++
+        }
+        if (from < 0) return "offset $at: length ${bad.size} instead of ${good.size}"
+        // Vyskytuje se začátek vadných dat jinde ve správném úseku? Pak jde o posunuté čtení.
+        val sample = minOf(64, bad.size - from)
+        val shifted = if (sample < 16) null else (0..good.size - sample).firstOrNull { p ->
+            p != from && (0 until sample).all { good[p + it] == bad[from + it] }
+        }
+        return "offset ${at + from}..${at + to} (${to - from + 1} B span, $count B differ, $zeros of them zero, " +
+            "start mod 512 = ${(at + from) % 512}, mod 65536 = ${(at + from) % 65536}" +
+            (shifted?.let { ", looks like data from offset ${at + it}" } ?: "") + ")"
+    }
+}

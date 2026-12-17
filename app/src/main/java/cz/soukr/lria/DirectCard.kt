@@ -141,7 +141,7 @@ class DirectCard(
         return entry
     }
 
-    fun source(entry: CardEntry): FileSource = object : FileSource {
+    fun source(entry: CardEntry): FileSource = object : RereadSource {
         override fun openStream(): InputStream = object : InputStream() {
             private var at = 0L
 

@@ -52,6 +52,8 @@ class Importer(
     /** Kolikrát se po rychlých pokusech ještě čeká na návrat karty (viz `recover` v [copy]). */
     private val waitRounds: Int = 2,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Hlášení o čtení z karty, které se neshodovalo (viz [CardVerify]). */
+    private val onMismatch: (String) -> Unit = {},
 ) {
     /** Při [ignoreLog] se duplicity neberou v úvahu, takže se zkopíruje všechno znovu (nový úplný backup). */
     fun analyze(planned: PlannedFile, ignoreLog: Boolean = false): Candidate {
@@ -144,12 +146,15 @@ class Importer(
             try {
                 dir.mkdirs()
                 part.delete()
-                val crc = p.source.source.openStream().use {
+                var crc = p.source.source.openStream().use {
                     copyWithCrc(it, part, cancelled) { n -> written += n; onBytes(n) }
                 }
                 if (part.length() != p.source.size) {
                     part.delete()
                     return fail(cardUuid, c, batch, "size mismatch after copy (${part.length()} != ${p.source.size})")
+                }
+                if (p.source.source is RereadSource) {
+                    crc = CardVerify.verify(p.source.source, part, cancelled) { onMismatch("${p.source.relativePath}: $it") }
                 }
                 // Čtečka karty občas vrátí na začátku souboru samé nuly (soubor pak nemá platnou hlavičku a nejde otevřít).
                 // Žádný foto/video formát tak nezačíná; bere se to jako chyba čtení, takže se zkusí znovu.
