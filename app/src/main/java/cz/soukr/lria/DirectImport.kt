@@ -28,7 +28,9 @@ class DirectImport private constructor(
 
     companion object {
         /** `null` = přímé čtení nejde (bez čtečky, bez přístupu, jiný formát…), import poběží přes Android. */
-        fun open(context: Context, uuid: String, files: List<SourceFile>, waiting: (Long) -> Unit): DirectImport? {
+        fun open(
+            context: Context, uuid: String, files: List<SourceFile>, waiting: (Long) -> Unit, restored: () -> Unit,
+        ): DirectImport? {
             val app = context.applicationContext
             val manager = app.getSystemService(UsbManager::class.java)
             val log = { text: String -> ReaderEvents.log(app, "direct import: $text") }
@@ -48,9 +50,16 @@ class DirectImport private constructor(
             }
             val card = DirectCard(
                 uuid,
-                connect = { try { connect() } catch (e: Exception) { attempt++; throw e } },
+                connect = {
+                    // Nové otevření nepomáhá: čtečka je nejspíš zaseknutá, zkusí se reset portu.
+                    if (attempt == 2 || (attempt > 2 && attempt % 10 == 0)) {
+                        UsbReader.findAll(manager).filter(manager::hasPermission).forEach { log(UsbPortReset.reset(manager, it)) }
+                    }
+                    try { connect() } catch (e: Exception) { attempt++; throw e }
+                },
                 log = log,
                 waiting = waiting,
+                restored = restored,
                 giveUp = {
                     if (ImportState.cancelRequested) throw CancellationException("cancelled")
                     ImportState.stopRequested

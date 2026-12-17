@@ -109,6 +109,34 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     problem?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 }
                 item {
+                    Text("Reader port reset (experimental)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    Text(
+                        "Restarts the USB port of the reader, like replugging it. The import uses it when the reader stops answering. " +
+                            "Do not use it while another app is working with the card.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    var result by remember { mutableStateOf<String?>(null) }
+                    Button(onClick = {
+                        val app = context.applicationContext
+                        val manager = app.getSystemService(android.hardware.usb.UsbManager::class.java)
+                        val reader = UsbReader.find(manager)
+                        if (reader == null) result = "No card reader connected"
+                        else if (ImportState.progress?.finished == false || DirectTestService.running) result = "Stop the running import or test first"
+                        else UsbReader.requestAccess(app, reader) { granted ->
+                            if (!granted) result = "Access to the reader was not allowed"
+                            else {
+                                result = "Resetting…"
+                                kotlin.concurrent.thread {
+                                    val outcome = UsbPortReset.reset(manager, reader)
+                                    ReaderEvents.log(app, "port reset test: $outcome")
+                                    result = outcome
+                                }
+                            }
+                        }
+                    }) { Text("Reset port") }
+                    result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+                item {
                     Text("Settings the app cannot read", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     ReaderDiagnostics.manualTips.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
                     Text("Timeline (newest first)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))

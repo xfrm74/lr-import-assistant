@@ -17,6 +17,8 @@ class DirectCard(
     private val log: (String) -> Unit = {},
     /** Volá se během čekání na čtečku s dobou od výpadku. */
     private val waiting: (millis: Long) -> Unit = {},
+    /** Čtení po výpadku zase jede. */
+    private val restored: () -> Unit = {},
     /** Vyhodí [CancellationException] nebo vrátí `true`, když se na čtečku už čekat nemá. */
     private val giveUp: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
@@ -67,6 +69,7 @@ class DirectCard(
     override fun read(lba: Long, count: Int, dst: ByteArray, offset: Int) {
         var lostAt = -1L
         var failedReads = 0
+        var failures = 0
         while (true) {
             if (dead) throw IOException(GONE)
             if (giveUp() && link == null) {
@@ -87,6 +90,7 @@ class DirectCard(
                 if (lostAt >= 0) {
                     recoveries++
                     log("reading again after ${(clock() - lostAt) / 1000} s")
+                    restored()
                 }
                 bytesRead += count.toLong() * blockSize
                 return
@@ -97,6 +101,8 @@ class DirectCard(
                 if (e is ScsiException && (e.senseKey == MEDIUM_ERROR || e.senseKey == ILLEGAL_REQUEST)) throw e
                 if (reading && ++failedReads > MAX_FAILED_READS) throw e
                 drop()
+                // Proč se nedaří ani znovu otevřít; ne pokaždé, ať to nezaplní osu.
+                if (++failures % 5 == 0) log("still failing, attempt $failures: ${CardProbe.causeChain(e)}")
                 if (lostAt < 0) {
                     lostAt = clock()
                     log("reading failed at block $lba: ${CardProbe.causeChain(e)}, reopening the reader")

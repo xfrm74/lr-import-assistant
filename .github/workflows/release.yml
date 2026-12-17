@@ -31,7 +31,7 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platforms;android-37.2" "build-tools;36.0.0"
+          "$SDKM" "platforms;android-37.2" "build-tools;36.0.0" "ndk;29.0.14206865"
 
       - name: Unit testy
         run: ./gradlew test --stacktrace

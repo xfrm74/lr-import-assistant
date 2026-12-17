@@ -70,7 +70,7 @@ class ImportService : Service() {
         var files = job.files
         var metas = job.metas
         if (job.cardUuid != PhoneSource.UUID) {
-            direct = DirectImport.open(this, job.cardUuid, job.files, ::waitingForReader)?.also { d ->
+            direct = DirectImport.open(this, job.cardUuid, job.files, ::waitingForReader, ::cancelReplugNotice)?.also { d ->
                 files = d.files
                 metas = job.files.indices.associate { d.files[it] to job.metas.getValue(job.files[it]) }
             }
@@ -199,12 +199,34 @@ class ImportService : Service() {
         val p = ImportState.progress ?: return
         val text = if (millis < 15_000) "Reader lost contact, reconnecting…" else "Card lost. Unplug the reader and plug it in again"
         publish(p.copy(current = text))
+        if (millis >= 15_000) replugNotice()
+    }
+
+    private var replugShown = false
+
+    /** Upozornění se zvukem: čtečku je potřeba přepojit a na displej se třeba nikdo nedívá. */
+    private fun replugNotice() {
+        if (replugShown) return
+        replugShown = true
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(REPLUG_CHANNEL, "Reader needs replugging", NotificationManager.IMPORTANCE_HIGH))
+        nm.notify(REPLUG_ID, Notification.Builder(this, REPLUG_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Card lost during import")
+            .setContentText("Unplug the reader and plug it in again. The import will continue.")
+            .build())
+    }
+
+    private fun cancelReplugNotice() {
+        replugShown = false
+        getSystemService(NotificationManager::class.java).cancel(REPLUG_ID)
     }
 
     /** Vrátí čtečku Androidu a počká, až kartu znovu připojí, jinak by obrazovka s výsledkem hned zmizela. */
     private fun releaseCard() {
         val d = direct ?: return
         direct = null
+        cancelReplugNotice()
         if (mismatches > 0) ReaderEvents.log(this, "direct import: $mismatches bad reads found by reading twice")
         if (!d.close()) return
         val until = System.currentTimeMillis() + 20_000
@@ -359,6 +381,8 @@ class ImportService : Service() {
         @Volatile var running = false
         const val CHANNEL = "import"
         const val NOTIF_ID = 1001
+        const val REPLUG_CHANNEL = "reader-replug"
+        const val REPLUG_ID = 1003
         const val MARGIN = 200L * 1024 * 1024
         const val CARD_WAIT_MS = 300_000L
         const val TEST_BYTES_PER_MS = 10_000L
