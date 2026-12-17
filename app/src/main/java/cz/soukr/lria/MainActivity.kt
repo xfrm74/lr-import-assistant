@@ -121,8 +121,6 @@ class MainActivity : ComponentActivity() {
     private val slugStore by lazy { SlugStore(PrefsStore(this)) }
 
     private var pendingForce = false
-    private var pendingRepeat = false
-    private var pendingDirectUsb = false
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -271,14 +269,6 @@ class MainActivity : ComponentActivity() {
                     DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
                     if (!importing) {
                         DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
-                        DropdownMenuItem(
-                            text = { Text("Repeat import (test)") }, enabled = ready,
-                            onClick = { menu = false; onSaveClicked(force = true, repeat = true) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Repeat import over direct USB (test)") }, enabled = ready,
-                            onClick = { menu = false; onSaveClicked(force = true, repeat = true, directUsb = true) },
-                        )
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Forget card", color = MaterialTheme.colorScheme.error) },
@@ -558,6 +548,9 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ImportingBody(p: ImportProgress, space: StorageSpace) {
+        if (!Session.importingPhone) {
+            Banner("Do not unplug the cable and do not interrupt the copying until it says finished.", Tone.Warning)
+        }
         when (p.phase) {
             Phase.COPYING -> {
                 val pct = if (p.bytesTotal > 0) (p.bytesDone * 100 / p.bytesTotal).toInt() else 0
@@ -583,7 +576,6 @@ class MainActivity : ComponentActivity() {
                 } else ThickProgress(null, "Preparing")
             }
         }
-        if (!Session.importingPhone) Banner("Keep the card connected. Do not unplug until finished.", Tone.Warning)
     }
 
     private fun transferRate(p: ImportProgress): String {
@@ -1139,10 +1131,8 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- uložení
 
-    private fun onSaveClicked(force: Boolean, repeat: Boolean = false, directUsb: Boolean = false) {
+    private fun onSaveClicked(force: Boolean) {
         pendingForce = force
-        pendingRepeat = repeat
-        pendingDirectUsb = directUsb
         val prep = prepared ?: return
         // Karta mohla mezitím zmizet (vyjmutá, čtečka ztratila spojení) a v paměti zůstala stará příprava.
         busy = Busy("Checking the card…")
@@ -1238,16 +1228,10 @@ class MainActivity : ComponentActivity() {
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
-            repeatTest = pendingRepeat,
-            directUsb = pendingDirectUsb,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
-        val go = { startForegroundService(Intent(this, ImportService::class.java)); Unit }
-        // Přístup ke čtečce potřebuje jen zkouška přímého čtení; import čte přes Android.
-        val manager = getSystemService(android.hardware.usb.UsbManager::class.java)
-        val reader = UsbReader.find(manager)
-        if (reader == null || !(pendingRepeat && pendingDirectUsb)) go() else UsbReader.requestAccess(this, reader) { go() }
+        startForegroundService(Intent(this, ImportService::class.java))
     }
 
     // ---------------------------------------------------------------- přístup ke kartě

@@ -19,10 +19,6 @@ class ImportJob(
     val cardName: String? = null,
     /** Po zkopírování zapsat novou dávku do výběru pro zálohu na Raspberry Pi (`.stignore`). */
     val markForPi: Boolean = false,
-    /** Zkouška: kopírovat z karty dokola do dočasné složky, dokud se nezastaví; do inboxu ani do logu nic. */
-    val repeatTest: Boolean = false,
-    /** Zkouška čte kartu přímo přes USB; jinak (i při běžném importu) se čte přes Android. */
-    val directUsb: Boolean = false,
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }

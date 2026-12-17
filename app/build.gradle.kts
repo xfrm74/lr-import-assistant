@@ -26,7 +26,7 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
 
-    // Jen kvůli resetu USB portu (src/main/jni); appka běží na jednom telefonu, stačí arm64.
+    // Jen kvůli vyhazování souborů z mezipaměti (src/main/jni); appka běží na jednom telefonu, stačí arm64.
     ndkVersion = "29.0.14206865"
     externalNativeBuild { ndkBuild { path = file("src/main/jni/Android.mk") } }
 

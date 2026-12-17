@@ -19,7 +19,7 @@ class UncachedSource(private val original: FileSource) : RereadSource {
 }
 
 /**
- * Přečte soubor z karty znovu a porovná ho s kopií. Při přímém čtení se stalo, že dvě čtení téhož souboru dala
+ * Přečte soubor z karty znovu a porovná ho s kopií. U čtečky se stalo, že dvě čtení téhož souboru dala
  * jiný obsah, aniž by čtečka ohlásila chybu. Kde se čtení liší, čte se úsek dál, dokud se dvě čtení neshodnou,
  * a do kopie se zapíše shodný obsah.
  */

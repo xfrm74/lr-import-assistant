@@ -5,7 +5,7 @@ import java.io.FileDescriptor
 
 /** Vyhození souboru z mezipaměti systému, aby další čtení šlo z karty. */
 object PageCache {
-    init { System.loadLibrary("usbreset") }
+    init { System.loadLibrary("pagecache") }
 
     private external fun drop(fd: Int)
 

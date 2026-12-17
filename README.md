@@ -323,21 +323,6 @@ když se neshodnou ani po šesti čteních, soubor se nahlásí jako chyba. Impo
 Rychlost kopírování i kontroly je na obrazovce s výsledkem a v časové ose (`import: … copy X MB/s, check Y MB/s`).
 Když je kontrola mnohem rychlejší než kopírování, data přišla z paměti a nic neověřila; appka to k rychlosti připíše.
 
-### Přímé čtení karty přes USB (jen zkouška)
-
-Když spadne USB 3 linka, čtečka potom ohlásí „karta se mohla vyměnit" a Android už z karty nic nepřečte, dokud se
-nepřepojí. Vlastní čtení přes USB (`DirectImport`, `DirectCard`: SCSI příkazy, exFAT a FAT32, jen čtení) to překoná:
-čtečku otevře znovu, ověří, že je v ní táž karta, a pokračuje od stejného místa; zaseknuté čtečce resetuje USB port
-(`UsbPortReset`, nativní `ioctl`, proto build potřebuje Android NDK). Běžný import ho nepoužívá, zůstalo ve zkoušce
-a v **Reader diagnostics → Direct read test** / **Reset port**.
-
-### Zkouška importu
-
-Menu → **Repeat import (test)** (přes Android) nebo **Repeat import over direct USB (test)** kopíruje a ověřuje
-prvních 30 souborů z karty pořád dokola (v průměru nejvýš cca 10 MB/s), dokud nedáte Stop. Kopie jdou do dočasné
-složky appky a hned se mažou, do `lria-inbox` ani do logu se nic nezapíše. Od druhého kola se obsah porovnává
-s prvním. V časové ose je `import test:` s rychlostí po každém kole. Po třech selháních za sebou zkouška skončí.
-
 ## Vydání a instalace (Obtainium)
 
 Vydání se dělá tagem `v0.2.<číslo sestavení>` (číslo = počet commitů, viz `app/build.gradle.kts`). Workflow `release.yml`
