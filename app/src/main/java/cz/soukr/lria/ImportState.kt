@@ -21,8 +21,8 @@ class ImportJob(
     val markForPi: Boolean = false,
     /** Zkouška: kopírovat z karty dokola do dočasné složky, dokud se nezastaví; do inboxu ani do logu nic. */
     val repeatTest: Boolean = false,
-    /** Zkouška čte kartu přes Android (jako běžná appka), ne přímo přes USB. */
-    val viaAndroid: Boolean = false,
+    /** Zkouška čte kartu přímo přes USB; jinak (i při běžném importu) se čte přes Android. */
+    val directUsb: Boolean = false,
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }
@@ -52,6 +52,8 @@ data class ImportResult(
     val cardName: String? = null,
     /** Nová dávka byla zapsána do výběru pro zálohu na Raspberry Pi. */
     val markedForPi: Boolean = false,
+    /** Rychlost kopírování a kontrolního čtení, viz [ImportSpeed]. */
+    val speed: String? = null,
     val finishedAt: Long = System.currentTimeMillis(),
 ) {
     val isPhone: Boolean get() = cardUuid == PhoneSource.UUID

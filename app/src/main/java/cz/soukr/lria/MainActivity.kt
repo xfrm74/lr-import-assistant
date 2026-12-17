@@ -122,7 +122,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingForce = false
     private var pendingRepeat = false
-    private var pendingViaAndroid = false
+    private var pendingDirectUsb = false
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -276,8 +276,8 @@ class MainActivity : ComponentActivity() {
                             onClick = { menu = false; onSaveClicked(force = true, repeat = true) },
                         )
                         DropdownMenuItem(
-                            text = { Text("Repeat import via Android (test)") }, enabled = ready,
-                            onClick = { menu = false; onSaveClicked(force = true, repeat = true, viaAndroid = true) },
+                            text = { Text("Repeat import over direct USB (test)") }, enabled = ready,
+                            onClick = { menu = false; onSaveClicked(force = true, repeat = true, directUsb = true) },
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
@@ -651,6 +651,9 @@ class MainActivity : ComponentActivity() {
         }
         // Místo v telefonu se ukáže jen tam, kde je to příčina problému.
         if (r.outcome == Outcome.NO_SPACE) StorageCard(Session.space)
+        r.speed?.let {
+            Text("Speed: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         r.batch?.let {
             Text("Saved to Pictures/lria-inbox/$it", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
         }
@@ -1136,10 +1139,10 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- uložení
 
-    private fun onSaveClicked(force: Boolean, repeat: Boolean = false, viaAndroid: Boolean = false) {
+    private fun onSaveClicked(force: Boolean, repeat: Boolean = false, directUsb: Boolean = false) {
         pendingForce = force
         pendingRepeat = repeat
-        pendingViaAndroid = viaAndroid
+        pendingDirectUsb = directUsb
         val prep = prepared ?: return
         // Karta mohla mezitím zmizet (vyjmutá, čtečka ztratila spojení) a v paměti zůstala stará příprava.
         busy = Busy("Checking the card…")
@@ -1236,15 +1239,15 @@ class MainActivity : ComponentActivity() {
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
             repeatTest = pendingRepeat,
-            viaAndroid = pendingViaAndroid,
+            directUsb = pendingDirectUsb,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
         val go = { startForegroundService(Intent(this, ImportService::class.java)); Unit }
-        // Přístup ke čtečce pro přímé čtení; bez něj import proběhne postaru přes Android.
+        // Přístup ke čtečce potřebuje jen zkouška přímého čtení; import čte přes Android.
         val manager = getSystemService(android.hardware.usb.UsbManager::class.java)
         val reader = UsbReader.find(manager)
-        if (reader == null || pendingRepeat && pendingViaAndroid) go() else UsbReader.requestAccess(this, reader) { go() }
+        if (reader == null || !(pendingRepeat && pendingDirectUsb)) go() else UsbReader.requestAccess(this, reader) { go() }
     }
 
     // ---------------------------------------------------------------- přístup ke kartě

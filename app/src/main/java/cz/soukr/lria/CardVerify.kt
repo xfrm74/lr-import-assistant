@@ -6,8 +6,17 @@ import java.io.RandomAccessFile
 import java.util.concurrent.CancellationException
 import java.util.zip.CRC32C
 
-/** Zdroj, jehož každé čtení jde až na kartu (ne z mezipaměti systému), takže má smysl ho ověřit druhým čtením. */
+/** Zdroj, jehož čtení má jít až na kartu (ne z mezipaměti systému), takže se ověřuje druhým čtením. */
 interface RereadSource : FileSource
+
+/** Soubor na kartě čtený přes Android: před každým otevřením proudu se zahodí jeho stránky v mezipaměti. */
+class UncachedSource(private val original: FileSource) : RereadSource {
+    override fun openReader(): RandomReader = original.openReader()
+
+    override fun openStream(): java.io.InputStream = original.openStream().also { stream ->
+        if (stream is java.io.FileInputStream) runCatching { PageCache.drop(stream.fd) }
+    }
+}
 
 /**
  * Přečte soubor z karty znovu a porovná ho s kopií. Při přímém čtení se stalo, že dvě čtení téhož souboru dala

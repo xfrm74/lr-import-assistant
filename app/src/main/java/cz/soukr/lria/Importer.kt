@@ -51,9 +51,11 @@ class Importer(
     private val copyRetryDelaysMs: List<Long> = listOf(2_000L, 5_000L),
     /** Kolikrát se po rychlých pokusech ještě čeká na návrat karty (viz `recover` v [copy]). */
     private val waitRounds: Int = 2,
-    private val now: () -> Long = System::currentTimeMillis,
     /** Hlášení o čtení z karty, které se neshodovalo (viz [CardVerify]). */
     private val onMismatch: (String) -> Unit = {},
+    /** Po zkopírovaném souboru: velikost, doba kopírování a doba druhého čtení (`null` = neověřovalo se). */
+    private val onTiming: (bytes: Long, copyMillis: Long, checkMillis: Long?) -> Unit = { _, _, _ -> },
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
     /** Při [ignoreLog] se duplicity neberou v úvahu, takže se zkopíruje všechno znovu (nový úplný backup). */
     fun analyze(planned: PlannedFile, ignoreLog: Boolean = false): Candidate {
@@ -146,6 +148,7 @@ class Importer(
             try {
                 dir.mkdirs()
                 part.delete()
+                val copyFrom = System.nanoTime()
                 var crc = p.source.source.openStream().use {
                     copyWithCrc(it, part, cancelled) { n -> written += n; onBytes(n) }
                 }
@@ -153,8 +156,12 @@ class Importer(
                     part.delete()
                     return fail(cardUuid, c, batch, "size mismatch after copy (${part.length()} != ${p.source.size})")
                 }
+                val copyMillis = (System.nanoTime() - copyFrom) / 1_000_000
+                var checkMillis: Long? = null
                 if (p.source.source is RereadSource) {
+                    val checkFrom = System.nanoTime()
                     crc = CardVerify.verify(p.source.source, part, cancelled) { onMismatch("${p.source.relativePath}: $it") }
+                    checkMillis = (System.nanoTime() - checkFrom) / 1_000_000
                 }
                 // Čtečka karty občas vrátí na začátku souboru samé nuly (soubor pak nemá platnou hlavičku a nejde otevřít).
                 // Žádný foto/video formát tak nezačíná; bere se to jako chyba čtení, takže se zkusí znovu.
@@ -174,6 +181,7 @@ class Importer(
                     return fail(cardUuid, c, batch, "target appeared during the copy, not overwriting")
                 }
                 record(cardUuid, p, name, batch, crc, c.fingerprint, ImportStatus.COPIED, null)
+                onTiming(p.source.size, copyMillis, checkMillis)
                 return ImportOutcome.Copied
             } catch (e: CancellationException) {
                 part.delete()

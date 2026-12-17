@@ -63,17 +63,20 @@ class ImportService : Service() {
         val store = SlugStore(PrefsStore(this))
         val log = SqliteImportLog.get(this)
         val inbox = InboxLocation.dir()
-        val importer = Importer(inbox, log, onMismatch = ::mismatch)
+        val speed = ImportSpeed()
+        val importer = Importer(inbox, log, onMismatch = ::mismatch, onTiming = speed::add)
         mismatches = 0
         cardGone = false
 
         var files = job.files
         var metas = job.metas
-        if (job.cardUuid != PhoneSource.UUID && !(job.repeatTest && job.viaAndroid)) {
-            direct = DirectImport.open(this, job.cardUuid, job.files, ::waitingForReader, ::cancelReplugNotice)?.also { d ->
-                files = d.files
-                metas = job.files.indices.associate { d.files[it] to job.metas.getValue(job.files[it]) }
+        if (job.cardUuid != PhoneSource.UUID) {
+            // Běžný import čte přes Android a každý soubor ověří druhým čtením; přímé USB jen ve zkoušce.
+            if (job.repeatTest && job.directUsb) {
+                direct = DirectImport.open(this, job.cardUuid, job.files, ::waitingForReader, ::cancelReplugNotice)
             }
+            files = direct?.files ?: job.files.map { it.copy(source = UncachedSource(it.source)) }
+            metas = job.files.indices.associate { files[it] to job.metas.getValue(job.files[it]) }
         }
         val allPlanned = ImportPlanner.plan(files, store::slugFor) { metas.getValue(it) }
         if (job.repeatTest) {
@@ -175,12 +178,16 @@ class ImportService : Service() {
                 ImportOutcome.Duplicate -> {}
             }
         }
+        val summary = if (speed.bytes > 0) speed.describe() else null
+        if (summary != null && job.cardUuid != PhoneSource.UUID) {
+            ReaderEvents.log(this, "import: $copied files, ${speed.bytes / (1024 * 1024)} MB, $summary, $mismatches bad reads, $failed failed")
+        }
         // Nová dávka se rovnou přidá k dávkám zálohovaným na Raspberry Pi (přenos dělá Syncthing).
         val marked = job.markForPi && copied > 0 &&
             RemoteBackup.save(inbox, RemoteBackup.load(inbox) + batch) is RemoteBackup.SaveResult.Saved
         publish(ImportProgress(Phase.FINISHED, result = result(
             outcome, if (copied > 0 || failed > 0) batch else null, copied, failed, markedForPi = marked,
-        )))
+        ).copy(speed = summary)))
     }
 
     /** Kolik čtení z karty se při ověřování neshodovalo. */
@@ -251,7 +258,7 @@ class ImportService : Service() {
             ),
         ))
         val card = direct
-        if (card == null && !job.viaAndroid) return end(Outcome.FAILED, 0, 0, "Direct reading is not available, see Reader diagnostics")
+        if (card == null && job.directUsb) return end(Outcome.FAILED, 0, 0, "Direct reading is not available, see Reader diagnostics")
         val dir = java.io.File(cacheDir, "import-test")
         val expected = HashMap<String, Long>()
         val started = System.currentTimeMillis()
@@ -262,30 +269,30 @@ class ImportService : Service() {
         var different = 0
         var round = 0
         var consecutive = 0
-        var copyMillis = 0L
-        var copiedBytes = 0L
-        fun speed(size: Long, millis: Long) = "%.1f MB/s".format(java.util.Locale.ROOT, size / 1048.576 / 1000 / millis.coerceAtLeast(1))
+        val total = ImportSpeed()
+        var current = ImportSpeed()
         fun dead() = card?.dead == true
         fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, " +
-            (if (card != null) "$mismatches bad reads, ${card.recoveries} recoveries, " else "") +
-            "copying at ${speed(copiedBytes, copyMillis)}"
+            "$mismatches bad reads, " + (if (card != null) "${card.recoveries} recoveries, " else "") + total.describe()
         note("started ${if (card != null) "over direct USB" else "through Android"}, ${planned.size} of ${all.size} files per round")
         try {
             while (!ImportState.stopRequested && !ImportState.cancelRequested && !dead() && consecutive < TEST_MAX_FAILURES) {
                 round++
                 val before = copied
-                val roundBytes = copiedBytes
-                val roundMillis = copyMillis
+                current = ImportSpeed()
                 for ((i, p) in planned.withIndex()) {
                     if (ImportState.stopRequested || ImportState.cancelRequested || dead() || consecutive >= TEST_MAX_FAILURES) break
                     dir.deleteRecursively()
                     val log = MemoryImportLog()
-                    val importer = Importer(dir, log, onMismatch = ::mismatch)
+                    val importer = Importer(dir, log, onMismatch = ::mismatch, onTiming = { size, copy, check ->
+                        total.add(size, copy, check)
+                        current.add(size, copy, check)
+                    })
                     val progress = ImportProgress(
                         Phase.COPYING, i + 1, planned.size, current = "Test round $round: ${p.source.name}", copyStartedAt = started,
                     )
                     publish(progress)
-                    val candidate = importer.analyze(if (card == null) p.uncached() else p)
+                    val candidate = importer.analyze(p)
                     val copyStarted = System.currentTimeMillis()
                     val res = importer.copy(job.cardUuid, "batch", candidate, cancelled = { ImportState.cancelRequested }) { n ->
                         if (n > 0) bytes += n
@@ -294,8 +301,6 @@ class ImportService : Service() {
                     if (res == ImportOutcome.Copied) {
                         copied++
                         consecutive = 0
-                        copiedBytes += p.source.size
-                        copyMillis += took
                         val crc = log.entries.last().crc ?: 0
                         val first = expected.getOrPut(p.source.relativePath) { crc }
                         if (first != crc) { different++; note("DIFFERENT data in ${p.source.relativePath}, round $round") }
@@ -317,7 +322,7 @@ class ImportService : Service() {
                     }
                 }
                 if (copied > before) {
-                    note("round $round done: ${copied - before} files, copying at ${speed(copiedBytes - roundBytes, copyMillis - roundMillis)}, " +
+                    note("round $round done: ${copied - before} files, ${current.describe()}, " +
                         "$failed failed, $different differences in total")
                 }
                 // Celé kolo bez jediné kopie: opakovat by jen plnilo časovou osu.
@@ -331,19 +336,6 @@ class ImportService : Service() {
         if (consecutive >= TEST_MAX_FAILURES) note("$consecutive files in a row failed, the card is not readable")
         note("stopped after ${(System.currentTimeMillis() - started) / 60_000} min, ${summary()}")
         end(if (dead() || consecutive >= TEST_MAX_FAILURES) Outcome.CARD_PROBLEM else Outcome.STOPPED, copied, failed)
-    }
-
-    /** Stejný soubor, ale před čtením se zahodí jeho stránky v mezipaměti, aby data přišla znovu z karty. */
-    private fun PlannedFile.uncached(): PlannedFile {
-        val original = source.source
-        val dropping = object : FileSource by original {
-            override fun openStream(): java.io.InputStream = original.openStream().also { stream ->
-                if (stream is java.io.FileInputStream) {
-                    runCatching { PageCache.drop(stream.fd) }
-                }
-            }
-        }
-        return copy(source = source.copy(source = dropping))
     }
 
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */

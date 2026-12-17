@@ -314,39 +314,29 @@ rozkopírovaného souboru by mohl přijít z mezipaměti i s mrtvou čtečkou).
 přípony) a nečitelné soubory hlásí zvlášť místo pádu. Na stránce nalezené karty se zobrazí řádek s upozorněním, pokud je něco ve výstraze. Systémový USB log jde zachytit přes
 bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.
 
-### Přímé čtení karty přes USB
+### Čtení karty a kontrola
+
+Import čte kartu přes Android. Každý soubor se po zkopírování přečte z karty znovu a porovná s kopií; před čtením
+se vyhazuje z mezipaměti. Kde se čtení liší, čte se úsek dál, dokud se dvě neshodnou (`MISMATCH` v časové ose);
+když se neshodnou ani po šesti čteních, soubor se nahlásí jako chyba. Import kvůli tomu čte kartu dvakrát.
+
+Rychlost kopírování i kontroly je na obrazovce s výsledkem a v časové ose (`import: … copy X MB/s, check Y MB/s`).
+Když je kontrola mnohem rychlejší než kopírování, data přišla z paměti a nic neověřila; appka to k rychlosti připíše.
+
+### Přímé čtení karty přes USB (jen zkouška)
 
 Když spadne USB 3 linka, čtečka potom ohlásí „karta se mohla vyměnit" a Android už z karty nic nepřečte, dokud se
-nepřepojí. Import proto po klepnutí na „Save" čte kartu přímo přes USB (vlastní SCSI příkazy, vlastní čtení exFAT
-a FAT32; `DirectImport`, `DirectCard`). Po výpadku čtečku sám otevře znovu, ověří, že je v ní táž karta, a pokračuje
-v rozkopírovaném souboru od stejného místa. Na čtečku čeká nejvýš 5 minut. Na kartu se nic nezapisuje.
+nepřepojí. Vlastní čtení přes USB (`DirectImport`, `DirectCard`: SCSI příkazy, exFAT a FAT32, jen čtení) to překoná:
+čtečku otevře znovu, ověří, že je v ní táž karta, a pokračuje od stejného místa; zaseknuté čtečce resetuje USB port
+(`UsbPortReset`, nativní `ioctl`, proto build potřebuje Android NDK). Běžný import ho nepoužívá, zůstalo ve zkoušce
+a v **Reader diagnostics → Direct read test** / **Reset port**.
 
-- Po dobu importu Android kartu nevidí a jiné aplikace do ní nezasahují; po importu se čtečka Androidu vrátí.
-- Napoprvé a po každém zapojení čtečky si Android může vyžádat potvrzení přístupu k USB zařízení.
-- Když přímé čtení nejde (odmítnutý přístup, jiný souborový systém), import proběhne postaru přes Android.
-- Načtení karty před „Save" jde dál přes Android.
+### Zkouška importu
 
-**Zaseknutá čtečka:** někdy zůstane na sběrnici, ale neodpovídá na nic. Po dvou neúspěšných otevřeních appka
-resetuje USB port (`UsbPortReset`, nativní `ioctl`, proto build potřebuje Android NDK). Po 15 s bez čtení přijde
-upozornění se zvukem, že čtečku je potřeba přepojit. Reset se dá zkusit ručně v **Reader diagnostics → Reset port**.
-
-**Ověření dvojím čtením:** při přímém čtení se stalo, že dvě čtení téhož souboru dala jiný obsah bez jakékoli
-chyby. Každý soubor se proto po zkopírování přečte z karty znovu. Kde se čtení liší, čte se úsek dál, dokud se dvě
-neshodnou; když se neshodnou ani po šesti čteních, soubor se nahlásí jako chyba. V časové ose je `MISMATCH` s popisem
-rozdílu. Import kvůli tomu čte kartu dvakrát.
-
-**Zkouška importu:** menu → **Repeat import (test)** kopíruje prvních 30 souborů z karty pořád dokola (cca 10 MB/s), dokud
-nedáte Stop. Kopie jdou do dočasné složky appky a hned se mažou, do `lria-inbox` ani do logu se nic nezapíše. Od
-druhého kola se obsah porovnává s prvním. V časové ose je `import test:` (počty, rozdíly, obnovení).
-Po každém kole se zapíše jeho rychlost (`round N done`). V souhrnu je i celková rychlost kopírování (`copying at … MB/s`, bez brzdy mezi soubory; u přímého čtení včetně druhého
-čtení). Po třech selháních za sebou se zkouška ukončí.
-
-**Repeat import via Android (test)** dělá totéž, ale kartu čte přes Android jako appka bez přímého čtení. Druhé
-čtení ani obnovení tu nejsou, vadná data se poznají jen porovnáním mezi koly. Před čtením se soubor vyhazuje
-z mezipaměti; nesmyslně vysoká rychlost by znamenala, že se přesto čte z paměti a ne z karty.
-
-Průběh je v časové ose s předponou `direct import:` (na konci objem, rychlost a počet obnovení). Samostatná zkouška
-zůstala v **Reader diagnostics → Direct read test** (`direct read:`); po ní je dobré čtečku přepojit.
+Menu → **Repeat import (test)** (přes Android) nebo **Repeat import over direct USB (test)** kopíruje a ověřuje
+prvních 30 souborů z karty pořád dokola (v průměru nejvýš cca 10 MB/s), dokud nedáte Stop. Kopie jdou do dočasné
+složky appky a hned se mažou, do `lria-inbox` ani do logu se nic nezapíše. Od druhého kola se obsah porovnává
+s prvním. V časové ose je `import test:` s rychlostí po každém kole. Po třech selháních za sebou zkouška skončí.
 
 ## Vydání a instalace (Obtainium)
 
