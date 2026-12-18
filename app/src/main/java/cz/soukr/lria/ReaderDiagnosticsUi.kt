@@ -122,6 +122,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                     context.startActivity(Intent.createChooser(send, "Share diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }, modifier = Modifier.weight(1f)) { Text("Share") }
+                TextButton(onClick = { ReaderEvents.clear(context); events = emptyList() }, modifier = Modifier.weight(1f)) { Text("Clear") }
                 TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Close") }
             }
         }

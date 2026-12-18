@@ -1,0 +1,85 @@
+package cz.soukr.lria
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+private val sections: List<Pair<String, List<String>>> = listOf(
+    "Before copying" to listOf(
+        "The files on the card are listed and their metadata (EXIF, video) is read to build the new names.",
+        "Each file gets a fingerprint from its head and tail. Together with the new name and the size it tells whether " +
+            "the file was already copied; those are skipped. Reading is retried 3 times on error.",
+    ),
+    "Each file" to listOf(
+        "1. Copy: the file is read from the card in 1 MB pieces and written to a .part file in lria-inbox/<batch>. " +
+            "A CRC32C is computed on the way, the system cache is dropped first so the read really goes to the card, " +
+            "and the data is flushed to storage at the end.",
+        "2. The size must match the card.",
+        "3. Second read: the file is read from the card again (cache dropped again) and compared piece by piece with the copy. " +
+            "Where they differ, that piece is read again until two reads agree (at most 6); the agreeing data is kept " +
+            "and a MISMATCH note goes to the reader timeline. If no two reads agree, the file fails.",
+        "4. A file whose first 4 KB are all zeros is treated as a read error.",
+        "5. The finished .part file on the phone is read back and its CRC must equal the CRC of the verified card data " +
+            "(catches a bad write to the phone).",
+        "6. The .part file is renamed to its final name, never overwriting. Only then it is logged as copied " +
+            "(CRC, fingerprint, batch).",
+    ),
+    "When the card fails" to listOf(
+        "The unfinished .part file is deleted and the file is tried again after 2 s and 5 s, then the app waits up to twice " +
+            "for the card to come back. If it does not, that file is logged as an error and the rest continues. " +
+            "Files already copied stay.",
+    ),
+    "At the end" to listOf(
+        "A summary goes to the activity log: files, MB, copy and check speed, bad reads, failures. " +
+            "Nothing is ever written to the card.",
+    ),
+    "What it does not catch" to listOf(
+        "A reader that returns the same wrong data on every read. The app also does not check that a file is a valid JPG or RAW.",
+    ),
+    "Logs" to listOf(
+        "Clear in the activity log hides the list but the app still remembers which files it copied, so nothing is imported twice. " +
+            "Clear in View errors and in Reader diagnostics empties those lists.",
+    ),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HowItWorksSheet(onClose: () -> Unit) {
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
+    LaunchedEffect(Unit) { sheetState.expand() }
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState) {
+        Column(
+            Modifier.fillMaxHeight(0.92f).heightIn(max = 760.dp).padding(horizontal = 16.dp)
+                .windowInsetsPadding(WindowInsets.navigationBars),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("How copying works", style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                sections.forEach { (title, paras) ->
+                    Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    paras.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+            }
+            TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { Text("Close") }
+        }
+    }
+}

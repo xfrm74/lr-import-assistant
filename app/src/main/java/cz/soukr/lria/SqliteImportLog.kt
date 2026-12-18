@@ -9,7 +9,7 @@ import java.util.Date
 import java.util.Locale
 
 /** Log importů v SQLite: UUID karty, zdroj → cíl (dávka/název), velikost, kontrolní součty a stav. */
-class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.db", null, 2), ImportLog {
+class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.db", null, 3), ImportLog {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -25,14 +25,19 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
                 fingerprint INTEGER,
                 status TEXT NOT NULL,
                 message TEXT,
-                imported_at INTEGER NOT NULL
+                imported_at INTEGER NOT NULL,
+                hidden INTEGER NOT NULL DEFAULT 0
             )"""
         )
         db.execSQL("CREATE INDEX idx_dedup ON import_log(dest_name, size)")
     }
 
-    // Verze 1 se nikde nepoužívala (log nebyl napojený na import), takže ji lze zahodit.
+    // Verze 1 se nikde nepoužívala (log nebyl napojený na import), takže ji lze zahodit; verze 2 se jen rozšíří.
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion == 2) {
+            db.execSQL("ALTER TABLE import_log ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0")
+            return
+        }
         db.execSQL("DROP TABLE IF EXISTS import_log")
         onCreate(db)
     }
@@ -92,7 +97,7 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
     /** Posledních [limit] záznamů jako data (nejnovější první), pro přehledné zobrazení. */
     @Synchronized
     fun rows(limit: Int, errorsOnly: Boolean = false): List<LogRow> {
-        val where = if (errorsOnly) "WHERE status='ERROR' " else ""
+        val where = if (errorsOnly) "WHERE hidden=0 AND status='ERROR' " else "WHERE hidden=0 "
         return readableDatabase.rawQuery(
             "SELECT imported_at, card_uuid, source_path, batch, dest_name, status, message " +
                 "FROM import_log ${where}ORDER BY id DESC LIMIT ?",
@@ -110,7 +115,7 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
     @Synchronized
     fun recent(limit: Int, errorsOnly: Boolean = false): List<String> {
         val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
-        val where = if (errorsOnly) "WHERE status='ERROR' " else ""
+        val where = if (errorsOnly) "WHERE hidden=0 AND status='ERROR' " else "WHERE hidden=0 "
         return readableDatabase.rawQuery(
             "SELECT imported_at, card_uuid, source_path, batch, dest_name, status, message " +
                 "FROM import_log ${where}ORDER BY id DESC LIMIT ?",
@@ -140,7 +145,7 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
     fun lastActivity(): Activity? {
         val db = readableDatabase
         val (uuid, batch, time) = db.rawQuery(
-            "SELECT card_uuid, batch, imported_at, status, message, size FROM import_log ORDER BY id DESC LIMIT 1", null,
+            "SELECT card_uuid, batch, imported_at, status, message, size FROM import_log WHERE hidden=0 ORDER BY id DESC LIMIT 1", null,
         ).use { c ->
             if (!c.moveToFirst()) return null
             if (c.getString(3) == ImportStatus.DELETED.name) {
@@ -183,6 +188,21 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         readableDatabase.rawQuery(
             "SELECT source_path, size FROM import_log WHERE card_uuid=? AND status='COPIED'", arrayOf(cardUuid),
         ).use { c -> buildSet { while (c.moveToNext()) add(BatchVerifier.key(c.getString(0), c.getLong(1))) } }
+
+    /** Smaže záznamy o chybách (na deduplikaci ani kontrolu zálohy nemají vliv). */
+    @Synchronized
+    fun clearErrors(): Int = writableDatabase.delete("import_log", "status='ERROR'", null)
+
+    /**
+     * Vyprázdní Activity log: chyby se smažou, ostatní záznamy se jen skryjí, protože podle nich se pozná
+     * už zkopírovaný soubor (deduplikace) a kontroluje záloha.
+     */
+    @Synchronized
+    fun clearActivity(): Int {
+        val db = writableDatabase
+        val n = db.delete("import_log", "status='ERROR'", null)
+        return n + db.update("import_log", ContentValues().apply { put("hidden", 1) }, "hidden=0", null)
+    }
 
     @Synchronized
     fun count(): Int =

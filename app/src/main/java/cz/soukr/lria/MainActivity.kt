@@ -221,6 +221,7 @@ class MainActivity : ComponentActivity() {
         sheet?.let { SheetView(it) }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
+        if (Session.howItWorks) HowItWorksSheet { Session.howItWorks = false }
         if (Session.readerDiag) ReaderDiagnosticsSheet { Session.readerDiag = false }
         if (Session.verifyBackup) VerifyBackupSheet(Session.lastScanUuid, Session.lastScan, InboxLocation.dir()) { Session.verifyBackup = false }
         Session.phoneSelection?.let { sel ->
@@ -257,6 +258,9 @@ class MainActivity : ComponentActivity() {
         TopAppBar(
             title = { Text("LR Import Assistant", style = MaterialTheme.typography.titleLarge) },
             actions = {
+                IconButton(onClick = { Session.howItWorks = true }) {
+                    Text("?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = "How copying works" })
+                }
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (!importing) DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; refresh(manual = true) })
@@ -326,7 +330,7 @@ class MainActivity : ComponentActivity() {
         val result = ImportState.progress?.result
         var last by remember { mutableStateOf<SqliteImportLog.Activity?>(null) }
         // Znovu se načte i po zavření oken, která mění log (mazání dávek).
-        androidx.compose.runtime.LaunchedEffect(result?.finishedAt, Session.cleanupInbox, Session.phoneSelection) {
+        androidx.compose.runtime.LaunchedEffect(result?.finishedAt, Session.cleanupInbox, Session.phoneSelection, Session.sheet == null) {
             last = withContext(Dispatchers.IO) { SqliteImportLog.get(this@MainActivity).lastActivity() }
         }
         val a = last ?: return
@@ -831,6 +835,31 @@ class MainActivity : ComponentActivity() {
             initialValue = androidx.compose.material3.SheetValue.Hidden,
         )
         androidx.compose.runtime.LaunchedEffect(Unit) { sheetState.expand() }
+        var confirmClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+        if (confirmClear) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text(if (content.errorsOnly) "Clear errors?" else "Clear activity log?") },
+                text = {
+                    Text(
+                        if (content.errorsOnly) "The list of errors will be emptied. Copied files are not affected."
+                        else "The list will be emptied. The app still remembers which files it has copied, so nothing is imported twice.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmClear = false
+                        val errorsOnly = content.errorsOnly
+                        thread {
+                            val log = SqliteImportLog.get(this@MainActivity)
+                            if (errorsOnly) log.clearErrors() else log.clearActivity()
+                            runOnUiThread { sheet = null }
+                        }
+                    }) { Text("Clear") }
+                },
+                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            )
+        }
         val errorMessages = rows.filter { it.status == "ERROR" }.mapNotNull { it.message }
         val top = errorMessages.groupingBy { it }.eachCount().maxByOrNull { it.value }
         ModalBottomSheet(
@@ -852,6 +881,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
                     }) { Text("Copy") }
+                    TextButton(onClick = { confirmClear = true }, enabled = rows.isNotEmpty()) { Text("Clear") }
                 }
                 if (top != null && top.value >= 5) {
                     Banner("${Fmt.num(top.value)} files: ${top.key}", Tone.Error)
@@ -904,7 +934,7 @@ class MainActivity : ComponentActivity() {
             val log = SqliteImportLog.get(this)
             val rows = log.rows(100, errorsOnly)
             val text = log.recent(500, errorsOnly).joinToString("\n")
-            runOnUiThread { sheet = SheetContent(title, rows, text) }
+            runOnUiThread { sheet = SheetContent(title, rows, text, errorsOnly) }
         }
     }
 

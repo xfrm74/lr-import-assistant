@@ -42,7 +42,7 @@ internal fun CardScan.signature(): Int =
     files.fold(files.size) { acc, f -> 31 * acc + f.relativePath.hashCode() + f.size.hashCode() }
 
 /** Obsah spodního listu s logem: strukturované řádky plus celý text ke zkopírování. */
-internal data class SheetContent(val title: String, val rows: List<LogRow>, val copyText: String)
+internal data class SheetContent(val title: String, val rows: List<LogRow>, val copyText: String, val errorsOnly: Boolean = false)
 
 /**
  * Stav obrazovky mimo Activity: přežije přepnutí do jiné appky, zámek obrazovky i znovuvytvoření
@@ -60,6 +60,7 @@ internal object Session {
     var cleanupInbox by mutableStateOf(false)
     var verifyBackup by mutableStateOf(false)
     var readerDiag by mutableStateOf(false)
+    var howItWorks by mutableStateOf(false)
     var phoneSelection by mutableStateOf<PhoneSelection?>(null)
     /** Běžící nebo poslední import je z telefonu (ne z karty); mění texty na obrazovce. */
     var importingPhone by mutableStateOf(false)
