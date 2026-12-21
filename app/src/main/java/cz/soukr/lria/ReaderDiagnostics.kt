@@ -286,11 +286,12 @@ object ReaderEvents {
                     if (++n % 8 == 0) { UsbPing.requestIfNeeded(ctx); probe.tick() }   // každých 16 s
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
                     (nd.keys - devices.keys).forEach { log(ctx, "USB device appeared: ${nd[it]}") }
-                    (devices.keys - nd.keys).forEach { log(ctx, "USB device disappeared: ${devices[it]}") }
+                    (devices.keys - nd.keys).forEach { log(ctx, "USB device disappeared: ${devices[it]}"); DisconnectAlert.maybe(ctx, "The card reader") }
+                    if ((nd.keys - devices.keys).isNotEmpty()) DisconnectAlert.clear(ctx)
                     devices = nd
                     val nv = sm.storageVolumes.filter { it.isRemovable }.associate { (it.uuid ?: it.getDescription(ctx)) to it.state }
                     for ((k, st) in nv) if (vols[k] != st) log(ctx, "card volume $k: ${vols[k] ?: "absent"} -> $st")
-                    for (k in vols.keys - nv.keys) log(ctx, "card volume $k: ${vols[k]} -> absent")
+                    for (k in vols.keys - nv.keys) { log(ctx, "card volume $k: ${vols[k]} -> absent"); DisconnectAlert.maybe(ctx, "The card") }
                     vols = nv
                 } catch (_: InterruptedException) {
                     return@Thread

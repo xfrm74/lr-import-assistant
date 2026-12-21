@@ -71,6 +71,22 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             delay(3_000)
         }
     }
+    var report by remember { mutableStateOf<String?>(null) }
+    val pickReport = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) Thread {
+            val text = try {
+                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "bug report"
+                val r = context.contentResolver.openInputStream(uri)!!.use { BugReportAnalyzer.analyse(name, it) }
+                ReaderEvents.log(context, "bug report analysed: $name: ${r.summary()}")
+                r.text()
+            } catch (e: Exception) {
+                "Could not read the file: ${CardProbe.causeChain(e)}"
+            }
+            report = text
+        }.start()
+    }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     LaunchedEffect(Unit) { sheetState.expand() }
 
@@ -110,6 +126,24 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     Text(events[i], style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 2.dp))
                 }
             }
+            report?.let { text ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { report = null },
+                    title = { Text("Bug report") },
+                    text = { LazyColumn { item { Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) } } },
+                    confirmButton = {
+                        val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+                        val scope = androidx.compose.runtime.rememberCoroutineScope()
+                        TextButton(onClick = {
+                            scope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("bug report", text))) }
+                        }) { Text("Copy") }
+                    },
+                    dismissButton = { TextButton(onClick = { report = null }) { Text("Close") } },
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { pickReport.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("Analyse bug report") }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
                     UsbPing.requestIfNeeded(context, force = true)
@@ -122,7 +156,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
                     // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }, modifier = Modifier.weight(1f)) { Text("App settings") }
                 val clipboard = androidx.compose.ui.platform.LocalClipboard.current
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
