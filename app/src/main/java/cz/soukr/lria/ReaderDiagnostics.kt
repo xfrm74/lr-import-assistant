@@ -218,6 +218,9 @@ object ReaderEvents {
     /** Kdy se čtečka naposledy objevila (0 = neznámo, např. už byla připojená při startu appky). */
     @Volatile var attachedAt = 0L
 
+    /** Posledních 60 s stavu napájení; vypíše se při první chybě čtení karty. */
+    val trail = PowerTrail()
+
     /** Čas od připojení čtečky pro řádek chyby, např. „since attach 3 min 29 s“. */
     fun sinceAttach(now: Long = System.currentTimeMillis()): String = formatSince(if (attachedAt == 0L) null else now - attachedAt)
 
@@ -295,6 +298,7 @@ object ReaderEvents {
             while (true) {
                 try {
                     Thread.sleep(2_000)
+                    runCatching { trail.add(PowerTrail.sample(ctx)) }
                     if (++n % 8 == 0) probe.tick()   // každých 16 s
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
                     (nd.keys - devices.keys).forEach { attachedAt = System.currentTimeMillis(); log(ctx, "USB device appeared: ${nd[it]}") }

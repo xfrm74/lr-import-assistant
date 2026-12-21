@@ -70,6 +70,7 @@ class CardProbe(private val ctx: Context) {
                 ReaderEvents.log(ctx, "card probe $uuid: reading FAILED after ${if (st.lastOk > 0) (now - st.lastOk) / 1000 else 0} s of OK, " +
                     "file ${st.name}: ${causeChain(failure)}; volume state: $vol; ${ReaderEvents.sinceAttach()}")
                 // Odpovídá čtečka ještě na úrovni USB? Hned a pak ještě jednou po chvíli (stav se může změnit).
+                PowerTrail.format(ReaderEvents.trail.snapshot(), System.currentTimeMillis()).forEach { ReaderEvents.log(ctx, it) }
                 UsbPing.run(ctx, "at read failure")
                 Thread({ try { Thread.sleep(20_000); UsbPing.run(ctx, "20 s after failure") } catch (_: InterruptedException) {} }, "usb-ping").apply { isDaemon = true; start() }
                 st.ok = false; st.since = now; st.beat = 0
