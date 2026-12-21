@@ -16,7 +16,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -143,16 +145,21 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 Box {
                     IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
                     DropdownMenu(expanded = gear, onDismissRequest = { gear = false }) {
-                        DropdownMenuItem(text = { Text("Allow reader access") }, onClick = {
+                        // Zelená fajfka = nastaveno; varování = chybí; bez značky = nelze zjistit (čtečka není připojená).
+                        val readerOk: Boolean? = if (UsbPing.massStorage(context.getSystemService(android.hardware.usb.UsbManager::class.java)).isEmpty()) null else UsbPing.hasAccess(context)
+                        val notifOk = context.getSystemService(android.app.NotificationManager::class.java)
+                            .isNotificationListenerAccessGranted(android.content.ComponentName(context, UsbNoticeListener::class.java))
+                        val batteryOk = context.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+                        DropdownMenuItem(text = { Text("Allow reader access") }, trailingIcon = { StateMark(readerOk) }, onClick = {
                             gear = false
                             UsbPing.requestIfNeeded(context, force = true)
                             Thread { UsbPing.run(context, "manual test") }.start()
                         })
-                        DropdownMenuItem(text = { Text("Notification access") }, onClick = {
+                        DropdownMenuItem(text = { Text("Notification access") }, trailingIcon = { StateMark(notifOk) }, onClick = {
                             gear = false
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         })
-                        DropdownMenuItem(text = { Text("App settings") }, onClick = {
+                        DropdownMenuItem(text = { Text("App settings (battery)") }, trailingIcon = { StateMark(batteryOk) }, onClick = {
                             gear = false
                             // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.
                             context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -185,4 +192,14 @@ private val CopyIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
         ),
         fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
     ).build()
+}
+
+/** Značka stavu v menu: zelená fajfka = nastaveno, varování = chybí, nic = nelze zjistit. */
+@Composable
+private fun StateMark(ok: Boolean?) {
+    when (ok) {
+        true -> Icon(Icons.Default.Check, contentDescription = "Set", tint = androidx.compose.ui.graphics.Color(0xFF43A047))
+        false -> Icon(Icons.Default.Warning, contentDescription = "Not set", tint = MaterialTheme.colorScheme.error)
+        null -> {}
+    }
 }
