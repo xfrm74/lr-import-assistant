@@ -125,6 +125,14 @@ object ReaderDiagnostics {
             false,
         )
 
+        out += if (UsbPing.massStorage(usb).isEmpty()) ReaderCheck("USB access", "No reader attached.", false)
+        else if (UsbPing.hasAccess(context)) ReaderCheck("USB access", "Granted. At a read failure the app asks the reader whether it still answers on USB (line “USB ping” in the log).", false)
+        else ReaderCheck("USB access", "Not granted. Without it the app cannot test whether the reader still answers on USB. Tap “Allow reader access” below.", false)
+        val nm = context.getSystemService(android.app.NotificationManager::class.java)
+        out += if (nm.isNotificationListenerAccessGranted(android.content.ComponentName(context, UsbNoticeListener::class.java)))
+            ReaderCheck("Notification access", "On. System USB/storage notices (e.g. “USB storage is read-only”) are logged with their time.", false)
+        else ReaderCheck("Notification access", "Off. Turn it on to log system USB notices with their exact time. If Android says the setting is restricted: App info → ⋮ → Allow restricted settings.", false)
+
         val recent = ReaderEvents.recentLines(context, 500)
         val bad = recent.count { "BAD_REMOVAL" in it || "USB device removed" in it || "card lost" in it }
         out += if (bad > 0) ReaderCheck("Recorded disconnects", "$bad disconnect events in the log below (see times, battery and temperature next to each).", true)
@@ -275,7 +283,7 @@ object ReaderEvents {
             while (true) {
                 try {
                     Thread.sleep(2_000)
-                    if (++n % 8 == 0) probe.tick()   // každých 16 s
+                    if (++n % 8 == 0) { UsbPing.requestIfNeeded(ctx); probe.tick() }   // každých 16 s
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
                     (nd.keys - devices.keys).forEach { log(ctx, "USB device appeared: ${nd[it]}") }
                     (devices.keys - nd.keys).forEach { log(ctx, "USB device disappeared: ${devices[it]}") }

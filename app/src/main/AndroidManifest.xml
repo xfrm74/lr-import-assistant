@@ -26,6 +26,17 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Jen čte text systémových oznámení o USB/úložišti do časové osy diagnostiky (po zapnutí uživatelem v Nastavení). -->
+        <service
+            android:name=".UsbNoticeListener"
+            android:exported="true"
+            android:label="LR Import Assistant"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
