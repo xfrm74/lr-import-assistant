@@ -65,6 +65,7 @@ internal object Session {
     /** Běžící nebo poslední import je z telefonu (ne z karty); mění texty na obrazovce. */
     var importingPhone by mutableStateOf(false)
     var confirmForce by mutableStateOf(false)
+    var repeatTestDialog by mutableStateOf(false)
     var confirmForgetCard by mutableStateOf(false)
     /** Čas výsledku importu, který už uživatel odklikl („Save again"). */
     var dismissedResultAt by mutableStateOf(0L)

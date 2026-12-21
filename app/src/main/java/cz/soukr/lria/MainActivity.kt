@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
     private var pendingForce = false
     private var pendingRepeat = false
+    private var pendingTestMinutes = 0
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -233,6 +234,7 @@ class MainActivity : ComponentActivity() {
         }
         Session.renameTarget?.let { RenameCardDialog(it) }
         if (confirmForce && prep != null) ConfirmSaveAll(prep)
+        if (Session.repeatTestDialog) RepeatTestDialog()
         if (confirmForgetCard && prep != null) ConfirmForget(prep)
         if (quitAfterStop && !importRunning) LaunchedEffect(Unit) { quitNow() }
     }
@@ -276,7 +278,7 @@ class MainActivity : ComponentActivity() {
                         DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
                         DropdownMenuItem(
                             text = { Text("Repeat import (test)") }, enabled = ready,
-                            onClick = { menu = false; onSaveClicked(force = true, repeat = true) },
+                            onClick = { menu = false; Session.repeatTestDialog = true },
                         )
                         HorizontalDivider()
                         DropdownMenuItem(
@@ -790,6 +792,33 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Volba časového limitu zkoušky; volba hned zkoušku spustí. */
+    @Composable
+    private fun RepeatTestDialog() {
+        AlertDialog(
+            onDismissRequest = { Session.repeatTestDialog = false },
+            title = { Text("Repeat import (test)") },
+            text = {
+                Column {
+                    Text(
+                        "Reads the card over and over like a real import, checks every file twice and deletes the copies. " +
+                            "Nothing is saved to the inbox. Stop it any time, or choose how long it runs:",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    listOf(30 to "30 minutes", 60 to "1 hour", 120 to "2 hours", 240 to "4 hours", 0 to "Until I stop it").forEach { (min, label) ->
+                        TextButton(onClick = {
+                            Session.repeatTestDialog = false
+                            pendingTestMinutes = min
+                            onSaveClicked(force = true, repeat = true)
+                        }) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { Session.repeatTestDialog = false }) { Text("Cancel") } },
+        )
+    }
+
     @Composable
     private fun ConfirmSaveAll(prep: Prepared) {
         val sel = selected(prep)
@@ -1264,7 +1293,7 @@ class MainActivity : ComponentActivity() {
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
-            repeatTest = pendingRepeat,
+            repeatTest = pendingRepeat, testLimitMinutes = pendingTestMinutes,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)

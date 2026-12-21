@@ -21,6 +21,8 @@ class ImportJob(
     val markForPi: Boolean = false,
     /** Zkouška: kopírovat z karty dokola do dočasné složky, dokud se nezastaví; do inboxu ani do logu nic. */
     val repeatTest: Boolean = false,
+    /** Časový limit zkoušky v minutách; 0 = bez limitu. */
+    val testLimitMinutes: Int = 0,
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }

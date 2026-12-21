@@ -220,16 +220,20 @@ class ImportService : Service() {
         var consecutive = 0
         val total = ImportSpeed()
         var current = ImportSpeed()
+        val deadline = if (job.testLimitMinutes > 0) started + job.testLimitMinutes * 60_000L else Long.MAX_VALUE
+        fun over() = ImportState.stopRequested || ImportState.cancelRequested || consecutive >= TEST_MAX_FAILURES ||
+            System.currentTimeMillis() >= deadline
         fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, " +
             "$mismatches bad reads, " + total.describe()
-        note("started, ${planned.size} files per round")
+        note("started, ${planned.size} files per round" +
+            if (job.testLimitMinutes > 0) ", limit ${job.testLimitMinutes} min" else ", no time limit")
         try {
-            while (!ImportState.stopRequested && !ImportState.cancelRequested && consecutive < TEST_MAX_FAILURES) {
+            while (!over()) {
                 round++
                 val before = copied
                 current = ImportSpeed()
                 for ((i, p) in planned.withIndex()) {
-                    if (ImportState.stopRequested || ImportState.cancelRequested || consecutive >= TEST_MAX_FAILURES) break
+                    if (over()) break
                     dir.deleteRecursively()
                     val log = MemoryImportLog()
                     val importer = Importer(dir, log, onMismatch = ::mismatch, onTiming = { size, copy, check ->
@@ -264,7 +268,7 @@ class ImportService : Service() {
                         "$failed failed, $different differences in total")
                 }
                 // Celé kolo bez jediné kopie: opakovat by jen plnilo časovou osu.
-                if (copied == before && !ImportState.stopRequested) break
+                if (copied == before && !over()) break
             }
         } catch (_: CancellationException) {
             // zrušeno systémem, jde se rovnou na souhrn
