@@ -18,6 +18,7 @@ Menu → „Testovací import": čte kartu dokola stejnou cestou jako import, ko
 - Lokálně: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=/opt/homebrew/share/android-commandlinetools ./gradlew test assembleDebug lintDebug -q`. Potřeba JDK 17, Android SDK (compileSdk 37.2: `platforms;android-37.2`, `build-tools;36.0.0`) a **NDK 29.0.14206865** (nativní knihovna `pagecache`). `local.properties` (cesta k SDK) je jen lokální.
 - Repo je **SHA-256** git: `actions/checkout` nefunguje, workflow dělají ruční checkout. Push do `main` spustí jen build (`build.yml`).
 - **Vydání = tag** `v0.2.<git rev-list --count HEAD>` po pushi do `main` → `release.yml` sestaví podepsané APK `lria_0.2.NN.apk` + `.sha256`. Telefon aktualizuje přes Obtainium z GitHub releases. Před každým vydáním: `test`, `assembleDebug`, `lintDebug` projdou.
+- **Vydání bez pushe tagu** (odkud tag pushnout nejde, např. cloudová relace): push commitu na větev `release` (`git push origin <commit>:refs/heads/release`) nebo ruční spuštění `release.yml`; workflow sestaví APK a tag `v0.2.<počet commitů>` vytvoří sám na tom commitu.
 - `gh` účty: osobní `xfrm74` (vlastní repo) a firemní. Před pushem/tagem zkontrolovat aktivní (`gh auth status`), na `xfrm74` přepnout jen když je potřeba a pak vrátit původní.
 - `sed -i` na macOS chce `-i ''`; po skriptových úpravách zkontrolovat diff.
 - Závislosti: AGP 9.5.3, Gradle 9.9.3 (wrapper), Kotlin zabudovaný v AGP; opravené verze knihoven uvnitř build nástrojů se vynucují constraints v `build.gradle.kts` a `app/build.gradle.kts`.

@@ -1,9 +1,13 @@
 name: release
 
 # Vydání: tag `v0.2.<číslo sestavení>` sestaví podepsaný APK a nahraje ho do GitHub Releases (odtud ho bere Obtainium).
+# Totéž spustí push na větev `release` a ruční spuštění (Actions → release → Run workflow): tag se pak vytvoří
+# tady v workflow na sestaveném commitu. Hodí se tam, odkud se tag pushnout nedá (např. cloudová relace Claude Code).
 on:
   push:
     tags: ["v*"]
+    branches: [release]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -54,9 +58,15 @@ jobs:
         run: |
           APK=$(ls app/build/outputs/lria/lria_*.apk)
           EXPECTED="v$(basename "$APK" .apk | sed 's/^lria_//')"
-          if [ "$GITHUB_REF_NAME" != "$EXPECTED" ]; then
-            echo "Tag $GITHUB_REF_NAME neodpovídá verzi appky ($EXPECTED)"; exit 1
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            if [ "$GITHUB_REF_NAME" != "$EXPECTED" ]; then
+              echo "Tag $GITHUB_REF_NAME neodpovídá verzi appky ($EXPECTED)"; exit 1
+            fi
+            TARGET="--verify-tag"
+          else
+            # Větev `release` nebo ruční spuštění: tag vznikne na tomto commitu a jmenuje se podle verze appky.
+            TARGET="--target $GITHUB_SHA"
           fi
           sha256sum "$APK" | sed 's# .*/# #' > "$APK.sha256"
-          gh release create "$GITHUB_REF_NAME" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" \
-            --title "LRIA ${GITHUB_REF_NAME#v}" --notes "Podepsaný APK. SHA-256 v souboru .sha256." --verify-tag
+          gh release create "$EXPECTED" "$APK" "$APK.sha256" --repo "$GITHUB_REPOSITORY" \
+            --title "LRIA ${EXPECTED#v}" --notes "Podepsaný APK. SHA-256 v souboru .sha256." $TARGET
