@@ -47,7 +47,33 @@ class BugReportAnalyzerTest {
         val dmesg = "[94909.28] usb 2-1: USB disconnect, device number 4"
         val junk = "/data/data/x/f.csv.bz2=" + "QlpoOTFBWSZTWSkwEQ4G".repeat(50)
         val r = BugReportAnalyzer.scan(sequenceOf(dmesg, dmesg, dmesg, junk, "text with eio inside", "read failed: EIO (I/O error)"))
+        assertEquals(1, r.total)
+    }
+
+    @Test fun sameKernelLineInTwoFormatsCountsOnce() {
+        val r = BugReportAnalyzer.scan(sequenceOf(
+            "[104925.277260] [4:binder:10151_10:23187] sd 1:0:0:0: [sdf] tag#0 device offline or changed",
+            "<3>[104925.277260][T23187] sd 1:0:0:0: [sdf] tag#0 device offline or changed",
+        ))
+        assertEquals(1, r.total)
+    }
+
+    @Test fun volumeKindIgnoresSettingsNoise() {
+        val r = BugReportAnalyzer.scan(sequenceOf(
+            "12-21 14:56:11.415 W Settings: Setting airplane_mode_on has moved ... returning read-only value.",
+            "verity 0 16408 1 254:146 sha256 restart_on_corruption",
+            "[104925.321441] [0: reader-events:32654] exFAT-fs (sdf1[8:81]): Filesystem has been set read-only",
+            "12-21 14:58:16.775 D StorageNotification: USB MEMORY Mounted as Read-Only UEVENT.",
+        ))
         assertEquals(2, r.total)
+    }
+
+    @Test fun chainFromWarmResetToOffline() {
+        val t = BugReportAnalyzer.scan(sequenceOf(
+            "[104913.214198] [0:kworker/0:4:27404] usb usb2-port1: do warm reset, full device",
+            "[104925.277079] [3:usb-storage: 2152] sd 1:0:0:0: [sdf] tag#0 ASC=0x28 ASCQ=0x0",
+        )).text()
+        assertTrue(t.contains("Chain: USB link warm reset [104913.214198] → disk offline [104925.277079] (+12.1 s)"))
     }
 
     @Test fun dumpsysSectionsAreExtracted() {
