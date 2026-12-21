@@ -68,7 +68,7 @@ class CardProbe(private val ctx: Context) {
             } else if (st.ok != false) {
                 val vol = sm.storageVolumes.firstOrNull { it.uuid == uuid }?.state ?: "absent"
                 ReaderEvents.log(ctx, "card probe $uuid: reading FAILED after ${if (st.lastOk > 0) (now - st.lastOk) / 1000 else 0} s of OK, " +
-                    "file ${st.name}: ${causeChain(failure)}; volume state: $vol")
+                    "file ${st.name}: ${causeChain(failure)}; volume state: $vol; ${ReaderEvents.sinceAttach()}")
                 // Odpovídá čtečka ještě na úrovni USB? Hned a pak ještě jednou po chvíli (stav se může změnit).
                 UsbPing.run(ctx, "at read failure")
                 Thread({ try { Thread.sleep(20_000); UsbPing.run(ctx, "20 s after failure") } catch (_: InterruptedException) {} }, "usb-ping").apply { isDaemon = true; start() }

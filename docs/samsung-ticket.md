@@ -50,6 +50,20 @@ Kernel log (bug report taken 11 s after the failure, kernel seconds since boot; 
     [104925.32] exFAT-fs (sdf1[8:81]): Filesystem has been set read-only
     Android: StorageNotification "USB MEMORY Mounted as Read-Only UEVENT" at 14:58:16.775
 
+Third capture (bug report taken within a minute of the failure, battery 45 %): the reset was `do warm reset, full device` followed by
+`reset SuperSpeed USB device number 2 using xhci-hcd` **without** `error -71` and **without** a disconnect, i.e. the link reset itself succeeded and the
+device kept its address. The first SCSI command after the reset (our 16 s read) returned Unit Attention `ASC=0x28` and the disk went offline
+(12 s, 12 s and 15 s after the reset in the three captures, which equals the delay to the next read):
+
+    [108366.88] usb usb2-port1: do warm reset, full device
+    [108367.05] usb 2-1: reset SuperSpeed USB device number 2 using xhci-hcd
+    [108381.99] sd 1:0:0:0: [sdf] tag#0 ASC=0x28 ASCQ=0x0
+    [108381.99] sd 1:0:0:0: [sdf] tag#0 device offline or changed
+    [108381.99] I/O error, dev sdf, sector 456664 op 0x0:(READ)
+
+So the trigger is the warm reset of the SuperSpeed link; after it the Unit Attention is not retried and the SCSI device stays offline for good.
+exFAT then reports `error, failed to access to FAT (err:-5)` and sets the file system read-only.
+
 Further facts:
 - `dumpsys usb`: `source_power=true`, `sink_power=false`, `host_connected=true`, `mIsUsbPortWet=false`; `dumpsys battery`: AC/USB/wireless powered all false. The system notification "Charging the connected device via USB" is shown at plug-in. The phone is the VBUS source for the reader.
 - After the fault the reader still answers a standard USB `GET_STATUS` control request on endpoint 0 within 0 ms (checked at the failure and 20 s later), so the device is alive on the bus; the failure is at the SCSI/storage level after the link reset.
@@ -62,8 +76,8 @@ Further facts:
 
 ## Questions for Samsung
 1. Does the USB-C port supply VBUS differently on battery than on a charger (boost regulator, current limit, overcurrent protection / "hiccup" threshold, ripple)? Could the overcurrent or voltage-droop protection trigger the link reset?
-2. Is there a known issue with SuperSpeed link training or U1/U2 link power management on kernel 6.12.69 / build ZL3 (the reset is `do warm reset, full device`, followed by `device not accepting address, error -71`)?
-3. Why does the SCSI disk go permanently offline after a warm reset (ASC 0x28) instead of being revalidated, and why does Android keep the volume mounted?
+2. Is there a known issue with SuperSpeed link training or U1/U2 link power management on kernel 6.12.69 / build ZL3 (the reset is `do warm reset, full device`; in two captures it is followed by `device not accepting address, error -71`, in the third the reset itself succeeds)?
+3. Why does the SCSI disk go permanently offline after a successful warm reset (first command returns ASC 0x28, not retried) instead of being revalidated, and why does Android keep the volume mounted?
 4. `dumpsys usb` reports `CurrentScrLckStateValue :STORMY_RESTRICT_MODE`: does this Samsung USB restriction mode affect host-mode storage?
 5. Is a fix or a recommended workaround planned (software update, setting)?
 

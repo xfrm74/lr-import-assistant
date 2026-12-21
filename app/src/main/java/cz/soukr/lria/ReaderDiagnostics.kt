@@ -215,6 +215,18 @@ object ReaderEvents {
     @Volatile private var started = false
     private val lock = Any()
 
+    /** Kdy se čtečka naposledy objevila (0 = neznámo, např. už byla připojená při startu appky). */
+    @Volatile var attachedAt = 0L
+
+    /** Čas od připojení čtečky pro řádek chyby, např. „since attach 3 min 29 s“. */
+    fun sinceAttach(now: Long = System.currentTimeMillis()): String = formatSince(if (attachedAt == 0L) null else now - attachedAt)
+
+    fun formatSince(ms: Long?): String {
+        if (ms == null) return "since attach unknown"
+        val s = ms / 1000
+        return "since attach " + if (s >= 60) "${s / 60} min ${s % 60} s" else "$s s"
+    }
+
     fun log(context: Context, text: String) {
         val line = "${fmt.format(Date())}  $text  [${ReaderDiagnostics.stateText(context)}]\n"
         synchronized(lock) {
@@ -285,8 +297,8 @@ object ReaderEvents {
                     Thread.sleep(2_000)
                     if (++n % 8 == 0) probe.tick()   // každých 16 s
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
-                    (nd.keys - devices.keys).forEach { log(ctx, "USB device appeared: ${nd[it]}") }
-                    (devices.keys - nd.keys).forEach { log(ctx, "USB device disappeared: ${devices[it]}"); DisconnectAlert.maybe(ctx, "The card reader") }
+                    (nd.keys - devices.keys).forEach { attachedAt = System.currentTimeMillis(); log(ctx, "USB device appeared: ${nd[it]}") }
+                    (devices.keys - nd.keys).forEach { attachedAt = 0L; log(ctx, "USB device disappeared: ${devices[it]}"); DisconnectAlert.maybe(ctx, "The card reader") }
                     if ((nd.keys - devices.keys).isNotEmpty()) DisconnectAlert.clear(ctx)
                     devices = nd
                     val nv = sm.storageVolumes.filter { it.isRemovable }.associate { (it.uuid ?: it.getDescription(ctx)) to it.state }
