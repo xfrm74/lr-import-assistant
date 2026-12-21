@@ -89,6 +89,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             }
         }.start()
     }
+    LaunchedEffect(Session.incomingReport) { Session.incomingReport?.let { report = it; Session.incomingReport = null } }
     val pickReport = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->

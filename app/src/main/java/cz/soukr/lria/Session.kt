@@ -74,6 +74,9 @@ internal object Session {
     var cleanupInbox by mutableStateOf(false)
     var verifyBackup by mutableStateOf(false)
     var readerDiag by mutableStateOf(false)
+
+    /** Výpis analýzy hlášení chyby sdíleného do appky (Sdílet → LR Import Assistant); zobrazí ho Reader diagnostics. */
+    var incomingReport by mutableStateOf<String?>(null)
     var howItWorks by mutableStateOf(false)
     var phoneSelection by mutableStateOf<PhoneSelection?>(null)
     /** Běžící nebo poslední import je z telefonu (ne z karty); mění texty na obrazovce. */

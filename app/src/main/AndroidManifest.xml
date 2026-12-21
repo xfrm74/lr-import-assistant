@@ -52,6 +52,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
                 <data android:mimeType="video/*" />
+                <!-- „Take bug report → Sdílet“ sem: hlášení se projde bez ukládání do souboru. -->
+                <data android:mimeType="application/vnd.android.bugreport" />
+                <data android:mimeType="application/zip" />
             </intent-filter>
         </activity>
     </application>

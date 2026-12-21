@@ -159,8 +159,33 @@ class MainActivity : ComponentActivity() {
     private fun handleShare(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND && intent?.action != Intent.ACTION_SEND_MULTIPLE) return
         val uris = PhonePicker.urisOf(intent)
+        val type = intent.type.orEmpty()
         intent.action = null    // po otočení displeje se stejné sdílení nezpracuje znovu
+        if (type == "application/vnd.android.bugreport" || type == "application/zip") { analyseSharedReport(uris.firstOrNull()); return }
         handlePicked(uris)
+    }
+
+    /** „Take bug report → Sdílet → LR Import Assistant“: hlášení se projde přímo ze sdíleného adresu, bez ukládání do Downloads. */
+    private fun analyseSharedReport(uri: Uri?) {
+        if (uri == null) return
+        Session.incomingReport = "Analysing the shared bug report …"
+        Session.readerDiag = true
+        val app = applicationContext
+        Thread {
+            Session.incomingReport = try {
+                val name = uri.lastPathSegment?.substringAfterLast('/') ?: "shared bug report"
+                val r = app.contentResolver.openInputStream(uri)!!.use { BugReportAnalyzer.analyse(name, it) }
+                ReaderEvents.log(app, "bug report analysed: $name: ${r.summary()}")
+                val text = r.text()
+                val copied = runCatching {
+                    app.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("bug report", text))
+                }.isSuccess
+                (if (copied) "Copied to clipboard.\n\n" else "") + text
+            } catch (e: Exception) {
+                "Could not read the shared bug report: ${CardProbe.causeChain(e)}"
+            }
+        }.start()
     }
 
     // ================================================================ UI
