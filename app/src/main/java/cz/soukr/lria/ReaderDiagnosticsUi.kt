@@ -136,7 +136,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             report?.let { text ->
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { report = null },
-                    title = { Text("Bug report") },
+                    title = { Text(if (text.contains("Settings dump (")) "Settings dump" else "Bug report") },
                     text = { LazyColumn { item { Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) } } },
                     confirmButton = {
                         val clipboard = androidx.compose.ui.platform.LocalClipboard.current
@@ -196,6 +196,13 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                                     .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
                                     .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, slot.label)
                                     .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, if (cur == android.net.Uri.EMPTY) null else cur))
+                            })
+                        }
+                        for ((label, relevant) in listOf("Settings dump (USB, power)" to true, "Settings dump (all)" to false)) {
+                            DropdownMenuItem(text = { Text(label) }, onClick = {
+                                gear = false
+                                // Čtení z databáze nastavení může chvíli trvat, proto mimo hlavní vlákno.
+                                Thread { report = SettingsDump.dump(context, relevant) }.start()
                             })
                         }
                         DropdownMenuItem(text = { Text("App settings (battery)") }, trailingIcon = { StateMark(batteryOk) }, onClick = {
