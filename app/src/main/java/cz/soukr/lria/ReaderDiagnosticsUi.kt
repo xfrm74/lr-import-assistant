@@ -14,7 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -127,40 +134,55 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     dismissButton = { TextButton(onClick = { report = null }) { Text("Close") } },
                 )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = {
-                    UsbPing.requestIfNeeded(context, force = true)
-                    Thread { UsbPing.run(context, "manual test") }.start()
-                }, modifier = Modifier.weight(1f)) { Text("Allow reader access") }
-                TextButton(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }, modifier = Modifier.weight(1f)) { Text("Notification access") }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = {
-                    // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.
-                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }, modifier = Modifier.weight(1f)) { Text("App settings") }
-                val clipboard = androidx.compose.ui.platform.LocalClipboard.current
-                val scope = androidx.compose.runtime.rememberCoroutineScope()
-                Button(onClick = {
-                    val text = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
-                        "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n")
-                    scope.launch {
-                        clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("reader diagnostics", text)))
+            val clipboard = androidx.compose.ui.platform.LocalClipboard.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            fun fullText() = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
+                "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n")
+            var gear by remember { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Box {
+                    IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+                    DropdownMenu(expanded = gear, onDismissRequest = { gear = false }) {
+                        DropdownMenuItem(text = { Text("Allow reader access") }, onClick = {
+                            gear = false
+                            UsbPing.requestIfNeeded(context, force = true)
+                            Thread { UsbPing.run(context, "manual test") }.start()
+                        })
+                        DropdownMenuItem(text = { Text("Notification access") }, onClick = {
+                            gear = false
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        })
+                        DropdownMenuItem(text = { Text("App settings") }, onClick = {
+                            gear = false
+                            // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        })
                     }
-                }, modifier = Modifier.weight(1f)) { Text("Copy") }
-                TextButton(onClick = {
-                    val text = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
-                        "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n")
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                }
+                IconButton(onClick = {
+                    val text = fullText()
+                    scope.launch { clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("reader diagnostics", text))) }
+                }) { Icon(CopyIcon, contentDescription = "Copy") }
+                IconButton(onClick = {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, fullText())
                     context.startActivity(Intent.createChooser(send, "Share diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }, modifier = Modifier.weight(1f)) { Text("Share") }
-            }
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { ReaderEvents.clear(context); events = emptyList() }, modifier = Modifier.weight(1f)) { Text("Clear") }
-                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Close") }
+                }) { Icon(Icons.Default.Share, contentDescription = "Share") }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                TextButton(onClick = { ReaderEvents.clear(context); events = emptyList() }) { Text("Clear") }
+                TextButton(onClick = onClose) { Text("Close") }
             }
         }
     }
+}
+
+/** Ikona „kopírovat“ (v základní sadě ikon není; cesta z Material Icons). */
+private val CopyIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        "Copy", 24.dp, 24.dp, 24f, 24f,
+    ).addPath(
+        pathData = androidx.compose.ui.graphics.vector.addPathNodes(
+            "M16,1L4,1c-1.1,0 -2,0.9 -2,2v14h2L4,3h12L16,1zM19,5L8,5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2L21,7c0,-1.1 -0.9,-2 -2,-2zM19,21L8,21L8,7h11v14z",
+        ),
+        fill = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.Black),
+    ).build()
 }
