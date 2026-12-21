@@ -105,6 +105,57 @@ object ReaderDiagnostics {
         return out
     }
 
+    /**
+     * Údaje o zařízení k porovnání dvou telefonů/tabletů (model, verze systému, jádro, napájení, USB, úspora energie).
+     * Co systém nedovolí přečíst, se uvede jako „n/a“.
+     */
+    fun deviceInfo(context: Context): List<Pair<String, String>> {
+        fun <T> safe(block: () -> T): String = runCatching { block()?.toString() ?: "n/a" }.getOrDefault("n/a")
+        fun global(key: String) = safe { android.provider.Settings.Global.getString(context.contentResolver, key) }
+        fun secure(key: String) = safe { android.provider.Settings.Secure.getString(context.contentResolver, key) }
+        val pm = context.getSystemService(PowerManager::class.java)
+        val oneUi = safe {
+            val sem = android.os.Build.VERSION::class.java.getField("SEM_PLATFORM_INT").getInt(null)
+            "One UI %d.%d".format(Locale.ROOT, (sem - 90000) / 10000, (sem % 10000) / 100)
+        }
+        val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val bm = context.getSystemService(BatteryManager::class.java)
+        val usbState = safe {
+            val i = context.registerReceiver(null, IntentFilter("android.hardware.usb.action.USB_STATE"))
+            i?.extras?.keySet()?.sorted()?.joinToString(" ") { "$it=${i.extras?.get(it)}" }
+        }
+        val standby = safe {
+            val m = context.getSystemService(android.app.usage.UsageStatsManager::class.java).appStandbyBucket
+            when (m) { 10 -> "active"; 20 -> "working set"; 30 -> "frequent"; 40 -> "rare"; 45 -> "restricted"; 50 -> "never"; else -> m.toString() }
+        }
+        return listOf(
+            "Model" to "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (${android.os.Build.DEVICE})",
+            "SoC" to safe { "${android.os.Build.SOC_MANUFACTURER} ${android.os.Build.SOC_MODEL}" },
+            "Android" to "${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT}), $oneUi",
+            "Security patch" to android.os.Build.VERSION.SECURITY_PATCH,
+            "Build" to android.os.Build.DISPLAY,
+            "Kernel" to safe { System.getProperty("os.version") },
+            "USB host" to context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_USB_HOST).toString(),
+            "USB state" to usbState,
+            "Battery" to "health=${battery?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)} plugged=${battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)} " +
+                "voltage=${battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)} mV, " +
+                "cycles=${safe { battery?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) }}, " +
+                "capacity=${safe { bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }} %",
+            "Power saving / Doze" to "powersave=${pm.isPowerSaveMode} doze=${pm.isDeviceIdleMode} " +
+                "interactive=${pm.isInteractive}",
+            "App standby bucket" to standby,
+            "Background restricted" to safe { context.getSystemService(android.app.ActivityManager::class.java).isBackgroundRestricted },
+            "Adaptive battery" to "adaptive_battery_management_enabled=${global("adaptive_battery_management_enabled")}, " +
+                "app_auto_restriction_enabled=${global("app_auto_restriction_enabled")}",
+            "Low power mode" to "low_power=${global("low_power")}, automatic_power_save_mode=${global("automatic_power_save_mode")}",
+            "Developer options" to "development_settings_enabled=${global("development_settings_enabled")}, " +
+                "adb_enabled=${global("adb_enabled")}, stay_on_while_plugged_in=${global("stay_on_while_plugged_in")}",
+            "USB settings" to "usb_mass_storage_enabled=${global("usb_mass_storage_enabled")}, " +
+                "default_usb_function=${secure("default_usb_function")}",
+            "Samsung" to "sem_usb_otg=${global("otg_enabled")}, sleeping_apps=${secure("sleeping_apps")}",
+        )
+    }
+
     /** Tipy na nastavení, která appka nepřečte; zobrazují se pod kontrolou. */
     val manualTips = listOf(
         "Samsung: Settings → Battery → Background usage limits → remove LR Import Assistant from 'Sleeping apps' and 'Deep sleeping apps', and turn off 'Put unused apps to sleep'.",

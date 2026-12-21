@@ -61,6 +61,9 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
     var tick by remember { mutableIntStateOf(0) }
     var checks by remember { mutableStateOf<List<ReaderCheck>?>(null) }
     var events by remember { mutableStateOf<List<String>>(emptyList()) }
+    var device by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    LaunchedEffect(Unit) { device = withContext(Dispatchers.IO) { ReaderDiagnostics.deviceInfo(context) } }
+    fun deviceText() = device.joinToString("\n") { "${it.first}: ${it.second}" }
     LaunchedEffect(tick) {
         while (true) {
             val (c, e) = withContext(Dispatchers.IO) { ReaderDiagnostics.checks(context) to ReaderEvents.recentLines(context, 150) }
@@ -94,6 +97,10 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     }
                 }
                 item {
+                    Text("Device (for comparing two devices)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                    device.forEach { (k, v) ->
+                        Text("$k: $v", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp))
+                    }
                     Text("Settings the app cannot read", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                     ReaderDiagnostics.manualTips.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 2.dp)) }
                     Text("Timeline (newest first)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
@@ -111,14 +118,14 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 Button(onClick = {
                     val text = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
-                        "\n\n" + events.joinToString("\n")
+                        "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n")
                     scope.launch {
                         clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("reader diagnostics", text)))
                     }
                 }, modifier = Modifier.weight(1f)) { Text("Copy") }
                 TextButton(onClick = {
                     val text = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
-                        "\n\n" + events.joinToString("\n")
+                        "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n")
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                     context.startActivity(Intent.createChooser(send, "Share diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }, modifier = Modifier.weight(1f)) { Text("Share") }
