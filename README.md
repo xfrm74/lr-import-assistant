@@ -314,7 +314,7 @@ kontrolují na nulový začátek (chyba čtení z karty), takový soubor se nač
 Menu → **Reader diagnostics**: kontrola nastavení, která mohou odpojovat USB čtečku (baterie a nabíjení, úspora energie,
 teplota, optimalizace baterie pro appku, připojená USB zařízení a jejich proudový odběr, stav svazků karty) a časová osa
 událostí (USB připojeno/odpojeno, stav karty, BAD_REMOVAL, změny baterie, teploty a úspory energie, ztráta karty při
-kopírování) s baterií a teplotou u každého řádku. Osa se ukládá do `reader-events.log` v datech appky (max. 256 KB).
+kopírování) s baterií, teplotou a napájením u každého řádku. Napájení je ve tvaru `pwr=<zdroj> <proud> <napětí>`, např. `pwr=batt -850mA 4.21V` (telefon na baterii, z baterie teče 850 mA) nebo `pwr=AC +1250mA 4.30V` (nabíječka, do baterie teče 1250 mA); `batt` znamená, že čtečka jede z baterie telefonu. Kontrola **USB power** upozorní, když je čtečka připojená a telefon nenabíjí. Systémové údaje o USB portu (`dumpsys usb`) běžná appka nedostane, proto jen zdroj, proud a napětí baterie. Osa se ukládá do `reader-events.log` v datech appky (max. 256 KB).
 Každých 16 s appka zkusmo přečte 4 KB z náhodného místa největšího souboru na kartě a do osy zapíše, kdy čtení přestalo fungovat a s jakou
 chybou (čtečka může zůstat připojená, ale nereagovat; Android to jinak nehlásí). Při selhání přijde upozornění se zvukem
 **Card stopped reading**: nejdřív pořiď hlášení chyby (Vývojářské možnosti), do dvou minut, a teprve pak čtečku přepoj. Tlačítko **Share** pošle celý výpis dál.

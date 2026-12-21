@@ -24,7 +24,16 @@ data class ReaderCheck(val title: String, val detail: String, val warn: Boolean)
  */
 object ReaderDiagnostics {
 
-    class Snapshot(val percent: Int, val charging: Boolean, val tempC: Float, val powerSave: Boolean, val thermal: Int)
+    class Snapshot(
+        val percent: Int, val charging: Boolean, val tempC: Float, val powerSave: Boolean, val thermal: Int,
+        /** `BatteryManager.EXTRA_PLUGGED`: 0 = na baterii, jinak zdroj nabíjení. */
+        val plugged: Int = 0,
+        /** Okamžitý proud baterie v µA (záporný = z baterie ven), `null` když ho telefon nehlásí. */
+        val currentMicroA: Long? = null,
+        val voltageMv: Int = -1,
+    ) {
+        val power: String get() = UsbPower.text(plugged, currentMicroA, voltageMv)
+    }
 
     fun snapshot(context: Context): Snapshot {
         val b = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -33,10 +42,16 @@ object ReaderDiagnostics {
         val status = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val temp = (b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
         val pm = context.getSystemService(PowerManager::class.java)
+        val current = runCatching {
+            UsbPower.currentOrNull(context.getSystemService(BatteryManager::class.java).getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW))
+        }.getOrNull()
         return Snapshot(
             if (level >= 0 && scale > 0) level * 100 / scale else -1,
             status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
             temp, pm.isPowerSaveMode, pm.currentThermalStatus,
+            plugged = b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0,
+            currentMicroA = current,
+            voltageMv = b?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1,
         )
     }
 
@@ -55,7 +70,7 @@ object ReaderDiagnostics {
     fun stateText(context: Context): String {
         val s = snapshot(context)
         return "bat ${s.percent}%${if (s.charging) " chg" else ""} ${"%.1f".format(Locale.ROOT, s.tempC)}C " +
-            "thermal=${thermalName(s.thermal)}${if (s.powerSave) " POWERSAVE" else ""}"
+            "thermal=${thermalName(s.thermal)}${if (s.powerSave) " POWERSAVE" else ""} ${s.power}"
     }
 
     fun describe(d: UsbDevice): String {
@@ -89,6 +104,18 @@ object ReaderDiagnostics {
         val devices = usb.deviceList.values.toList()
         out += if (devices.isEmpty()) ReaderCheck("USB devices", "None seen by Android. The reader is not connected or is not recognised.", false)
         else ReaderCheck("USB devices", devices.joinToString("\n") { describe(it) }, devices.any { d -> d.configurationCount > 0 && d.getConfiguration(0).maxPower > 500 })
+
+        // Napájení čtečky: bez nabíječky jede čtečka z baterie telefonu (viz řádky `pwr=batt` v logu níže).
+        out += when {
+            s.plugged != 0 -> ReaderCheck("USB power", "Phone is powered from ${UsbPower.source(s.plugged)} (${s.power}).", false)
+            devices.isEmpty() -> ReaderCheck("USB power", "No reader attached. Phone is on battery (${s.power}).", false)
+            else -> ReaderCheck(
+                "USB power",
+                "Phone is on battery (${s.power}), so the reader is powered by the phone. If it keeps dropping out, compare with a run " +
+                    "while charging through a powered USB-C hub: log lines end with pwr=batt or pwr=AC.",
+                true,
+            )
+        }
 
         val sm = context.getSystemService(StorageManager::class.java)
         val vols = sm.storageVolumes.filter { it.isRemovable }
@@ -141,6 +168,8 @@ object ReaderDiagnostics {
                 "voltage=${battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)} mV, " +
                 "cycles=${safe { battery?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1) }}, " +
                 "capacity=${safe { bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) }} %",
+            "Power now" to "${UsbPower.text(battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0, safe { UsbPower.currentOrNull(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)) }.toLongOrNull(), battery?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1)}, " +
+                "avg current=${safe { UsbPower.currentOrNull(bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE))?.let { "${it / 1000} mA" } }}",
             "Power saving / Doze" to "powersave=${pm.isPowerSaveMode} doze=${pm.isDeviceIdleMode} " +
                 "interactive=${pm.isInteractive}",
             "App standby bucket" to standby,
