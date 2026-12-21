@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TriStateCheckbox
@@ -42,6 +43,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +53,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.state.ToggleableState
@@ -71,14 +75,28 @@ import java.util.concurrent.ConcurrentHashMap
  * (EXIF IFD1 u JPG a RAW, u RAF v jeho vloženém JPEGu), takže se z každého souboru čte jen hlavička
  * a pár desítek KB. U videa se vezme první snímek. Čtení je omezené na pár vláken, ať nezahltí čtečku.
  */
+internal object ThumbView {
+    /** Velké náhledy: 2 vedle sebe (půl šířky obrazovky), větší rozlišení, celý snímek bez ořezu. */
+    var big by mutableStateOf(false)
+
+    /** Automatické vyvážení jasu ([AutoLevels]), ať je vidět, co je na podexponovaných snímcích. */
+    var auto by mutableStateOf(false)
+}
+
 internal object ThumbLoader {
-    private val cache = LruCache<String, ImageBitmap>(400)
+    // Cache podle velikosti v bajtech: velké náhledy jsou několikrát těžší než malé.
+    private val cache = object : LruCache<String, ImageBitmap>(96 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    }
     private val failed = ConcurrentHashMap.newKeySet<String>()
+
+    private fun key(file: SourceFile, big: Boolean, auto: Boolean) =
+        file.relativePath + (if (big) "|b" else "") + (if (auto) "|a" else "")
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dispatcher = Dispatchers.IO.limitedParallelism(3)
 
-    fun cached(file: SourceFile): ImageBitmap? = cache.get(file.relativePath)
+    fun cached(file: SourceFile, big: Boolean = false, auto: Boolean = false): ImageBitmap? = cache.get(key(file, big, auto))
 
     fun clear() {
         cache.evictAll()
@@ -86,22 +104,38 @@ internal object ThumbLoader {
     }
 
     /** `null`, když soubor miniaturu nemá nebo ji nejde přečíst (zobrazí se zástupný obrázek). */
-    suspend fun load(file: SourceFile): ImageBitmap? {
-        cache.get(file.relativePath)?.let { return it }
+    suspend fun load(file: SourceFile, big: Boolean = false, auto: Boolean = false): ImageBitmap? {
+        cache.get(key(file, big, auto))?.let { return it }
         if (file.relativePath in failed) return null
-        val image = withContext(dispatcher) {
-            try { decode(file)?.asImageBitmap() } catch (e: Exception) { null }
+        if (auto) {
+            val plain = load(file, big, false) ?: return null
+            val enhanced = withContext(dispatcher) { enhance(plain) }
+            cache.put(key(file, big, true), enhanced)
+            return enhanced
         }
-        if (image != null) cache.put(file.relativePath, image) else failed += file.relativePath
+        val image = withContext(dispatcher) {
+            try { decode(file, big)?.asImageBitmap() } catch (e: Exception) { null }
+        }
+        if (image != null) cache.put(key(file, big, false), image) else failed += file.relativePath
         return image
     }
 
-    private fun decode(file: SourceFile): Bitmap? {
+    private fun enhance(image: ImageBitmap): ImageBitmap {
+        val src = image.asAndroidBitmap()
+        val out = src.copy(Bitmap.Config.ARGB_8888, true)
+        val px = IntArray(out.width * out.height)
+        out.getPixels(px, 0, out.width, 0, 0, out.width, out.height)
+        AutoLevels.equalize(px)
+        out.setPixels(px, 0, out.width, 0, 0, out.width, out.height)
+        return out.asImageBitmap()
+    }
+
+    private fun decode(file: SourceFile, big: Boolean): Bitmap? {
         val ext = file.extension.lowercase()
         if (Media.isVideo(ext)) return videoFrame(file.source)
         val thumb = ExifReader.thumbnail(file.source)
         if (thumb != null) {
-            val options = BitmapFactory.Options().apply { inSampleSize = if (thumb.jpeg.size > 600_000) 4 else 1 }
+            val options = BitmapFactory.Options().apply { inSampleSize = if (thumb.jpeg.size > 600_000) (if (big) 2 else 4) else 1 }
             BitmapFactory.decodeByteArray(thumb.jpeg, 0, thumb.jpeg.size, options)?.let { return rotate(it, thumb.orientation) }
         }
         if (ext == "jpg" || ext == "jpeg") {
@@ -158,11 +192,21 @@ private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.EN
 /** Kolik náhledů se ukáže u každého dne, než se klepne na „…more“ (méně čtení z karty = rychlejší okno). */
 internal const val PREVIEW_PER_DAY = 6
 
+/** Přepínače náhledů: velké (2 vedle sebe) a automatické vyvážení jasu. */
+@Composable
+internal fun ThumbOptions() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(selected = ThumbView.big, onClick = { ThumbView.big = !ThumbView.big }, label = { Text("Large") })
+        Spacer(Modifier.width(8.dp))
+        FilterChip(selected = ThumbView.auto, onClick = { ThumbView.auto = !ThumbView.auto }, label = { Text("Auto brightness") })
+    }
+}
+
 /** Mřížka náhledů, kterou plní [daySections]. */
 @Composable
 internal fun ThumbGrid(modifier: Modifier, content: LazyGridScope.() -> Unit) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(96.dp),
+        columns = if (ThumbView.big) GridCells.Fixed(2) else GridCells.Adaptive(96.dp),
         modifier = modifier,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -284,6 +328,7 @@ internal fun DayPickerDialog(
                     TextButton(onClick = { checked = allDates }) { Text("All") }
                     TextButton(onClick = { checked = emptySet() }) { Text("None") }
                 }
+                ThumbOptions()
                 ThumbGrid(Modifier.weight(1f).fillMaxWidth()) {
                     daySections(
                         days, limit = PREVIEW_PER_DAY, expanded = expanded,
@@ -328,15 +373,17 @@ private fun DayHeader(day: Day, checked: Boolean?, onToggle: (() -> Unit)?, more
 @Composable
 private fun Thumb(group: PhotoGroup, dimmed: Boolean, onClick: (() -> Unit)?) {
     val file = group.lead
-    var image by remember(file.relativePath) { mutableStateOf(ThumbLoader.cached(file)) }
-    LaunchedEffect(file.relativePath) { if (image == null) image = ThumbLoader.load(file) }
+    val big = ThumbView.big
+    val auto = ThumbView.auto
+    var image by remember(file.relativePath, big, auto) { mutableStateOf(ThumbLoader.cached(file, big, auto)) }
+    LaunchedEffect(file.relativePath, big, auto) { if (image == null) image = ThumbLoader.load(file, big, auto) }
     Box(
         Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .alpha(if (dimmed) 0.35f else 1f)
             .let { if (onClick != null) it.clickable(onClick = onClick) else it },
     ) {
-        image?.let { Image(it, contentDescription = file.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        image?.let { Image(it, contentDescription = file.name, contentScale = if (big) ContentScale.Fit else ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         if (group.isVideo) {
             Icon(
                 Icons.Default.PlayArrow, contentDescription = "Video", tint = Color.White,

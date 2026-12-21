@@ -165,11 +165,14 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `RangeFilter.kt` | Filtr souborů podle data pořízení: **ručně zvolené dny**; (starší výběr „posledních X dnů“ umí služba dál, UI ho nenabízí). |
 | `DayGroups.kt` | Rozdělí soubory po **dnech a položkách** (RAW+JPG dvojice = jedna položka) pro výběr s náhledy. Den určuje stejné pravidlo jako import. |
 | `DayPickerUi.kt` | Okno výběru dnů (**Selected**) s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
+| `AutoLevels.kt` | Automatické vyvážení jasu náhledů (vyrovnání histogramu jasu), jen pro zobrazení. |
 | `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
 **Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **Scope of backup from card/camera** se dvěma tlačítky: **Full** (všechny dny) a **Selected** (výběr dnů). Zvolené tlačítko je zelené se zaškrtnutím; pod nimi je jen celkový počet a velikost vybraných souborů. **Selected** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **Full** ho vrátí na všechny dny. **Selected** zůstane označené i tehdy, když v okně potvrdíš všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
 
 Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
+
+**Velké náhledy a automatický jas.** Nad mřížkou (v **Selected** i v **Preview** dávky) jsou dva přepínače. **Large** zobrazí náhledy po dvou vedle sebe (půl šířky obrazovky), v lepším rozlišení a celé, bez ořezu. **Auto brightness** vyrovná histogram jasu (`AutoLevels.kt`), takže je poznat, co je na záměrně podexponovaných snímcích. Úprava je jen pro zobrazení (miniatura se bere z vloženého JPEGu, originál ani soubor se nemění), barvy se zachovávají a zesílení je omezené, ať se šum nenafoukne.
 
 Aby se okno otevíralo rychle i u karty s mnoha dny, ukáže se u každého dne **prvních 6 náhledů** a zbytek dne se rozbalí klepnutím na **…more** vedle data dne (a zase sbalí přes **Show less**). Zaškrtávátko dne přitom platí pro celý den, ne jen pro viditelné náhledy.
 

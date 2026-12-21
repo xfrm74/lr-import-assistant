@@ -53,6 +53,7 @@ internal fun BatchPreviewDialog(inbox: File, batch: String, onClose: () -> Unit)
                         )
                     }
                 }
+                ThumbOptions()
                 val list = days
                 when {
                     list == null -> Unit
