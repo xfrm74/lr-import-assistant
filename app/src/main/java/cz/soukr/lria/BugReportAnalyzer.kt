@@ -1,50 +1,74 @@
 package cz.soukr.lria
 
-import java.io.File
 import java.io.InputStream
-import java.util.Locale
-import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 /**
- * Projde hlášení chyby z Vývojářských možností (zip, nebo rozbalená složka) a vybere řádky kolem výpadku čtečky:
- * reset USB portu, `Unit Attention`, odhození zařízení jádrem, I/O chyby disku, hlášení `vold`/`io_stats`
- * a z `dumpsys` stav USB a baterie. Čte se po řádcích jako proud, takže velikost souboru (stovky MB) nevadí.
- * Stejný řádek se počítá jednou (dmesg bývá v hlášení víckrát). Nic se nikam neukládá.
+ * Projde hlášení chyby sdílené do appky (zip, nebo prostý text) a vypíše jen to, co k výpadku čtečky stačí:
+ * závěr v několika řádcích, pár prvních a posledních řádků od každého druhu události a stav USB a baterie z `dumpsys`.
+ * Čte se po řádcích jako proud (soubory mají stovky MB). Stejný řádek se počítá jednou (dmesg bývá v hlášení víckrát).
  */
 object BugReportAnalyzer {
-    class Kind(val label: String, val regex: Regex, val keepLast: Boolean = false)
+    class Kind(val label: String, val regex: Regex, val head: Int = 3, val tail: Int = 2)
 
-    val kinds = listOf(
-        Kind("USB reset / disconnect", Regex("""warm reset|usb \d+-[\d.]+: (USB disconnect|reset|device not accepting|device descriptor read)|xhci.*(error|died|halt)""", RegexOption.IGNORE_CASE)),
-        Kind("SCSI Unit Attention / offline", Regex("""Unit Attention|offline or changed|Medium not present|ASC=0x28|sd \d+:\d+:\d+:\d+.*(error|fail|offline)""", RegexOption.IGNORE_CASE)),
-        Kind("I/O error on disk", Regex("""I/O error, dev sd|Buffer I/O error|blk_update_request|\bEIO\b""")),
-        Kind("vold / volume (read-only, fsck, bad removal)", Regex("""vold.*(read-only|ro mount|fsck|corrupt|bad removal|unmount|Failed)|StorageManager.*(read-only|BAD_REMOVAL)""", RegexOption.IGNORE_CASE)),
-        Kind("io_stats of the reader disk (last ones)", Regex("""io_stats: !@ 8,\d+ r"""), keepLast = true),
+    private val kinds = listOf(
+        Kind("USB link reset / disconnect", Regex("""warm reset|usb \d+-[\d.]+: (USB disconnect|reset|device not accepting|device descriptor read)|xhci.*(error|died|halt)""", RegexOption.IGNORE_CASE)),
+        Kind("Disk offline (Unit Attention)", Regex("""Unit Attention|offline or changed|Medium not present|ASC=0x28""", RegexOption.IGNORE_CASE)),
+        Kind("I/O error on disk", Regex("""I/O error, dev sd|Buffer I/O error|\bEIO\b""")),
+        Kind("Volume (bad removal, read-only, fsck)", Regex("""BAD_REMOVAL|read-only|ro mount|fsck.*(fail|error)|corrupt|sgdisk failed""", RegexOption.IGNORE_CASE)),
+        Kind("io_stats of the reader disk", Regex("""io_stats: !@ 8,\d+ r"""), head = 0, tail = 4),
     )
 
     /** Úseky `dumpsys`, z nichž se berou řádky s klíčovými slovy. */
     private class Section(val label: String, val header: String, val keep: Regex, val max: Int)
     private val sections = listOf(
-        Section("dumpsys usb", "DUMP OF SERVICE usb:", Regex("""port|power|role|connected|current|supplied|contaminant|mode|status|sink|source""", RegexOption.IGNORE_CASE), 40),
-        Section("dumpsys battery", "DUMP OF SERVICE battery:", Regex("""powered|status|health|level|voltage|current|charg|temperature|plugged""", RegexOption.IGNORE_CASE), 25),
+        Section("dumpsys usb", "DUMP OF SERVICE usb:", Regex("""port|power|role|connected|current|supplied|mode|sink|source""", RegexOption.IGNORE_CASE), 20),
+        Section("dumpsys battery", "DUMP OF SERVICE battery:", Regex("""powered|status|health|level|voltage|current|charg|plugged""", RegexOption.IGNORE_CASE), 12),
     )
 
+    private val kernelTime = Regex("""\[\s*(\d+\.\d+)\]""")
+    private const val MAX_LINE = 200
+    private const val IGNORE_LONGER = 600   // dlouhé řádky jsou data (base64, csv), ne hlášení jádra
+
     class Result(
-        val file: String, val lines: Int, val hits: Map<String, List<String>>, val counts: Map<String, Int>,
-        val sections: Map<String, List<String>> = emptyMap(),
+        val lines: Int,
+        private val counts: Map<String, Int>,
+        private val shown: Map<String, List<String>>,
+        private val firstLast: Map<String, Pair<String, String>>,
+        private val sections: Map<String, List<String>>,
     ) {
         val total: Int get() = counts.values.sum()
-        fun summary(): String = if (total == 0) "no matching lines" else counts.filter { it.value > 0 }.entries.joinToString(", ") { "${it.value}× ${it.key}" }
+
+        private fun time(line: String) = kernelTime.find(line)?.groupValues?.get(1)?.let { "[$it]" } ?: "?"
+
+        /** Jednořádkový souhrn pro časovou osu. */
+        fun summary(): String = if (total == 0) "no matching lines"
+        else counts.filter { it.value > 0 }.entries.joinToString(", ") { "${it.value}× ${it.key}" }
+
+        /** Závěr: co se stalo a kdy (kernel čas v sekundách od startu systému). */
+        private fun findings(): List<String> = buildList {
+            fun n(label: String) = counts[label] ?: 0
+            fun span(label: String) = firstLast[label]?.let { (f, l) -> if (f == l) "at ${time(f)}" else "from ${time(f)} to ${time(l)}" }.orEmpty()
+            val usb = kinds[0].label; val off = kinds[1].label; val io = kinds[2].label; val vol = kinds[3].label
+            add(if (n(usb) > 0) "USB link: ${n(usb)} reset/disconnect lines ${span(usb)}" else "USB link: no reset or disconnect in the log")
+            add(if (n(off) > 0) "Disk went offline: ${n(off)} lines ${span(off)}" else "Disk offline: not seen")
+            add(if (n(io) > 0) "I/O errors on the disk: ${n(io)} ${span(io)}" else "I/O errors on the disk: none")
+            add(if (n(vol) > 0) "Volume events: ${n(vol)} (bad removal, read-only, fsck)" else "Volume events: none")
+        }
+
         fun text(): String = buildString {
-            appendLine("Bug report: $file ($lines lines scanned)")
-            appendLine(summary() + " (each distinct line counted once)")
+            appendLine("Bug report ($lines lines scanned; each distinct line counted once; times are kernel seconds since boot)")
+            findings().forEach { appendLine("• $it") }
             for (k in kinds) {
-                val h = hits[k.label].orEmpty()
+                val h = shown[k.label].orEmpty()
                 if (h.isEmpty()) continue
+                val omitted = (counts[k.label] ?: 0) - h.size
                 appendLine()
-                appendLine("== ${k.label} (${counts[k.label]} lines${if (h.size < (counts[k.label] ?: 0)) ", showing ${if (k.keepLast) "last" else "first"} ${h.size}" else ""})")
-                h.forEach { appendLine(it) }
+                appendLine("== ${k.label}")
+                val headN = minOf(k.head, h.size)
+                h.take(headN).forEach { appendLine(it) }
+                if (omitted > 0) appendLine("… $omitted more …")
+                h.drop(headN).forEach { appendLine(it) }
             }
             for ((name, l) in sections) {
                 if (l.isEmpty()) continue
@@ -55,15 +79,13 @@ object BugReportAnalyzer {
         }
     }
 
-    private const val MAX_PER_KIND = 40
-    private const val MAX_LINE = 240
-    private const val IGNORE_LONGER = 600   // dlouhé řádky jsou data (base64, csv), ne hlášení jádra
-
-    /** Hledání v řádcích; [file] je jen název do výpisu. */
-    fun scan(file: String, lines: Sequence<String>): Result {
-        val hits = kinds.associate { it.label to ArrayDeque<String>() }
+    /** Hledání v řádcích. */
+    fun scan(lines: Sequence<String>): Result {
+        val head = kinds.associate { it.label to ArrayList<String>() }
+        val tail = kinds.associate { it.label to ArrayDeque<String>() }
         val seen = kinds.associate { it.label to HashSet<String>() }
         val counts = kinds.associate { it.label to 0 }.toMutableMap()
+        val first = HashMap<String, String>(); val last = HashMap<String, String>()
         val found = sections.associate { it.label to ArrayList<String>() }
         var active: Section? = null
         var captured = 0
@@ -83,23 +105,25 @@ object BugReportAnalyzer {
                 val line = raw.trim().take(MAX_LINE)
                 if (!seen.getValue(k.label).add(line)) break
                 counts[k.label] = counts.getValue(k.label) + 1
-                val q = hits.getValue(k.label)
-                if (k.keepLast) { q.addLast(line); if (q.size > MAX_PER_KIND) q.removeFirst() }
-                else if (q.size < MAX_PER_KIND) q.addLast(line)
+                first.putIfAbsent(k.label, line); last[k.label] = line
+                val h = head.getValue(k.label)
+                if (h.size < k.head) h.add(line)
+                else { val t = tail.getValue(k.label); t.addLast(line); if (t.size > k.tail) t.removeFirst() }
                 break
             }
         }
-        return Result(file, n, hits.mapValues { it.value.toList() }, counts, found)
+        val shown = kinds.associate { it.label to head.getValue(it.label) + tail.getValue(it.label) }
+        return Result(n, counts, shown, kinds.mapNotNull { k -> first[k.label]?.let { k.label to (it to last.getValue(k.label)) } }.toMap(), found)
     }
 
     /** Zip se hlášením (všechny textové soubory v něm), nebo prostý text. */
-    fun analyse(name: String, input: InputStream): Result {
+    fun analyse(input: InputStream): Result {
         val buffered = input.buffered()
         buffered.mark(4)
         val magic = ByteArray(2).also { buffered.read(it) }
         buffered.reset()
         val isZip = magic[0] == 'P'.code.toByte() && magic[1] == 'K'.code.toByte()
-        if (!isZip) return buffered.reader().useLines { scan(name, it) }
+        if (!isZip) return buffered.reader().useLines { scan(it) }
         val zip = ZipInputStream(buffered)
         val merged = sequence {
             while (true) {
@@ -109,54 +133,6 @@ object BugReportAnalyzer {
                 while (true) yield(r.readLine() ?: break)
             }
         }
-        return scan(name, merged)
-    }
-
-    /** Nalezené hlášení: zip, složka s rozbaleným hlášením, nebo samotný txt přímo v kořeni. */
-    class Candidate(val file: File, val label: String, val modified: Long)
-
-    private fun isReportName(f: File): Boolean {
-        val n = f.name.lowercase(Locale.ROOT)
-        return f.isFile && n.endsWith(".txt") && (n.startsWith("bugreport") || n.startsWith("dumpstate"))
-    }
-
-    private fun zipHasReport(f: File): Boolean = try {
-        ZipFile(f).use { z -> z.entries().asSequence().any { e ->
-            val n = e.name.substringAfterLast('/').lowercase(Locale.ROOT)
-            !e.isDirectory && n.endsWith(".txt") && (n.startsWith("bugreport") || n.startsWith("dumpstate"))
-        } }
-    } catch (_: Exception) { false }
-
-    /**
-     * Hlášení chyby v [root] a podsložkách (nejnovější první). Pozná je podle obsahu, ne podle názvu složky: složka je
-     * hlášení, když v ní leží `bugreport*.txt` nebo `dumpstate*.txt`; zip, když takový soubor obsahuje (název se může
-     * po sdílení změnit, např. `DOC-20261221-WA0001`).
-     */
-    fun list(root: File, maxDepth: Int = 6): List<Candidate> {
-        val out = ArrayList<Candidate>()
-        fun visit(dir: File, depth: Int) {
-            val children = dir.listFiles()?.sortedBy { it.name } ?: return
-            if (dir != root && children.any { isReportName(it) }) {
-                out += Candidate(dir, dir.relativeTo(root).path + "/", children.filter { isReportName(it) }.maxOf { it.lastModified() })
-                return
-            }
-            for (c in children) when {
-                c.isDirectory && depth < maxDepth -> visit(c, depth + 1)
-                c.isFile && c.name.lowercase(Locale.ROOT).endsWith(".zip") && zipHasReport(c) -> out += Candidate(c, c.relativeTo(root).path, c.lastModified())
-                dir == root && isReportName(c) -> out += Candidate(c, c.relativeTo(root).path, c.lastModified())
-            }
-        }
-        visit(root, 0)
-        return out.sortedByDescending { it.modified }
-    }
-
-    /** Projde vybrané hlášení: zip celý, složku se všemi `.txt` včetně podsložek, nebo jeden soubor. */
-    fun analyse(c: Candidate): Result = when {
-        c.file.isDirectory -> {
-            val files = c.file.walkTopDown().maxDepth(8).filter { it.isFile && it.name.endsWith(".txt") }.sortedBy { it.path }.toList()
-            val merged = sequence { for (t in files) t.bufferedReader().use { r -> while (true) yield(r.readLine() ?: break) } }
-            scan("${c.label} (${files.size} files)", merged)
-        }
-        else -> c.file.inputStream().use { analyse(c.label, it) }
+        return scan(merged)
     }
 }

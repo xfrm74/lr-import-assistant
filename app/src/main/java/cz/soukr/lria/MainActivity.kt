@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
         Thread {
             Session.incomingReport = try {
                 val name = uri.lastPathSegment?.substringAfterLast('/') ?: "shared bug report"
-                val r = app.contentResolver.openInputStream(uri)!!.use { BugReportAnalyzer.analyse(name, it) }
+                val r = app.contentResolver.openInputStream(uri)!!.use { BugReportAnalyzer.analyse(it) }
                 ReaderEvents.log(app, "bug report analysed: $name: ${r.summary()}")
                 val text = r.text()
                 val copied = runCatching {
