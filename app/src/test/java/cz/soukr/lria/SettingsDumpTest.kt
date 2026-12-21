@@ -13,6 +13,7 @@ class SettingsDumpTest {
         SettingsDump.Entry("system", "screen_brightness", "120"),
         SettingsDump.Entry("global", "device_name", "Martinův telefon"),
         SettingsDump.Entry("system", "sem_usb_note", "a\nb"),
+        SettingsDump.Entry("secure", "auto_blocker_enabled", "1"),
     )
 
     @Test fun sensitiveKeysNeverShown() {
@@ -21,6 +22,7 @@ class SettingsDumpTest {
         assertFalse(all.contains("abcd"))
         assertFalse(all.contains("Martinův"))
         assertTrue(all.contains("[global] usb_mass_storage_enabled=1"))
+        assertTrue(all.contains("auto_blocker_enabled=1"))
     }
 
     @Test fun relevantFilterKeepsUsbAndPower() {
@@ -33,7 +35,7 @@ class SettingsDumpTest {
     @Test fun sortedAndCounted() {
         val out = SettingsDump.format("hdr", entries, onlyRelevant = false)
         assertTrue(out.indexOf("[global] adb_enabled") < out.indexOf("[global] usb_mass"))
-        assertTrue(out.contains("of 7 readable keys"))
+        assertTrue(out.contains("of 8 readable keys"))
         assertTrue(out.startsWith("hdr\n"))
     }
 

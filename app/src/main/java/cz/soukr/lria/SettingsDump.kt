@@ -13,15 +13,16 @@ import android.provider.Settings
 object SettingsDump {
     /** Klíč, jehož hodnotu nikdy nevypisujeme (osobní nebo tajná data). */
     private val SENSITIVE = Regex(
-        "password|passwd|token|secret|key|account|android_id|address|ssid|bssid|mac|imei|imsi|serial|" +
-            "phone|number|email|name|location|pin|lock|credential|cookie|session|uuid|wifi|bluetooth|nfc_payment|device_id|cert",
+        "password|passwd|token|secret|credential|cookie|android_id|ssid|imei|imsi|serial|e_?mail|account|" +
+            "(^|_)key($|_)|(device|bluetooth|user|owner|host|phone|wifi)_?(name|number|address|id)|mac_address|" +
+            "bluetooth_address|location|wifi_|cert|uuid|session_id",
         RegexOption.IGNORE_CASE,
     )
 
     /** Klíče týkající se USB, napájení a baterie (zkrácený výpis). */
     private val RELEVANT = Regex(
         "usb|otg|charg|power|battery|batt|adb|storage|mass|thermal|typec|vbus|host|sem_|dex|doze|standby|sleep|" +
-            "development|stay_on|wireless|protect",
+            "development|stay_on|wireless|protect|block|restrict|accessory|ums",
         RegexOption.IGNORE_CASE,
     )
 
