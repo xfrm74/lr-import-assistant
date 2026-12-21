@@ -49,7 +49,7 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
 - Podle modelu určí **slug** (`a7c`, `d750`, `x100f`, `d90`, `g9`…). Neznámý model se zeptá jednou a pamatuje si odpověď.
 - **Zkopíruje** soubory z karty do telefonu pod novým názvem.
 - **Přeskočí to, co už uložilo dřív** (i po výměně karty nebo po smazání souborů z inboxu).
-- Umí uložit jen **vybrané dny** podle náhledů (tlačítko **Choose days…**, viz níže), případně **všechno znovu** (úplný backup).
+- Umí uložit jen **vybrané dny** podle náhledů (tlačítko **Selected**, viz níže), případně **všechno znovu** (úplný backup).
 - Ukazuje **průběh, rychlost a odhad zbývajícího času**, **zaplněnost telefonu** (od 80 % oranžově, od 90 % červeně) a po dokončení řekne, že **kartu můžete bezpečně vyjmout**.
 - Vede **log importu** (která karta, odkud, kam, kontrolní součet, stav) a log chyb.
 
@@ -164,10 +164,10 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `ImportPlanner.kt` | Pro každý soubor spočítá **nový název**. Řeší **dvojice RAW+JPG** (stejný čas), chybějící slug a model. Vrací buď název, nebo důvod, proč soubor nejde importovat. |
 | `RangeFilter.kt` | Filtr souborů podle data pořízení: **ručně zvolené dny**; (starší výběr „posledních X dnů“ umí služba dál, UI ho nenabízí). |
 | `DayGroups.kt` | Rozdělí soubory po **dnech a položkách** (RAW+JPG dvojice = jedna položka) pro výběr s náhledy. Den určuje stejné pravidlo jako import. |
-| `DayPickerUi.kt` | Okno **Choose days…** s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
+| `DayPickerUi.kt` | Okno výběru dnů (**Selected**) s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
 | `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
-**Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je řádek **Days** s tlačítkem „Choose days…“ a souhrnem (všechny dny, nebo kolik jich je zvoleno). Tlačítko otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **All** vedle souhrnu ho vrátí na všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
+**Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **Scope of backup from card/camera** se dvěma tlačítky: **Full** (všechny dny) a **Selected** (výběr dnů). Zvolené tlačítko je zelené se zaškrtnutím; pod ním je souhrn (všechny dny, nebo kolik jich je zvoleno). **Selected** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **Full** ho vrátí na všechny dny (stejně dopadne, když v okně zvolíš všechny dny). Dřívější čipy „posledních X dnů“ appka už nenabízí.
 
 Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
 

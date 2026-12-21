@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -488,16 +491,17 @@ class MainActivity : ComponentActivity() {
         val picked = activeDays(prep)
         val allDays = remember(prep) { prep.leadTimes.values.map { it.toLocalDate() }.toSet().size }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Days", style = MaterialTheme.typography.labelLarge)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                OutlinedButton(onClick = { Session.pickDays = true }) { Text("Choose days…") }
-                Text(
-                    if (picked == null) "All $allDays days · ${Fmt.num(prep.scan.files.size)} files"
-                    else "${RangeFilter.describeDays(picked.size)} of $allDays · ${Fmt.num(selected(prep).size)} files",
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
-                )
-                if (picked != null) TextButton(onClick = { Session.pickedDays = null }) { Text("All") }
+            Text("Scope of backup from card/camera", style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScopeButton("Full", selected = picked == null, modifier = Modifier.weight(1f)) { Session.pickedDays = null }
+                // „Selected" otevře výběr dnů s náhledy; označené je, dokud je zvolená jen část dnů.
+                ScopeButton("Selected", selected = picked != null, modifier = Modifier.weight(1f)) { Session.pickDays = true }
             }
+            Text(
+                if (picked == null) "All $allDays days · ${Fmt.num(prep.scan.files.size)} files"
+                else "${RangeFilter.describeDays(picked.size)} of $allDays · ${Fmt.num(selected(prep).size)} files",
+                style = MaterialTheme.typography.bodyMedium,
+            )
             val outside = prep.scan.files.size - selected(prep).size
             if (outside > 0) {
                 Text(
@@ -505,6 +509,24 @@ class MainActivity : ComponentActivity() {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+
+    /** Přepínač rozsahu zálohy: zvolený je zelený se zaškrtnutím, druhý jen s okrajem. */
+    @Composable
+    private fun ScopeButton(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+        if (selected) {
+            val ok = LocalSuccess.current
+            Button(
+                onClick = onClick, modifier = modifier,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = ok.container, contentColor = ok.onContainer),
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(label)
+            }
+        } else {
+            OutlinedButton(onClick = onClick, modifier = modifier) { Text(label) }
         }
     }
 
