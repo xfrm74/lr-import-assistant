@@ -75,6 +75,10 @@ class ImportService : Service() {
             metas = job.files.indices.associate { files[it] to job.metas.getValue(job.files[it]) }
         }
         val allPlanned = ImportPlanner.plan(files, store::slugFor) { metas.getValue(it) }
+        if (job.repeatTest) {
+            repeatTest(job, allPlanned.filter { RangeFilter.within(RangeFilter.cutoff(job.sinceDays), it.capturedAt) })
+            return
+        }
         // Jen zvolený rozsah dnů; ostatní soubory se nechají na kartě a nehlásí se jako chyby.
         val cutoff = RangeFilter.cutoff(job.sinceDays)
         val planned = allPlanned.filter { RangeFilter.within(cutoff, it.capturedAt) }
@@ -190,6 +194,88 @@ class ImportService : Service() {
         ReaderEvents.log(this, "MISMATCH $text")
     }
 
+    /**
+     * Zkouška importu: stejné čtení, kopírování i kontrola jako při ukládání, ale pořád dokola, dokud se nezastaví.
+     * Každá kopie se po kontrole hned smaže, do inboxu ani logu se nic nezapíše. Od druhého kola se obsah
+     * porovnává s prvním, takže se pozná, jestli po výpadku čtečky nepřišla jiná data. Slouží k ověření,
+     * že čtečka vydrží dlouhé čtení.
+     */
+    private fun repeatTest(job: ImportJob, planned: List<PlannedFile>) {
+        fun note(text: String) = ReaderEvents.log(this, "import test: $text")
+        fun end(outcome: Outcome, copied: Int, failed: Int, message: String? = null) = publish(ImportProgress(
+            Phase.FINISHED, result = ImportResult(
+                outcome, null, copied, 0, 0, failed, copied + failed, message = message,
+                cardUuid = job.cardUuid, cardName = job.cardName,
+            ),
+        ))
+        val dir = java.io.File(cacheDir, "import-test")
+        val expected = HashMap<String, Long>()
+        val started = System.currentTimeMillis()
+        var reported = started
+        var bytes = 0L
+        var copied = 0
+        var failed = 0
+        var different = 0
+        var round = 0
+        var consecutive = 0
+        val total = ImportSpeed()
+        var current = ImportSpeed()
+        fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, " +
+            "$mismatches bad reads, " + total.describe()
+        note("started, ${planned.size} files per round")
+        try {
+            while (!ImportState.stopRequested && !ImportState.cancelRequested && consecutive < TEST_MAX_FAILURES) {
+                round++
+                val before = copied
+                current = ImportSpeed()
+                for ((i, p) in planned.withIndex()) {
+                    if (ImportState.stopRequested || ImportState.cancelRequested || consecutive >= TEST_MAX_FAILURES) break
+                    dir.deleteRecursively()
+                    val log = MemoryImportLog()
+                    val importer = Importer(dir, log, onMismatch = ::mismatch, onTiming = { size, copy, check ->
+                        total.add(size, copy, check)
+                        current.add(size, copy, check)
+                    })
+                    publish(ImportProgress(
+                        Phase.COPYING, i + 1, planned.size, current = "Test round $round: ${p.source.name}", copyStartedAt = started,
+                    ))
+                    val candidate = importer.analyze(p)
+                    val res = importer.copy(job.cardUuid, "batch", candidate, cancelled = { ImportState.cancelRequested }) { n ->
+                        if (n > 0) bytes += n
+                    }
+                    if (res == ImportOutcome.Copied) {
+                        copied++
+                        consecutive = 0
+                        val crc = log.entries.last().crc ?: 0
+                        val first = expected.getOrPut(p.source.relativePath) { crc }
+                        if (first != crc) { different++; note("DIFFERENT data in ${p.source.relativePath}, round $round") }
+                    } else if (res is ImportOutcome.Failed) {
+                        failed++
+                        consecutive++
+                        note("FAILED ${p.source.relativePath}: ${res.reason}")
+                    }
+                    if (System.currentTimeMillis() - reported >= 5 * 60_000L) {
+                        reported = System.currentTimeMillis()
+                        note("still running, ${summary()}")
+                    }
+                }
+                if (copied > before) {
+                    note("round $round done: ${copied - before} files, ${current.describe()}, " +
+                        "$failed failed, $different differences in total")
+                }
+                // Celé kolo bez jediné kopie: opakovat by jen plnilo časovou osu.
+                if (copied == before && !ImportState.stopRequested) break
+            }
+        } catch (_: CancellationException) {
+            // zrušeno systémem, jde se rovnou na souhrn
+        } finally {
+            dir.deleteRecursively()
+        }
+        if (consecutive >= TEST_MAX_FAILURES) note("$consecutive files in a row failed, the card is not readable")
+        note("stopped after ${(System.currentTimeMillis() - started) / 60_000} min, ${summary()}")
+        end(if (consecutive >= TEST_MAX_FAILURES) Outcome.CARD_PROBLEM else Outcome.STOPPED, copied, failed)
+    }
+
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
     private var cardGone = false
 
@@ -264,5 +350,6 @@ class ImportService : Service() {
         const val NOTIF_ID = 1001
         const val MARGIN = 200L * 1024 * 1024
         const val CARD_WAIT_MS = 300_000L
+        const val TEST_MAX_FAILURES = 3
     }
 }

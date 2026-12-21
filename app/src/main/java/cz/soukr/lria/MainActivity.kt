@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
     private val slugStore by lazy { SlugStore(PrefsStore(this)) }
 
     private var pendingForce = false
+    private var pendingRepeat = false
 
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -273,6 +274,10 @@ class MainActivity : ComponentActivity() {
                     DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
                     if (!importing) {
                         DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
+                        DropdownMenuItem(
+                            text = { Text("Repeat import (test)") }, enabled = ready,
+                            onClick = { menu = false; onSaveClicked(force = true, repeat = true) },
+                        )
                         HorizontalDivider()
                         DropdownMenuItem(
                             text = { Text("Forget card", color = MaterialTheme.colorScheme.error) },
@@ -1161,8 +1166,9 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- uložení
 
-    private fun onSaveClicked(force: Boolean) {
+    private fun onSaveClicked(force: Boolean, repeat: Boolean = false) {
         pendingForce = force
+        pendingRepeat = repeat
         val prep = prepared ?: return
         // Karta mohla mezitím zmizet (vyjmutá, čtečka ztratila spojení) a v paměti zůstala stará příprava.
         busy = Busy("Checking the card…")
@@ -1258,6 +1264,7 @@ class MainActivity : ComponentActivity() {
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
+            repeatTest = pendingRepeat,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)
