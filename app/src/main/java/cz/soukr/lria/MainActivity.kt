@@ -490,7 +490,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun RangeRow(prep: Prepared) {
         val picked = activeDays(prep)
-        val allDays = remember(prep) { prep.leadTimes.values.map { it.toLocalDate() }.toSet().size }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Scope of backup from card/camera", style = MaterialTheme.typography.labelLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -498,19 +497,12 @@ class MainActivity : ComponentActivity() {
                 // „Selected" otevře výběr dnů s náhledy; označené je, dokud je zvolená jen část dnů.
                 ScopeButton("Selected", selected = picked != null, modifier = Modifier.weight(1f)) { Session.pickDays = true }
             }
+            // Jen celkový počet a velikost vybraných souborů (podrobnosti o dnech jsou v okně výběru).
+            val chosen = selected(prep)
             Text(
-                if (picked == null) "All $allDays days · ${Fmt.num(prep.scan.files.size)} files"
-                else if (picked.size >= allDays) "All $allDays days selected · ${Fmt.num(selected(prep).size)} files"
-                else "${RangeFilter.describeDays(picked.size)} of $allDays · ${Fmt.num(selected(prep).size)} files",
+                "${Fmt.num(chosen.size)} files · ${Bytes.format(chosen.sumOf { it.key.size })}",
                 style = MaterialTheme.typography.bodyMedium,
             )
-            val outside = prep.scan.files.size - selected(prep).size
-            if (outside > 0) {
-                Text(
-                    "${Fmt.num(outside)} files from the other days stay on the card.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
         }
     }
 
