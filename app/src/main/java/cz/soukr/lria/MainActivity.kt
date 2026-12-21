@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
                     if (!importing) {
                         DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
                         DropdownMenuItem(
-                            text = { Text("Repeat import (test)") }, enabled = ready,
+                            text = { Text("Testovací import") }, enabled = ready,
                             onClick = { menu = false; Session.repeatTestDialog = true },
                         )
                         HorizontalDivider()
@@ -797,7 +797,7 @@ class MainActivity : ComponentActivity() {
     private fun RepeatTestDialog() {
         AlertDialog(
             onDismissRequest = { Session.repeatTestDialog = false },
-            title = { Text("Repeat import (test)") },
+            title = { Text("Testovací import") },
             text = {
                 Column {
                     Text(
