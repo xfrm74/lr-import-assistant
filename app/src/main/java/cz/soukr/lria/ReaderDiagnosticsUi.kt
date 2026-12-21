@@ -121,8 +121,9 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
-                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }, modifier = Modifier.weight(1f)) { Text("Battery settings") }
+                    // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, modifier = Modifier.weight(1f)) { Text("App settings") }
                 val clipboard = androidx.compose.ui.platform.LocalClipboard.current
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 Button(onClick = {
