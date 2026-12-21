@@ -72,6 +72,23 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
         }
     }
     var report by remember { mutableStateOf<String?>(null) }
+    var candidates by remember { mutableStateOf<List<BugReportAnalyzer.Candidate>?>(null) }
+    fun analyseCandidate(c: BugReportAnalyzer.Candidate) {
+        candidates = null
+        report = "Analysing ${c.label} …"
+        Thread {
+            report = try {
+                val r = BugReportAnalyzer.analyse(c)
+                ReaderEvents.log(context, "bug report analysed: ${c.label}: ${r.summary()}")
+                val text = r.text()
+                context.getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("bug report", text))
+                "Copied to clipboard.\n\n$text"
+            } catch (e: Exception) {
+                "Could not read the bug report: ${CardProbe.causeChain(e)}"
+            }
+        }.start()
+    }
     val pickReport = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
@@ -126,6 +143,24 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     Text(events[i], style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(vertical = 2.dp))
                 }
             }
+            candidates?.let { list ->
+                val fmt = remember { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT) }
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { candidates = null },
+                    title = { Text("Bug reports in Downloads") },
+                    text = {
+                        LazyColumn {
+                            items(list.size) { i ->
+                                val c = list[i]
+                                TextButton(onClick = { analyseCandidate(c) }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("${c.label}\n${fmt.format(java.util.Date(c.modified))}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { candidates = null }) { Text("Cancel") } },
+                )
+            }
             report?.let { text ->
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { report = null },
@@ -143,18 +178,14 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
-                    report = "Looking for the newest bug report in Downloads…"
+                    report = "Looking for bug reports in Downloads…"
                     Thread {
-                        report = try {
-                            val root = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
-                            val r = BugReportAnalyzer.analyseLatest(root)
-                            if (r == null) "No bug report (bugreport*/dumpstate* .zip or .txt) found in Downloads or its subfolders."
-                            else { ReaderEvents.log(context, "bug report analysed: ${r.file}: ${r.summary()}"); r.text() }
-                        } catch (e: Exception) {
-                            "Could not read Downloads: ${CardProbe.causeChain(e)}"
-                        }
+                        val root = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                        val found = try { BugReportAnalyzer.list(root) } catch (_: Exception) { emptyList() }
+                        if (found.isEmpty()) report = "No bug report (a folder or zip with bugreport*/dumpstate* .txt) found in Downloads or its subfolders."
+                        else { report = null; candidates = found }
                     }.start()
-                }, modifier = Modifier.weight(1f)) { Text("Latest from Downloads") }
+                }, modifier = Modifier.weight(1f)) { Text("Bug reports in Downloads") }
                 TextButton(onClick = { pickReport.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("Pick bug report") }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
