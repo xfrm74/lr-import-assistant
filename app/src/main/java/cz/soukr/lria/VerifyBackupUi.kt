@@ -54,6 +54,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
     val log = remember { SqliteImportLog.get(context) }
     var batches by remember { mutableStateOf<List<VerifyBatch>?>(null) }
     var picked by remember { mutableStateOf<String?>(null) }
+    var previewBatch by remember { mutableStateOf<String?>(null) }
     var running by remember { mutableStateOf(false) }
     var progress by remember { mutableFloatStateOf(0f) }
     var report by remember { mutableStateOf<BatchVerifier.Report?>(null) }
@@ -66,6 +67,8 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
     LaunchedEffect(Unit) { sheetState.expand() }
 
     fun close() { stop.set(true); onClose() }
+
+    previewBatch?.let { BatchPreviewDialog(inbox, it) { previewBatch = null } }
 
     ModalBottomSheet(onDismissRequest = { close() }, sheetState = sheetState) {
         Column(
@@ -94,7 +97,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = picked == b.batch, onClick = null)
-                            Column(Modifier.padding(start = 12.dp)) {
+                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
                                 Text(RemoteBackup.prettyName(b.batch), style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     "${b.batch} · ${Fmt.num(b.files)} files · ${Bytes.format(b.bytes)}",
@@ -102,6 +105,11 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            // Náhled celé zálohované složky z telefonu (bez čtení karty).
+                            TextButton(
+                                onClick = { previewBatch = b.batch },
+                                enabled = !running && File(inbox, b.batch).isDirectory,
+                            ) { Text("Preview") }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }

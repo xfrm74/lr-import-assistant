@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
@@ -150,6 +151,57 @@ internal object ThumbLoader {
 
 private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
 
+/** Kolik náhledů se ukáže u každého dne, než se klepne na „…more“ (méně čtení z karty = rychlejší okno). */
+internal const val PREVIEW_PER_DAY = 6
+
+/** Mřížka náhledů, kterou plní [daySections]. */
+@Composable
+internal fun ThumbGrid(modifier: Modifier, content: LazyGridScope.() -> Unit) {
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(96.dp),
+        modifier = modifier,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content,
+    )
+}
+
+/**
+ * Dny s náhledy v mřížce: záhlaví dne a prvních [limit] položek (`null` = všechny); zbytek dne se
+ * rozbalí klepnutím na „…more" ([expanded] a [onExpand] drží okno, aby stav přežil posun mřížky).
+ * Se [checked] a [onToggle] je u dne zaškrtávátko a klepnutí na náhled přepne den; bez nich je přehled
+ * jen k prohlížení. Každý náhled je vlastní položka mřížky, takže se načítají jen ty na obrazovce.
+ */
+internal fun LazyGridScope.daySections(
+    days: List<Day>,
+    limit: Int?,
+    expanded: Set<LocalDate> = emptySet(),
+    onExpand: (LocalDate) -> Unit = {},
+    checked: Set<LocalDate>? = null,
+    onToggle: ((LocalDate) -> Unit)? = null,
+) {
+    days.forEach { day ->
+        item(key = "day-${day.date}", span = { GridItemSpan(maxLineSpan) }) {
+            DayHeader(day, checked?.let { day.date in it }, onToggle?.let { t -> { t(day.date) } })
+        }
+        val open = limit == null || day.date in expanded
+        val shown = if (open) day.groups else day.groups.take(limit!!)
+        val dimmed = checked != null && day.date !in checked
+        items(shown, key = { it.lead.relativePath }) { group ->
+            Thumb(group, dimmed, onToggle?.let { t -> { t(day.date) } })
+        }
+        val hidden = day.groups.size - shown.size
+        if (hidden > 0 || (limit != null && open && day.groups.size > limit)) {
+            item(key = "day-${day.date}-more", span = { GridItemSpan(maxLineSpan) }) {
+                TextButton(onClick = { onExpand(day.date) }) {
+                    Text(if (hidden > 0) "…more (${Fmt.num(hidden)})" else "Show less")
+                }
+            }
+        }
+    }
+}
+
 /**
  * Výběr dnů s náhledy, podobně jako importní okno Lightroomu: fotky po dnech (nejnovější nahoře),
  * u každého dne zaškrtávátko, nahoře „All" a „None". Klepnutí na náhled přepne celý jeho den.
@@ -165,6 +217,7 @@ internal fun DayPickerDialog(
     val days = remember(prep) { DayGroups.build(prep.metas) }
     val allDates = remember(days) { days.map { it.date }.toSet() }
     var checked by remember(prep) { mutableStateOf(initial?.intersect(allDates) ?: allDates) }
+    var expanded by remember(prep) { mutableStateOf(emptySet<LocalDate>()) }
     DisposableEffect(prep) { onDispose { ThumbLoader.clear() } }
 
     fun toggle(date: LocalDate) {
@@ -190,21 +243,12 @@ internal fun DayPickerDialog(
                     TextButton(onClick = { checked = allDates }) { Text("All") }
                     TextButton(onClick = { checked = emptySet() }) { Text("None") }
                 }
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(96.dp),
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    days.forEach { day ->
-                        item(key = "day-${day.date}", span = { GridItemSpan(maxLineSpan) }) {
-                            DayHeader(day, day.date in checked) { toggle(day.date) }
-                        }
-                        items(day.groups, key = { it.lead.relativePath }) { group ->
-                            Thumb(group, dimmed = day.date !in checked) { toggle(day.date) }
-                        }
-                    }
+                ThumbGrid(Modifier.weight(1f).fillMaxWidth()) {
+                    daySections(
+                        days, limit = PREVIEW_PER_DAY, expanded = expanded,
+                        onExpand = { expanded = if (it in expanded) expanded - it else expanded + it },
+                        checked = checked, onToggle = ::toggle,
+                    )
                 }
                 Button(
                     onClick = { onApply(checked, checked == allDates) },
@@ -222,13 +266,13 @@ internal fun DayPickerDialog(
 }
 
 @Composable
-private fun DayHeader(day: Day, checked: Boolean, onToggle: () -> Unit) {
+private fun DayHeader(day: Day, checked: Boolean?, onToggle: (() -> Unit)?) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(top = 8.dp, bottom = 2.dp),
+        Modifier.fillMaxWidth().let { if (onToggle != null) it.clickable(onClick = onToggle) else it }.padding(top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
-        Column {
+        if (checked != null) Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+        Column(Modifier.padding(start = if (checked == null) 8.dp else 0.dp)) {
             Text(day.date.format(DAY_FORMAT), style = MaterialTheme.typography.titleSmall)
             Text(
                 "${Fmt.num(day.fileCount)} files · ${Bytes.format(day.bytes)}",
@@ -239,7 +283,7 @@ private fun DayHeader(day: Day, checked: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun Thumb(group: PhotoGroup, dimmed: Boolean, onClick: () -> Unit) {
+private fun Thumb(group: PhotoGroup, dimmed: Boolean, onClick: (() -> Unit)?) {
     val file = group.lead
     var image by remember(file.relativePath) { mutableStateOf(ThumbLoader.cached(file)) }
     LaunchedEffect(file.relativePath) { if (image == null) image = ThumbLoader.load(file) }
@@ -247,7 +291,7 @@ private fun Thumb(group: PhotoGroup, dimmed: Boolean, onClick: () -> Unit) {
         Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .alpha(if (dimmed) 0.35f else 1f)
-            .clickable(onClick = onClick),
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it },
     ) {
         image?.let { Image(it, contentDescription = file.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         if (group.isVideo) {

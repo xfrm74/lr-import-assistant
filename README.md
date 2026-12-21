@@ -165,10 +165,15 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `RangeFilter.kt` | Výběr **posledních X dnů** (kalendářní dny, podle data pořízení) nebo **ručně zvolených dnů**; ruční výběr má přednost. |
 | `DayGroups.kt` | Rozdělí soubory po **dnech a položkách** (RAW+JPG dvojice = jedna položka) pro výběr s náhledy. Den určuje stejné pravidlo jako import. |
 | `DayPickerUi.kt` | Okno **Pick days…** s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
+| `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
 **Výběr dnů s náhledy (Pick days…).** Čip „Pick days…“ vedle rozsahu (All, Today, 3 d, 7 d, 30 d) otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká) a klepnutí na kterýkoli rozsah ho zruší. Vybrat všechny dny je totéž co rozsah All.
 
 Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
+
+Aby se okno otevíralo rychle i u karty s mnoha dny, ukáže se u každého dne **prvních 6 náhledů** a zbytek dne se rozbalí klepnutím na **…more** (a zase sbalí přes **Show less**). Zaškrtávátko dne přitom platí pro celý den, ne jen pro viditelné náhledy.
+
+**Náhled zálohované složky.** V menu **Verify backup** je u každé dávky tlačítko **Preview**: ukáže celou složku dávky v `lria-inbox` po dnech (bez omezení počtu náhledů, soubory jsou v telefonu, takže se čtou rychle). Jen prohlížení, karta se nečte a nic se nemění.
 
 ### Kopírování a log
 
