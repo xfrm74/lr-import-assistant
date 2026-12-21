@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
                 val r = app.contentResolver.openInputStream(uri)!!.use { BugReportAnalyzer.analyse(it) }
                 ReaderEvents.log(app, "bug report analysed: $name: ${r.summary()}")
                 val text = r.text()
-                LastBugReport.save(app, name, text)
+                LastBugReport.save(app, name, text, r.fullText())
                 val copied = runCatching {
                     app.getSystemService(android.content.ClipboardManager::class.java)
                         .setPrimaryClip(android.content.ClipData.newPlainText("bug report", text))

@@ -107,6 +107,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                             Text(saved.title, style = MaterialTheme.typography.bodySmall)
                         }
                         TextButton(onClick = { report = saved.text }) { Text("Show") }
+                        TextButton(onClick = { report = saved.full }) { Text("Full") }
                     }
                 }
                 items(checks.orEmpty(), key = { it.title }) { c ->
@@ -186,7 +187,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     context.startActivity(Intent.createChooser(send, "Share diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }) { Icon(Icons.Default.Share, contentDescription = "Share") }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                TextButton(onClick = { ReaderEvents.clear(context); events = emptyList() }) { Text("Clear") }
+                TextButton(onClick = { ReaderEvents.clear(context); LastBugReport.clear(context); events = emptyList() }) { Text("Clear") }
                 TextButton(onClick = onClose) { Text("Close") }
             }
         }

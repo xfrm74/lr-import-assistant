@@ -9,7 +9,10 @@ import java.util.zip.ZipInputStream
  * Čte se po řádcích jako proud (soubory mají stovky MB). Stejný řádek se počítá jednou (dmesg bývá v hlášení víckrát).
  */
 object BugReportAnalyzer {
-    class Kind(val label: String, val regex: Regex, val head: Int = 3, val tail: Int = 2)
+    class Kind(val label: String, val regex: Regex, val head: Int = 3, val tail: Int = 2) {
+        /** Druh, u něhož je důležitý konec záznamu (jen poslední řádky). */
+        val keepLast: Boolean get() = head == 0
+    }
 
     private val kinds = listOf(
         Kind("USB link reset / disconnect", Regex("""warm reset|usb \d+-[\d.]+: (USB disconnect|reset|device not accepting|device descriptor read)|xhci.*(error|died|halt)""", RegexOption.IGNORE_CASE)),
@@ -27,6 +30,7 @@ object BugReportAnalyzer {
     )
 
     private val kernelTime = Regex("""\[\s*(\d+\.\d+)\]""")
+    const val MAX_ALL = 500
     private const val MAX_LINE = 200
     private const val IGNORE_LONGER = 600   // dlouhé řádky jsou data (base64, csv), ne hlášení jádra
 
@@ -36,6 +40,7 @@ object BugReportAnalyzer {
         private val shown: Map<String, List<String>>,
         private val firstLast: Map<String, Pair<String, String>>,
         private val sections: Map<String, List<String>>,
+        private val all: Map<String, List<String>> = emptyMap(),
     ) {
         val total: Int get() = counts.values.sum()
 
@@ -54,6 +59,26 @@ object BugReportAnalyzer {
             add(if (n(off) > 0) "Disk went offline: ${n(off)} lines ${span(off)}" else "Disk offline: not seen")
             add(if (n(io) > 0) "I/O errors on the disk: ${n(io)} ${span(io)}" else "I/O errors on the disk: none")
             add(if (n(vol) > 0) "Volume events: ${n(vol)} (bad removal, read-only, fsck)" else "Volume events: none")
+        }
+
+        /** Všechny nalezené řádky (každý jednou; nejvýš [MAX_ALL] od každého druhu) a použité sekce `dumpsys`, k pozdějšímu rozboru. */
+        fun fullText(): String = buildString {
+            appendLine("Bug report, full extract ($lines lines scanned; each distinct line once, at most $MAX_ALL per kind; times are kernel seconds since boot)")
+            findings().forEach { appendLine("• $it") }
+            for (k in kinds) {
+                val l = all[k.label].orEmpty()
+                if (l.isEmpty()) continue
+                val total = counts[k.label] ?: 0
+                appendLine()
+                appendLine("== ${k.label} ($total lines${if (l.size < total) ", showing ${if (k.keepLast) "last" else "first"} ${l.size}" else ""})")
+                l.forEach { appendLine(it) }
+            }
+            for ((name, l) in sections) {
+                if (l.isEmpty()) continue
+                appendLine()
+                appendLine("== $name")
+                l.forEach { appendLine(it) }
+            }
         }
 
         fun text(): String = buildString {
@@ -86,6 +111,7 @@ object BugReportAnalyzer {
         val seen = kinds.associate { it.label to HashSet<String>() }
         val counts = kinds.associate { it.label to 0 }.toMutableMap()
         val first = HashMap<String, String>(); val last = HashMap<String, String>()
+        val all = kinds.associate { it.label to ArrayDeque<String>() }
         val found = sections.associate { it.label to ArrayList<String>() }
         var active: Section? = null
         var captured = 0
@@ -106,6 +132,9 @@ object BugReportAnalyzer {
                 if (!seen.getValue(k.label).add(line)) break
                 counts[k.label] = counts.getValue(k.label) + 1
                 first.putIfAbsent(k.label, line); last[k.label] = line
+                val a = all.getValue(k.label)
+                if (k.keepLast) { a.addLast(line); if (a.size > MAX_ALL) a.removeFirst() }   // io_stats: poslední
+                else if (a.size < MAX_ALL) a.addLast(line)
                 val h = head.getValue(k.label)
                 if (h.size < k.head) h.add(line)
                 else { val t = tail.getValue(k.label); t.addLast(line); if (t.size > k.tail) t.removeFirst() }
@@ -113,7 +142,7 @@ object BugReportAnalyzer {
             }
         }
         val shown = kinds.associate { it.label to head.getValue(it.label) + tail.getValue(it.label) }
-        return Result(n, counts, shown, kinds.mapNotNull { k -> first[k.label]?.let { k.label to (it to last.getValue(k.label)) } }.toMap(), found)
+        return Result(n, counts, shown, kinds.mapNotNull { k -> first[k.label]?.let { k.label to (it to last.getValue(k.label)) } }.toMap(), found, all.mapValues { it.value.toList() })
     }
 
     /** Zip se hlášením (všechny textové soubory v něm), nebo prostý text. */

@@ -70,4 +70,19 @@ class BugReportAnalyzerTest {
         assertEquals(5, BugReportAnalyzer.analyse(bos.toByteArray().inputStream()).total)
         assertEquals(5, BugReportAnalyzer.analyse(lines.joinToString("\n").toByteArray().inputStream()).total)
     }
+
+    @Test fun fullExtractKeepsMoreThanTheSummary() {
+        val many = (1..100).map { "[$it.0] sd 2:0:0:0: [sdf] tag#0 device offline or changed $it" }
+        val r = BugReportAnalyzer.scan(many.asSequence())
+        val full = r.fullText()
+        assertTrue(full.contains("offline or changed 50\n"))
+        assertTrue(full.contains("offline or changed 100\n"))
+        assertFalse(r.text().contains("offline or changed 50\n"))
+    }
+
+    @Test fun fullExtractIsCapped() {
+        val many = (1..700).map { "[$it.0] I/O error, dev sdf, sector $it" }
+        val full = BugReportAnalyzer.scan(many.asSequence()).fullText()
+        assertTrue(full.contains("showing first ${BugReportAnalyzer.MAX_ALL}"))
+    }
 }
