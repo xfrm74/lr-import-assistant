@@ -167,7 +167,8 @@ class MainActivity : ComponentActivity() {
 
     /** „Take bug report → Sdílet → LR Import Assistant“: hlášení se projde přímo ze sdíleného adresu, bez ukládání do Downloads. */
     private fun analyseSharedReport(uri: Uri?) {
-        if (uri == null) return
+        if (uri == null) { ReaderEvents.log(applicationContext, "bug report shared, but without a file address"); return }
+        ReaderEvents.log(applicationContext, "bug report received, analysing …")
         Session.incomingReport = "Analysing the shared bug report …"
         Session.readerDiag = true
         val app = applicationContext
@@ -177,12 +178,14 @@ class MainActivity : ComponentActivity() {
                 val r = app.contentResolver.openInputStream(uri)!!.use { BugReportAnalyzer.analyse(it) }
                 ReaderEvents.log(app, "bug report analysed: $name: ${r.summary()}")
                 val text = r.text()
+                LastBugReport.save(app, name, text)
                 val copied = runCatching {
                     app.getSystemService(android.content.ClipboardManager::class.java)
                         .setPrimaryClip(android.content.ClipData.newPlainText("bug report", text))
                 }.isSuccess
                 (if (copied) "Copied to clipboard.\n\n" else "") + text
             } catch (e: Exception) {
+                ReaderEvents.log(app, "bug report could not be read: ${CardProbe.causeChain(e)}")
                 "Could not read the shared bug report: ${CardProbe.causeChain(e)}"
             }
         }.start()

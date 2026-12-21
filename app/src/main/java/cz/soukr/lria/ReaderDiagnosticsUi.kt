@@ -98,6 +98,17 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             LazyColumn(Modifier.weight(1f)) {
+                // Poslední rozbor hlášení chyby (zůstává i po zavření okna).
+                val saved = LastBugReport.load(context)
+                if (saved != null) item(key = "last-bug-report") {
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Last bug report", style = MaterialTheme.typography.titleSmall)
+                            Text(saved.title, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = { report = saved.text }) { Text("Show") }
+                    }
+                }
                 items(checks.orEmpty(), key = { it.title }) { c ->
                     Column(Modifier.padding(vertical = 4.dp)) {
                         Text(
