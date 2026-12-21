@@ -329,11 +329,19 @@ class ImportService : Service() {
             .createNotificationChannel(NotificationChannel(CHANNEL, "Card import", NotificationManager.IMPORTANCE_LOW))
     }
 
+    /** Klepnutí na oznámení otevře appku (běžící okno se jen vynese dopředu). */
+    private fun openApp(): android.app.PendingIntent = android.app.PendingIntent.getActivity(
+        this, 0,
+        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     private fun notification(text: String, done: Int, total: Int): Notification =
         Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("LR Import Assistant")
             .setContentText(text)
+            .setContentIntent(openApp())
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setProgress(total, done, total == 0)
@@ -344,6 +352,8 @@ class ImportService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("LR Import Assistant: import finished")
             .setContentText(text)
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
             .build()
         getSystemService(NotificationManager::class.java).notify(NOTIF_ID + 1, n)
     }
