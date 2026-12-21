@@ -36,7 +36,21 @@ internal class Prepared(
     val metas: Map<SourceFile, Metadata>,
     /** Otisk seznamu souborů, podle kterého se pozná, že se karta mezitím nezměnila. */
     val signature: Int,
-)
+) {
+    /**
+     * Čas pořízení každého souboru tak, jak ho při importu použije [ImportPlanner]: u RAW+JPG dvojice
+     * společný čas dvojice. Podle něj se počítají dny pro výběr i filtr.
+     */
+    val leadTimes: Map<SourceFile, java.time.LocalDateTime> by lazy {
+        buildMap {
+            metas.keys.groupBy(ImportPlanner::groupKey).values.forEach { group ->
+                val ordered = ImportPlanner.rawFirst(group)
+                val time = ImportPlanner.leadOf(ordered.map { metas.getValue(it) }).capturedAt
+                group.forEach { put(it, time) }
+            }
+        }
+    }
+}
 
 internal fun CardScan.signature(): Int =
     files.fold(files.size) { acc, f -> 31 * acc + f.relativePath.hashCode() + f.size.hashCode() }
@@ -86,6 +100,17 @@ internal object Session {
     var rangeDays by mutableStateOf<Int?>(null)
     @Volatile var rangeLoaded = false
 
+    /** Okno s náhledy po dnech je otevřené. */
+    var pickDays by mutableStateOf(false)
+
+    /**
+     * Ručně zvolené dny z okna s náhledy; platí jen pro kartu, jejíž seznam souborů má otisk
+     * [PickedDays.signature] (po výměně karty nebo změně souborů zaniká). Zrušení: klepnutí na rozsah.
+     */
+    var pickedDays by mutableStateOf<PickedDays?>(null)
+
     /** Výměnné svazky, pro které je [state] platný; změna znamená nové hledání. */
     @Volatile var volumeUuids: Set<String>? = null
 }
+
+internal class PickedDays(val signature: Int, val days: Set<java.time.LocalDate>)

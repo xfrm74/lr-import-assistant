@@ -29,4 +29,14 @@ object RangeFilter {
     /** Soubor bez známého času se do rozsahu počítá (nic se kvůli tomu neskrývá). */
     fun within(cutoff: LocalDateTime?, time: LocalDateTime?): Boolean =
         cutoff == null || time == null || !time.isBefore(cutoff)
+
+    /**
+     * Zda soubor patří do výběru. Ručně zvolené dny [days] (z okna s náhledy) mají přednost před
+     * „posledními N dny" ([cutoff]); soubor bez známého času se počítá vždy.
+     */
+    fun keep(days: Set<LocalDate>?, cutoff: LocalDateTime?, time: LocalDateTime?): Boolean =
+        if (days != null) time == null || time.toLocalDate() in days else within(cutoff, time)
+
+    /** Do věty o ručním výběru: „1 selected day", „3 selected days". */
+    fun describeDays(count: Int): String = if (count == 1) "1 selected day" else "$count selected days"
 }

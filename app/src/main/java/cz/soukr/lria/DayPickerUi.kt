@@ -1,0 +1,265 @@
+package cz.soukr.lria
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.MediaDataSource
+import android.media.MediaMetadataRetriever
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Náhledy souborů z karty pro výběr dnů. Karta se jen čte: miniatura je JPEG vložený v souboru
+ * (EXIF IFD1 u JPG a RAW, u RAF v jeho vloženém JPEGu), takže se z každého souboru čte jen hlavička
+ * a pár desítek KB. U videa se vezme první snímek. Čtení je omezené na pár vláken, ať nezahltí čtečku.
+ */
+internal object ThumbLoader {
+    private val cache = LruCache<String, ImageBitmap>(400)
+    private val failed = ConcurrentHashMap.newKeySet<String>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val dispatcher = Dispatchers.IO.limitedParallelism(3)
+
+    fun cached(file: SourceFile): ImageBitmap? = cache.get(file.relativePath)
+
+    fun clear() {
+        cache.evictAll()
+        failed.clear()
+    }
+
+    /** `null`, když soubor miniaturu nemá nebo ji nejde přečíst (zobrazí se zástupný obrázek). */
+    suspend fun load(file: SourceFile): ImageBitmap? {
+        cache.get(file.relativePath)?.let { return it }
+        if (file.relativePath in failed) return null
+        val image = withContext(dispatcher) {
+            try { decode(file)?.asImageBitmap() } catch (e: Exception) { null }
+        }
+        if (image != null) cache.put(file.relativePath, image) else failed += file.relativePath
+        return image
+    }
+
+    private fun decode(file: SourceFile): Bitmap? {
+        val ext = file.extension.lowercase()
+        if (Media.isVideo(ext)) return videoFrame(file.source)
+        val thumb = ExifReader.thumbnail(file.source)
+        if (thumb != null) {
+            val options = BitmapFactory.Options().apply { inSampleSize = if (thumb.jpeg.size > 600_000) 4 else 1 }
+            BitmapFactory.decodeByteArray(thumb.jpeg, 0, thumb.jpeg.size, options)?.let { return rotate(it, thumb.orientation) }
+        }
+        if (ext == "jpg" || ext == "jpeg") {
+            // JPEG bez vložené miniatury: zmenšené dekódování (čte celý soubor, proto až jako záloha).
+            val options = BitmapFactory.Options().apply { inSampleSize = 8 }
+            return file.source.openStream().use { BitmapFactory.decodeStream(it, null, options) }
+        }
+        return null
+    }
+
+    private fun videoFrame(source: FileSource): Bitmap? {
+        val reader = source.openReader()
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(object : MediaDataSource() {
+                override fun getSize(): Long = reader.length
+                override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+                    if (position >= reader.length) return -1
+                    val n = minOf(size.toLong(), reader.length - position).toInt()
+                    val tmp = ByteArray(n)
+                    reader.seek(position)
+                    reader.readFully(tmp)
+                    System.arraycopy(tmp, 0, buffer, offset, n)
+                    return n
+                }
+                override fun close() {}
+            })
+            retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 240, 160)
+        } finally {
+            retriever.release()
+            reader.close()
+        }
+    }
+
+    /** EXIF Orientation 1–8 → otočení/zrcadlení bitmapy. */
+    private fun rotate(bitmap: Bitmap, orientation: Int): Bitmap {
+        val m = Matrix()
+        when (orientation) {
+            2 -> m.postScale(-1f, 1f)
+            3 -> m.postRotate(180f)
+            4 -> m.postScale(1f, -1f)
+            5 -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            6 -> m.postRotate(90f)
+            7 -> { m.postRotate(-90f); m.postScale(-1f, 1f) }
+            8 -> m.postRotate(-90f)
+            else -> return bitmap
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+    }
+}
+
+private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.ENGLISH)
+
+/**
+ * Výběr dnů s náhledy, podobně jako importní okno Lightroomu: fotky po dnech (nejnovější nahoře),
+ * u každého dne zaškrtávátko, nahoře „All" a „None". Klepnutí na náhled přepne celý jeho den.
+ * [onApply] dostane zvolené dny a příznak, že jsou zvolené všechny dny karty.
+ */
+@Composable
+internal fun DayPickerDialog(
+    prep: Prepared,
+    initial: Set<LocalDate>?,
+    onApply: (days: Set<LocalDate>, all: Boolean) -> Unit,
+    onClose: () -> Unit,
+) {
+    val days = remember(prep) { DayGroups.build(prep.metas) }
+    val allDates = remember(days) { days.map { it.date }.toSet() }
+    var checked by remember(prep) { mutableStateOf(initial?.intersect(allDates) ?: allDates) }
+    DisposableEffect(prep) { onDispose { ThumbLoader.clear() } }
+
+    fun toggle(date: LocalDate) {
+        checked = if (date in checked) checked - date else checked + date
+    }
+
+    val chosen = days.filter { it.date in checked }
+    val chosenFiles = chosen.sumOf { it.fileCount }
+    val chosenBytes = chosen.sumOf { it.bytes }
+
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onClose) { Icon(Icons.Default.Close, contentDescription = "Close") }
+                    Column(Modifier.weight(1f)) {
+                        Text("Choose days", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "${checked.size} of ${days.size} days · ${Fmt.num(chosenFiles)} files · ${Bytes.format(chosenBytes)}",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { checked = allDates }) { Text("All") }
+                    TextButton(onClick = { checked = emptySet() }) { Text("None") }
+                }
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(96.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    days.forEach { day ->
+                        item(key = "day-${day.date}", span = { GridItemSpan(maxLineSpan) }) {
+                            DayHeader(day, day.date in checked) { toggle(day.date) }
+                        }
+                        items(day.groups, key = { it.lead.relativePath }) { group ->
+                            Thumb(group, dimmed = day.date !in checked) { toggle(day.date) }
+                        }
+                    }
+                }
+                Button(
+                    onClick = { onApply(checked, checked == allDates) },
+                    enabled = checked.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                ) {
+                    Text(
+                        if (checked.isEmpty()) "Select at least one day"
+                        else "Use ${Fmt.num(chosenFiles)} files · ${Bytes.format(chosenBytes)}",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DayHeader(day: Day, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(top = 8.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+        Column {
+            Text(day.date.format(DAY_FORMAT), style = MaterialTheme.typography.titleSmall)
+            Text(
+                "${Fmt.num(day.fileCount)} files · ${Bytes.format(day.bytes)}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Thumb(group: PhotoGroup, dimmed: Boolean, onClick: () -> Unit) {
+    val file = group.lead
+    var image by remember(file.relativePath) { mutableStateOf(ThumbLoader.cached(file)) }
+    LaunchedEffect(file.relativePath) { if (image == null) image = ThumbLoader.load(file) }
+    Box(
+        Modifier.aspectRatio(1f).clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .alpha(if (dimmed) 0.35f else 1f)
+            .clickable(onClick = onClick),
+    ) {
+        image?.let { Image(it, contentDescription = file.name, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        if (group.isVideo) {
+            Icon(
+                Icons.Default.PlayArrow, contentDescription = "Video", tint = Color.White,
+                modifier = Modifier.align(Alignment.Center).size(28.dp).background(Color.Black.copy(alpha = 0.45f), MaterialTheme.shapes.extraLarge),
+            )
+        }
+        // Přípony souboru či dvojice (RAF+JPG), ať je vidět, co se skutečně ukládá.
+        Text(
+            group.kinds.uppercase(Locale.ROOT), color = Color.White, fontSize = 9.sp, maxLines = 1,
+            modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 4.dp, vertical = 1.dp),
+        )
+    }
+}

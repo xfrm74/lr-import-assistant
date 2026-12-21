@@ -49,7 +49,7 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
 - Podle modelu určí **slug** (`a7c`, `d750`, `x100f`, `d90`, `g9`…). Neznámý model se zeptá jednou a pamatuje si odpověď.
 - **Zkopíruje** soubory z karty do telefonu pod novým názvem.
 - **Přeskočí to, co už uložilo dřív** (i po výměně karty nebo po smazání souborů z inboxu).
-- Umí uložit jen **posledních X dnů** (podle data pořízení), případně **všechno znovu** (úplný backup).
+- Umí uložit jen **posledních X dnů** (podle data pořízení), **vybrané dny** podle náhledů (čip **Pick days…**, viz níže), případně **všechno znovu** (úplný backup).
 - Ukazuje **průběh, rychlost a odhad zbývajícího času**, **zaplněnost telefonu** (od 80 % oranžově, od 90 % červeně) a po dokončení řekne, že **kartu můžete bezpečně vyjmout**.
 - Vede **log importu** (která karta, odkud, kam, kontrolní součet, stav) a log chyb.
 
@@ -148,7 +148,7 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 
 | Soubor | Co dělá |
 |---|---|
-| `ExifReader.kt` | **Vlastní čtečka EXIF**: JPG, RAW založený na TIFF (NEF, ARW, CR2, DNG) a Fuji RAF (JPEG uvnitř RAFu). Vrací čas pořízení, model a značku. |
+| `ExifReader.kt` | **Vlastní čtečka EXIF**: JPG, RAW založený na TIFF (NEF, ARW, CR2, DNG) a Fuji RAF (JPEG uvnitř RAFu). Vrací čas pořízení, model a značku, případně i **vloženou miniaturu** (`thumbnail`) pro náhledy. |
 | `VideoReader.kt` | Čas a **značka/model z videa**: MOV/MP4 (blok `mvhd`, u Fuji text v `moov`), AVI (Canon, Nikon) a Sony sidecar XML (`CreationDate`, `modelName`). |
 | `MetadataReader.kt` | Spojí fotky a videa do jednoho `Metadata`. **Opakuje čtení při chybě** (USB občas vypadne) a chybu nikdy nezamění za „čas ze souboru". Také čte víc souborů **paralelně** (6 vláken), protože každý soubor přes SAF má velkou režii. |
 | `MetadataCache.kt` | **Paměť přečtených metadat** po kartách (podle UUID). Platí, dokud sedí cesta, velikost a čas změny souboru. Příště se čte jen nové a změněné, takže karta s 1500 snímky se načte okamžitě. |
@@ -162,7 +162,13 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `Slugs.kt` | `SlugStore`: **model → slug**, výchozí hodnoty plus to, co jste zadal. |
 | `PrefsStore.kt` | Ukládá slugy do `SharedPreferences`. |
 | `ImportPlanner.kt` | Pro každý soubor spočítá **nový název**. Řeší **dvojice RAW+JPG** (stejný čas), chybějící slug a model. Vrací buď název, nebo důvod, proč soubor nejde importovat. |
-| `RangeFilter.kt` | Výběr **posledních X dnů** (kalendářní dny, podle data pořízení). |
+| `RangeFilter.kt` | Výběr **posledních X dnů** (kalendářní dny, podle data pořízení) nebo **ručně zvolených dnů**; ruční výběr má přednost. |
+| `DayGroups.kt` | Rozdělí soubory po **dnech a položkách** (RAW+JPG dvojice = jedna položka) pro výběr s náhledy. Den určuje stejné pravidlo jako import. |
+| `DayPickerUi.kt` | Okno **Pick days…** s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
+
+**Výběr dnů s náhledy (Pick days…).** Čip „Pick days…“ vedle rozsahu (All, Today, 3 d, 7 d, 30 d) otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká) a klepnutí na kterýkoli rozsah ho zruší. Vybrat všechny dny je totéž co rozsah All.
+
+Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
 
 ### Kopírování a log
 

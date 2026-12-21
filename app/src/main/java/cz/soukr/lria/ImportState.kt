@@ -15,6 +15,8 @@ class ImportJob(
     val force: Boolean = false,
     /** Jen soubory pořízené v posledních N dnech (kalendářních), `null` = všechny. */
     val sinceDays: Int? = null,
+    /** Ručně zvolené dny z okna s náhledy; má přednost před [sinceDays], `null` = nezúženo ručně. */
+    val onlyDays: Set<java.time.LocalDate>? = null,
     /** Jmenovka svazku, jak ji vidí systém (např. „NIKON D750"); jen pro zobrazení. */
     val cardName: String? = null,
     /** Po zkopírování zapsat novou dávku do výběru pro zálohu na Raspberry Pi (`.stignore`). */

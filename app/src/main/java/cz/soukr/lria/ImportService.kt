@@ -76,12 +76,13 @@ class ImportService : Service() {
         }
         val allPlanned = ImportPlanner.plan(files, store::slugFor) { metas.getValue(it) }
         if (job.repeatTest) {
-            repeatTest(job, allPlanned.filter { RangeFilter.within(RangeFilter.cutoff(job.sinceDays), it.capturedAt) })
+            val testCutoff = RangeFilter.cutoff(job.sinceDays)
+            repeatTest(job, allPlanned.filter { RangeFilter.keep(job.onlyDays, testCutoff, it.capturedAt) })
             return
         }
         // Jen zvolený rozsah dnů; ostatní soubory se nechají na kartě a nehlásí se jako chyby.
         val cutoff = RangeFilter.cutoff(job.sinceDays)
-        val planned = allPlanned.filter { RangeFilter.within(cutoff, it.capturedAt) }
+        val planned = allPlanned.filter { RangeFilter.keep(job.onlyDays, cutoff, it.capturedAt) }
         val outOfRange = allPlanned.size - planned.size
 
         publish(ImportProgress(Phase.CHECKING, 0, planned.size))

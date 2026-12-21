@@ -17,6 +17,22 @@ data class PlannedFile(
 object ImportPlanner {
     private val RAW = setOf("raf", "nef", "arw", "cr2", "dng")
 
+    /** Klíč dvojice RAW+JPG: stejná složka a stejný základ názvu. */
+    internal fun groupKey(f: SourceFile): Pair<String, String> = f.parentPath to f.nameWithoutExtension.lowercase()
+
+    /** RAW první: z něj se bere čas i model dvojice. */
+    internal fun rawFirst(group: List<SourceFile>): List<SourceFile> =
+        group.sortedBy { if (it.extension.lowercase() in RAW) 0 else 1 }
+
+    /**
+     * Metadata, podle kterých se řídí celá dvojice: první čitelná s opravdovým časem z metadat,
+     * jinak první čitelná, jinak první. [ordered] je ve stejném pořadí jako [rawFirst].
+     */
+    internal fun leadOf(ordered: List<Metadata>): Metadata =
+        ordered.firstOrNull { it.readError == null && it.source != TimeSource.MTIME }
+            ?: ordered.firstOrNull { it.readError == null }
+            ?: ordered.first()
+
     /**
      * Pro každý soubor spočítá nový název.
      * Soubory se stejným základem názvu ve stejné složce (RAW+JPG) dostanou stejný čas i model,
@@ -29,13 +45,11 @@ object ImportPlanner {
         slugFor: (model: String?) -> String?,
         read: (SourceFile) -> Metadata = { MetadataReader.read(it) },
     ): List<PlannedFile> {
-        val groups = files.groupBy { it.parentPath to it.nameWithoutExtension.lowercase() }
+        val groups = files.groupBy(::groupKey)
         return groups.values.flatMap { group ->
-            val ordered = group.sortedBy { if (it.extension.lowercase() in RAW) 0 else 1 }
+            val ordered = rawFirst(group)
             val metas = ordered.map { it to read(it) }
-            val lead = (metas.firstOrNull { it.second.readError == null && it.second.source != TimeSource.MTIME }
-                ?: metas.firstOrNull { it.second.readError == null }
-                ?: metas.first()).second
+            val lead = leadOf(metas.map { it.second })
             // Model z RAWu, jinak z kteréhokoli souboru dvojice, který ho zná.
             val model = lead.model ?: metas.firstNotNullOfOrNull { it.second.model }
             val slug = slugFor(model)

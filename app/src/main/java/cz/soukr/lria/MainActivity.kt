@@ -224,6 +224,14 @@ class MainActivity : ComponentActivity() {
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
         if (Session.howItWorks) HowItWorksSheet { Session.howItWorks = false }
+        if (Session.pickDays) {
+            val prep = prepared
+            if (prep == null) Session.pickDays = false
+            else DayPickerDialog(prep, activeDays(prep), onApply = { days, all ->
+                Session.pickDays = false
+                if (all) setRange(null) else Session.pickedDays = PickedDays(prep.signature, days)
+            }, onClose = { Session.pickDays = false })
+        }
         if (Session.readerDiag) ReaderDiagnosticsSheet { Session.readerDiag = false }
         if (Session.verifyBackup) VerifyBackupSheet(Session.lastScanUuid, Session.lastScan, InboxLocation.dir()) { Session.verifyBackup = false }
         Session.phoneSelection?.let { sel ->
@@ -467,12 +475,18 @@ class MainActivity : ComponentActivity() {
             .toSet()
     }
 
+    /** Ručně zvolené dny z okna s náhledy, pokud platí pro právě načtenou kartu; jinak `null`. */
+    private fun activeDays(prep: Prepared): Set<java.time.LocalDate>? =
+        Session.pickedDays?.takeIf { it.signature == prep.signature }?.days
+
     private fun selected(prep: Prepared): List<Map.Entry<SourceFile, Metadata>> {
         val cutoff = RangeFilter.cutoff(Session.rangeDays)
-        return prep.metas.entries.filter { RangeFilter.within(cutoff, it.value.capturedAt) }
+        val days = activeDays(prep)
+        return prep.metas.entries.filter { RangeFilter.keep(days, cutoff, prep.leadTimes[it.key]) }
     }
 
     private fun setRange(days: Int?) {
+        Session.pickedDays = null   // klepnutí na rozsah zruší ruční výběr dnů
         Session.rangeDays = days
         getSharedPreferences("settings", MODE_PRIVATE).edit().putInt("range_days", days ?: -1).apply()
     }
@@ -480,6 +494,7 @@ class MainActivity : ComponentActivity() {
     /** Rozsah dnů jako zalamované čipy (nevytékají z displeje); vysvětlení se ukáže jen při zúženém výběru. */
     @Composable
     private fun RangeRow(prep: Prepared) {
+        val picked = activeDays(prep)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Range", style = MaterialTheme.typography.labelLarge)
             FlowRow(
@@ -488,13 +503,19 @@ class MainActivity : ComponentActivity() {
             ) {
                 RangeFilter.OPTIONS.forEach { days ->
                     val cutoff = RangeFilter.cutoff(days)
-                    val count = prep.metas.values.count { RangeFilter.within(cutoff, it.capturedAt) }
+                    val count = prep.leadTimes.values.count { RangeFilter.within(cutoff, it) }
                     FilterChip(
-                        selected = Session.rangeDays == days,
+                        selected = picked == null && Session.rangeDays == days,
                         onClick = { setRange(days) },
                         label = { Text("${RangeFilter.label(days)} · ${Fmt.num(count)}") },
                     )
                 }
+                // Ruční výběr dnů s náhledy (jako v importním okně Lightroomu).
+                FilterChip(
+                    selected = picked != null,
+                    onClick = { Session.pickDays = true },
+                    label = { Text(if (picked != null) "${RangeFilter.describeDays(picked.size)} · ${Fmt.num(selected(prep).size)}" else "Pick days…") },
+                )
             }
             val outside = prep.scan.files.size - selected(prep).size
             if (outside > 0) {
@@ -696,7 +717,7 @@ class MainActivity : ComponentActivity() {
                         sel.isEmpty() -> "No files in the selected date range."
                         unresolved.isNotEmpty() -> "Enter a name tag for ${unresolved.first()} to continue."
                         sel.size != screen.prep.scan.files.size ->
-                            "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${RangeFilter.describe(Session.rangeDays)})"
+                            "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${activeDays(screen.prep)?.let { RangeFilter.describeDays(it.size) } ?: RangeFilter.describe(Session.rangeDays)})"
                         else -> "Saves to Pictures/lria-inbox · the card stays read-only"
                     }
                     if (!short || sel.isEmpty() || unresolved.isNotEmpty()) {
@@ -1292,7 +1313,7 @@ class MainActivity : ComponentActivity() {
         slugInputs.forEach { (model, text) -> if (text.isNotBlank()) slugStore.remember(model, text) }
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
-            startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays,
+            startedAt = System.currentTimeMillis(), force = pendingForce, sinceDays = Session.rangeDays, onlyDays = activeDays(prep),
             repeatTest = pendingRepeat, testLimitMinutes = pendingTestMinutes,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
