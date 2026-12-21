@@ -29,6 +29,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -58,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -168,10 +172,12 @@ internal fun ThumbGrid(modifier: Modifier, content: LazyGridScope.() -> Unit) {
 }
 
 /**
- * Dny s náhledy v mřížce: záhlaví dne a prvních [limit] položek (`null` = všechny); zbytek dne se
- * rozbalí klepnutím na „…more" ([expanded] a [onExpand] drží okno, aby stav přežil posun mřížky).
- * Se [checked] a [onToggle] je u dne zaškrtávátko a klepnutí na náhled přepne den; bez nich je přehled
- * jen k prohlížení. Každý náhled je vlastní položka mřížky, takže se načítají jen ty na obrazovce.
+ * Dny s náhledy v mřížce: záhlaví dne a prvních [limit] položek (`null` = všechny). Zbytek dne se rozbalí
+ * klepnutím na „…more" / „Show less" u data dne ([expanded] a [onExpand] drží okno, aby stav přežil
+ * posun mřížky). S [checked] a [onToggle] je u dne zaškrtávátko a klepnutí na náhled přepne den;
+ * s [onToggleMonth] je navíc nad prvním dnem každého měsíce řádek, který přepne celý měsíc.
+ * Bez toho je přehled jen k prohlížení. Každý náhled je vlastní položka mřížky, takže se načítají
+ * jen ty na obrazovce.
  */
 internal fun LazyGridScope.daySections(
     days: List<Day>,
@@ -180,26 +186,61 @@ internal fun LazyGridScope.daySections(
     onExpand: (LocalDate) -> Unit = {},
     checked: Set<LocalDate>? = null,
     onToggle: ((LocalDate) -> Unit)? = null,
+    onToggleMonth: ((List<LocalDate>) -> Unit)? = null,
 ) {
+    var month: YearMonth? = null
     days.forEach { day ->
-        item(key = "day-${day.date}", span = { GridItemSpan(maxLineSpan) }) {
-            DayHeader(day, checked?.let { day.date in it }, onToggle?.let { t -> { t(day.date) } })
+        val ym = YearMonth.from(day.date)
+        if (onToggleMonth != null && checked != null && ym != month) {
+            val inMonth = days.filter { YearMonth.from(it.date) == ym }
+            item(key = "month-$ym", span = { GridItemSpan(maxLineSpan) }) {
+                MonthHeader(ym, inMonth, checked) { onToggleMonth(inMonth.map { it.date }) }
+            }
         }
+        month = ym
         val open = limit == null || day.date in expanded
         val shown = if (open) day.groups else day.groups.take(limit!!)
+        val extra = if (limit == null) 0 else (day.groups.size - limit).coerceAtLeast(0)
+        item(key = "day-${day.date}", span = { GridItemSpan(maxLineSpan) }) {
+            DayHeader(
+                day, checked?.let { day.date in it }, onToggle?.let { t -> { t(day.date) } },
+                more = if (extra > 0) (if (open) "Show less" else "…more (${Fmt.num(extra)})") else null,
+                onMore = { onExpand(day.date) },
+            )
+        }
         val dimmed = checked != null && day.date !in checked
         items(shown, key = { it.lead.relativePath }) { group ->
             Thumb(group, dimmed, onToggle?.let { t -> { t(day.date) } })
         }
-        val hidden = day.groups.size - shown.size
-        if (hidden > 0 || (limit != null && open && day.groups.size > limit)) {
-            item(key = "day-${day.date}-more", span = { GridItemSpan(maxLineSpan) }) {
-                TextButton(onClick = { onExpand(day.date) }) {
-                    Text(if (hidden > 0) "…more (${Fmt.num(hidden)})" else "Show less")
-                }
-            }
+    }
+}
+
+private val MONTH_FORMAT = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
+
+/** Řádek nad prvním dnem měsíce: volba celého měsíce (zaškrtnuto = všechny dny, částečně = některé). */
+@Composable
+private fun MonthHeader(month: YearMonth, days: List<Day>, checked: Set<LocalDate>, onToggle: () -> Unit) {
+    val on = days.count { it.date in checked }
+    val state = when (on) {
+        0 -> ToggleableState.Off
+        days.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).clickable(onClick = onToggle),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TriStateCheckbox(state = state, onClick = null, modifier = Modifier.padding(12.dp))
+        Column {
+            Text(month.format(MONTH_FORMAT), style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Whole month · ${days.size} " + (if (days.size == 1) "day" else "days") +
+                    " · ${Fmt.num(days.sumOf { it.fileCount })} files · ${Bytes.format(days.sumOf { it.bytes })}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
+    HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 /**
@@ -248,6 +289,7 @@ internal fun DayPickerDialog(
                         days, limit = PREVIEW_PER_DAY, expanded = expanded,
                         onExpand = { expanded = if (it in expanded) expanded - it else expanded + it },
                         checked = checked, onToggle = ::toggle,
+                        onToggleMonth = { dates -> checked = DayGroups.toggleMonth(checked, dates) },
                     )
                 }
                 Button(
@@ -266,19 +308,20 @@ internal fun DayPickerDialog(
 }
 
 @Composable
-private fun DayHeader(day: Day, checked: Boolean?, onToggle: (() -> Unit)?) {
+private fun DayHeader(day: Day, checked: Boolean?, onToggle: (() -> Unit)?, more: String?, onMore: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().let { if (onToggle != null) it.clickable(onClick = onToggle) else it }.padding(top = 8.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (checked != null) Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
-        Column(Modifier.padding(start = if (checked == null) 8.dp else 0.dp)) {
+        Column(Modifier.weight(1f).padding(start = if (checked == null) 8.dp else 0.dp)) {
             Text(day.date.format(DAY_FORMAT), style = MaterialTheme.typography.titleSmall)
             Text(
                 "${Fmt.num(day.fileCount)} files · ${Bytes.format(day.bytes)}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (more != null) TextButton(onClick = onMore) { Text(more) }
     }
 }
 

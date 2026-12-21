@@ -38,4 +38,8 @@ object DayGroups {
             .groupBy { it.capturedAt.toLocalDate() }
             .map { (date, groups) -> Day(date, groups.sortedWith(compareBy({ it.capturedAt }, { it.lead.relativePath }))) }
             .sortedByDescending { it.date }
+
+    /** Přepnutí celého měsíce: je-li zvolený celý, vypne se; jinak (nic nebo jen část) se zapne celý. */
+    fun toggleMonth(checked: Set<LocalDate>, month: List<LocalDate>): Set<LocalDate> =
+        if (checked.containsAll(month)) checked - month.toSet() else checked + month
 }

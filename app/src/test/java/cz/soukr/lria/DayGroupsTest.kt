@@ -87,4 +87,15 @@ class DayGroupsTest {
         assertEquals("1 selected day", RangeFilter.describeDays(1))
         assertEquals("3 selected days", RangeFilter.describeDays(3))
     }
+
+    @Test fun toggleMonthSelectsWholeMonthUnlessAlreadyWhole() {
+        val month = listOf(LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 3))
+        val other = LocalDate.of(2026, 11, 30)
+        // nic zvoleno → zapne celý měsíc
+        assertEquals(month.toSet(), DayGroups.toggleMonth(emptySet(), month))
+        // část zvolena → doplní zbytek (nevypíná)
+        assertEquals(month.toSet(), DayGroups.toggleMonth(setOf(month[0]), month))
+        // celý zvolen → vypne jen tento měsíc, jiné dny nechá
+        assertEquals(setOf(other), DayGroups.toggleMonth(month.toSet() + other, month))
+    }
 }
