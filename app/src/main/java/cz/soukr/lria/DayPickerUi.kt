@@ -246,13 +246,13 @@ private fun MonthHeader(month: YearMonth, days: List<Day>, checked: Set<LocalDat
 /**
  * Výběr dnů s náhledy, podobně jako importní okno Lightroomu: fotky po dnech (nejnovější nahoře),
  * u každého dne zaškrtávátko, nahoře „All" a „None". Klepnutí na náhled přepne celý jeho den.
- * [onApply] dostane zvolené dny a příznak, že jsou zvolené všechny dny karty.
+ * [onApply] dostane zvolené dny.
  */
 @Composable
 internal fun DayPickerDialog(
     prep: Prepared,
     initial: Set<LocalDate>?,
-    onApply: (days: Set<LocalDate>, all: Boolean) -> Unit,
+    onApply: (days: Set<LocalDate>) -> Unit,
     onClose: () -> Unit,
 ) {
     val days = remember(prep) { DayGroups.build(prep.metas) }
@@ -293,7 +293,7 @@ internal fun DayPickerDialog(
                     )
                 }
                 Button(
-                    onClick = { onApply(checked, checked == allDates) },
+                    onClick = { onApply(checked) },
                     enabled = checked.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                 ) {

@@ -228,9 +228,10 @@ class MainActivity : ComponentActivity() {
         if (Session.pickDays) {
             val prep = prepared
             if (prep == null) Session.pickDays = false
-            else DayPickerDialog(prep, activeDays(prep), onApply = { days, all ->
+            else DayPickerDialog(prep, activeDays(prep), onApply = { days ->
                 Session.pickDays = false
-                Session.pickedDays = if (all) null else PickedDays(prep.signature, days)
+                // I když jsou zvolené všechny dny, zůstává označené Selected; na Full se vrací jen jeho tlačítko.
+                Session.pickedDays = PickedDays(prep.signature, days)
             }, onClose = { Session.pickDays = false })
         }
         if (Session.readerDiag) ReaderDiagnosticsSheet { Session.readerDiag = false }
@@ -499,6 +500,7 @@ class MainActivity : ComponentActivity() {
             }
             Text(
                 if (picked == null) "All $allDays days · ${Fmt.num(prep.scan.files.size)} files"
+                else if (picked.size >= allDays) "All $allDays days selected · ${Fmt.num(selected(prep).size)} files"
                 else "${RangeFilter.describeDays(picked.size)} of $allDays · ${Fmt.num(selected(prep).size)} files",
                 style = MaterialTheme.typography.bodyMedium,
             )
