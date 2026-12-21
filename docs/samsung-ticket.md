@@ -1,0 +1,79 @@
+# Samsung support ticket (draft): USB 3 link on Galaxy S26 Ultra resets on battery power, USB storage volume stays mounted but unreadable
+
+## Summary
+A USB 3 SD card reader (Lexar RW470) plugged **directly** into the S26 Ultra USB-C port works for hours while the phone is **charging**,
+but when the phone is on **battery** the SuperSpeed link is reset by the kernel within 33 s – 41 min after plugging in
+(6 of 6 attempts). After the reset the SCSI disk goes offline, the exFAT volume is set read-only and every read returns EIO, while Android
+keeps the volume "mounted" and shows no disconnect. Only unplugging and re-plugging the reader recovers it.
+The same reader and card work without any error on a MacBook and on a Galaxy Tab S10.
+
+## Device
+- Samsung Galaxy S26 Ultra, SM-S948B (m3q), SoC QTI SM8850
+- One UI 9.0, Android 17 (API 37), security patch 2026-12-05
+- Build CP2A.260605.016.S948BXXS7BZL3, kernel 6.12.69-android16-6-p84ec37b-abogkiS948BXXS7BZL3-4k
+- Battery 54–100 %, temperature 22–33 °C, thermal state normal, power saving off, no screen lock restrictions changed
+
+## Accessories
+- Lexar RW470 USB 3 card reader (VID:PID 21c4:0253, requests 224 mA, mass storage), plugged directly into the phone: **no adapter, no extra cable, no hub**
+- Camera SD card, exFAT, about 380 GB (only read, never written by the test app)
+- Controls: same reader + card on a MacBook (348 GB read, no error) and on a Galaxy Tab S10 (no error). A Sony A7C II camera in USB mass-storage mode also works on the S26 (73 MB/s) without a drop.
+
+## Steps to reproduce
+1. Phone on battery, **not** charging. Plug in the Lexar RW470 with the card.
+2. Read a file from the card every 16 s (4 KB random reads through the Storage Access Framework).
+3. Within about 30 s – 4 minutes the read fails with `EIO` and does not recover.
+
+## Observations
+Failures on battery (time from plugging the reader in to the first EIO):
+
+| Plugged in | First EIO | After |
+|---|---|---|
+| (charger removed 08:11) | 08:29:13 | 18 min after charger removed |
+| 10:18:15 | 10:59:04 | 41 min |
+| 11:10:16 | 11:12:52 | 2 min 36 s |
+| 11:29:20 | 11:32:26 | 3 min 6 s |
+| 13:01:46 | 13:05:15 | 3 min 29 s |
+| 14:57:43 | 14:58:16 | 33 s |
+
+On the **charger**, the same setup ran from 02:13 to 08:11 (about 6 h, including a 2 h continuous copy/verify test of 374 GB, 14 rounds, 5 996 files,
+0 read errors, 0 differences, about 136 MB/s) with no failure.
+
+Kernel log (bug report taken 11 s after the failure, kernel seconds since boot; wall-clock 14:57:43 = plug-in, EIO at 14:58:16):
+
+    [104891.41] usb usb2-port1: warm reset change                          (plug-in)
+    [104913.21] usb usb2-port1: do warm reset, full device                  (about 21 s after plug-in)
+    [104913.78] usb 2-1: device not accepting address 2, error -71
+    [104913.96] usb 2-1: reset SuperSpeed USB device number 2 using xhci-hcd
+    [104925.28] sd 1:0:0:0: [sdf] tag#0 ASC=0x28 ASCQ=0x0                   (Unit Attention)
+    [104925.28] sd 1:0:0:0: [sdf] tag#0 device offline or changed
+    [104925.28] I/O error, dev sdf, sector 361240 op 0x0:(READ)
+    [104925.32] exFAT-fs (sdf1[8:81]): Filesystem has been set read-only
+    Android: StorageNotification "USB MEMORY Mounted as Read-Only UEVENT" at 14:58:16.775
+
+Further facts:
+- `dumpsys usb`: `source_power=true`, `sink_power=false`, `host_connected=true`, `mIsUsbPortWet=false`; `dumpsys battery`: AC/USB/wireless powered all false. The system notification "Charging the connected device via USB" is shown at plug-in. The phone is the VBUS source for the reader.
+- After the fault the reader still answers a standard USB `GET_STATUS` control request on endpoint 0 within 0 ms (checked at the failure and 20 s later), so the device is alive on the bus; the failure is at the SCSI/storage level after the link reset.
+- Android does not report a removal: the volume stays `mounted` (later `mounted_ro`), apps get `EIO` on every read until the reader is replugged.
+- The reader never drew more than its declared 224 mA; temperature was 22–33 °C.
+
+## Expected behaviour
+1. The SuperSpeed link stays up when the phone is on battery, as it does on the charger and on other hosts.
+2. If the link is reset, the SCSI device is revalidated after the reset (Unit Attention is handled) and the volume keeps working, or at least Android unmounts/removes the volume so apps and the user can recover without physically replugging.
+
+## Questions for Samsung
+1. Does the USB-C port supply VBUS differently on battery than on a charger (boost regulator, current limit, overcurrent protection / "hiccup" threshold, ripple)? Could the overcurrent or voltage-droop protection trigger the link reset?
+2. Is there a known issue with SuperSpeed link training or U1/U2 link power management on kernel 6.12.69 / build ZL3 (the reset is `do warm reset, full device`, followed by `device not accepting address, error -71`)?
+3. Why does the SCSI disk go permanently offline after a warm reset (ASC 0x28) instead of being revalidated, and why does Android keep the volume mounted?
+4. `dumpsys usb` reports `CurrentScrLckStateValue :STORMY_RESTRICT_MODE`: does this Samsung USB restriction mode affect host-mode storage?
+5. Is a fix or a recommended workaround planned (software update, setting)?
+
+## Attachments (available on request)
+- Two Android bug reports taken within 11 s – 3 min after the failure (contain personal data, please provide a secure upload channel)
+- Timeline log of the test app (USB device events, battery, `pwr=` power state, probe reads)
+- Short list of the kernel lines above (this document)
+
+## Already tried / ruled out
+- Different host: MacBook and Galaxy Tab S10 are fine with the same reader and card
+- Temperature, battery level (54–100 %), power saving, battery optimisation (app is exempt): no correlation
+- Charging the phone during the test: no failure in 6 h
+- Not yet tried: powered USB-C hub, second reader (USB 2.0 only, 14cd:1212), other USB 3 reader
