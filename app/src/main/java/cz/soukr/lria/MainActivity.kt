@@ -1061,6 +1061,8 @@ class MainActivity : ComponentActivity() {
     // jinak by se zahodila už přečtená metadata.
     override fun onResume() {
         super.onResume()
+        // Dialog USB přístupu se zobrazí jen v popředí; ze služby na pozadí by se neukázal. Ptá se se jednou za připojení čtečky.
+        UsbPing.requestIfNeeded(this)
         if (needsRefresh()) refresh()
     }
 

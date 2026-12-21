@@ -127,7 +127,7 @@ object ReaderDiagnostics {
 
         out += if (UsbPing.massStorage(usb).isEmpty()) ReaderCheck("USB access", "No reader attached.", false)
         else if (UsbPing.hasAccess(context)) ReaderCheck("USB access", "Granted. At a read failure the app asks the reader whether it still answers on USB (line “USB ping” in the log).", false)
-        else ReaderCheck("USB access", "Not granted. Without it the app cannot test whether the reader still answers on USB. Tap “Allow reader access” below.", false)
+        else ReaderCheck("USB access", "Not granted. Without it the app cannot test whether the reader still answers on USB. Open the gear menu below and tap “Allow reader access”.", false)
         val nm = context.getSystemService(android.app.NotificationManager::class.java)
         out += if (nm.isNotificationListenerAccessGranted(android.content.ComponentName(context, UsbNoticeListener::class.java)))
             ReaderCheck("Notification access", "On. System USB/storage notices (e.g. “USB storage is read-only”) are logged with their time.", false)
@@ -283,7 +283,7 @@ object ReaderEvents {
             while (true) {
                 try {
                     Thread.sleep(2_000)
-                    if (++n % 8 == 0) { UsbPing.requestIfNeeded(ctx); probe.tick() }   // každých 16 s
+                    if (++n % 8 == 0) probe.tick()   // každých 16 s
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
                     (nd.keys - devices.keys).forEach { log(ctx, "USB device appeared: ${nd[it]}") }
                     (devices.keys - nd.keys).forEach { log(ctx, "USB device disappeared: ${devices[it]}"); DisconnectAlert.maybe(ctx, "The card reader") }
