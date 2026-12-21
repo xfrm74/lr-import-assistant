@@ -153,6 +153,20 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             fun fullText() = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
                 "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n")
             var gear by remember { mutableStateOf(false) }
+            var pickSlot by remember { mutableStateOf(AlertSound.DISCONNECT) }
+            val pickSound = androidx.activity.compose.rememberLauncherForActivityResult(
+                androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+            ) { r ->
+                if (r.resultCode == android.app.Activity.RESULT_OK) {
+                    // Žádný adres = ticho; „Default“ vrací výchozí adres zvuku, ten se bere jako výchozí volba.
+                    val uri = r.data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI, android.net.Uri::class.java)
+                    val isDefault = uri != null && (uri == android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM) ||
+                        uri == android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION) ||
+                        uri == android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE))
+                    AlertSound.set(context, pickSlot, if (isDefault) null else uri, silent = uri == null)
+                    AlertSound.preview(context, pickSlot)
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Box {
                     IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
@@ -171,6 +185,19 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                             gear = false
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         })
+                        for (slot in listOf(AlertSound.DISCONNECT, AlertSound.READ_FAILURE)) {
+                            DropdownMenuItem(text = { Text("Sound: ${slot.label} (${AlertSound.title(context, slot)})") }, onClick = {
+                                gear = false
+                                pickSlot = slot
+                                val cur = AlertSound.get(context, slot)
+                                pickSound.launch(Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALL)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, slot.label)
+                                    .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, if (cur == android.net.Uri.EMPTY) null else cur))
+                            })
+                        }
                         DropdownMenuItem(text = { Text("App settings (battery)") }, trailingIcon = { StateMark(batteryOk) }, onClick = {
                             gear = false
                             // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.

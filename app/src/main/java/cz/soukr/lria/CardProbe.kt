@@ -1,7 +1,6 @@
 package cz.soukr.lria
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -87,10 +86,10 @@ class CardProbe(private val ctx: Context) {
 
     private fun alert() {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Card read failures", NotificationManager.IMPORTANCE_HIGH))
+        val channel = AlertSound.channelId(ctx, AlertSound.READ_FAILURE)
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val text = "Take a bug report now (Developer options), then unplug the reader and plug it in again."
-        nm.notify(NOTIF_ID, Notification.Builder(ctx, CHANNEL)
+        nm.notify(NOTIF_ID, Notification.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("Card stopped reading")
             .setContentText(text)
@@ -107,7 +106,6 @@ class CardProbe(private val ctx: Context) {
     private fun use(st: State, n: FsNode) { st.source = n.source(); st.name = n.name; st.size = n.size; st.note = null }
 
     companion object {
-        private const val CHANNEL = "card-read"
         private const val NOTIF_ID = 1100
 
         /**

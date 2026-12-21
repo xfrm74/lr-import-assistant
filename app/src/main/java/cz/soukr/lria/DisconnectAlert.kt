@@ -1,21 +1,17 @@
 package cz.soukr.lria
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 
 /**
  * Hlasité upozornění (vlastní kanál, zvuk budíku a vibrace), když čtečka nebo karta zmizí při běžícím importu nebo
- * Testovacím importu. Úmyslné vytažení čtečky mimo import neupozorňuje. Zvuk jde změnit v nastavení kanálu
- * „Reader disconnected“ (Nastavení → Oznámení appky).
+ * Testovacím importu. Úmyslné vytažení čtečky mimo import neupozorňuje. Zvuk se volí v Reader diagnostics
+ * (ozubené kolo → Alert sound), viz [AlertSound].
  */
 object DisconnectAlert {
-    private const val CHANNEL = "reader-lost"
     private const val NOTIF_ID = 1101
     private const val MIN_GAP_MS = 30_000L
     @Volatile private var last = 0L
@@ -30,15 +26,10 @@ object DisconnectAlert {
         last = now
         ReaderEvents.log(ctx, "ALERT: $what disappeared during import")
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Reader disconnected", NotificationManager.IMPORTANCE_HIGH).apply {
-            setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-            enableVibration(true)
-            vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 500)
-        })
+        val channel = AlertSound.channelId(ctx, AlertSound.DISCONNECT)
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val text = "$what disappeared while an import was running. The import waits for the card to return; unplug and replug the reader."
-        nm.notify(NOTIF_ID, Notification.Builder(ctx, CHANNEL)
+        nm.notify(NOTIF_ID, Notification.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("Reader disconnected")
             .setContentText(text)
