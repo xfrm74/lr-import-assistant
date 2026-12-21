@@ -77,4 +77,32 @@ object BugReportAnalyzer {
         }
         return scan(name, merged)
     }
+
+    private fun looksLikeReport(f: java.io.File): Boolean {
+        val n = f.name.lowercase(java.util.Locale.ROOT)
+        return f.isFile && (n.startsWith("bugreport") || n.startsWith("dumpstate")) && (n.endsWith(".zip") || n.endsWith(".txt"))
+    }
+
+    /** Nejnovější hlášení chyby (zip nebo txt s názvem bugreport… nebo dumpstate…) v [root] a jeho podsložkách. */
+    fun latest(root: java.io.File): java.io.File? =
+        root.walkTopDown().maxDepth(6).filter { looksLikeReport(it) }.maxByOrNull { it.lastModified() }
+
+    /**
+     * Analýza nejnovějšího hlášení z [root] (např. Downloads). Zip se projde celý. U rozbaleného hlášení se projdou
+     * všechny `.txt` ve složce nalezeného souboru včetně podsložek; leží-li přímo v [root], jen ten jeden soubor.
+     */
+    fun analyseLatest(root: java.io.File): Result? {
+        val f = latest(root) ?: return null
+        if (f.name.lowercase(java.util.Locale.ROOT).endsWith(".zip")) return f.inputStream().use { analyse(f.relativeTo(root).path, it) }
+        // Rozbalené hlášení = celá složka nejvyšší úrovně pod root, v níž soubor leží (i když je nejnovější soubor v podsložce).
+        val top = f.relativeTo(root).path.substringBefore(java.io.File.separatorChar).takeIf { it != f.name }
+        val dir = top?.let { java.io.File(root, it) }
+        val files = if (dir == null) listOf(f)
+        else dir.walkTopDown().maxDepth(6).filter { it.isFile && it.name.endsWith(".txt") }.sortedBy { it.path }.toList()
+        val merged = sequence {
+            for (t in files) t.bufferedReader().use { r -> while (true) yield(r.readLine() ?: break) }
+        }
+        val label = (if (dir != null && files.size > 1) dir.relativeTo(root).path + "/ (${files.size} files)" else f.relativeTo(root).path)
+        return scan(label, merged)
+    }
 }

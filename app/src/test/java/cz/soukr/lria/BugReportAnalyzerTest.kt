@@ -47,4 +47,22 @@ class BugReportAnalyzerTest {
         assertTrue(DisconnectAlert.shouldAlert(ImportProgress(Phase.COPYING)))
         assertFalse(DisconnectAlert.shouldAlert(ImportProgress(Phase.FINISHED)))
     }
+
+    @Test fun latestFromFolderTreeScansExtractedFolder() {
+        val root = kotlin.io.path.createTempDirectory("dl").toFile()
+        try {
+            val old = java.io.File(root, "bugreport-old.txt").apply { writeText("nothing"); setLastModified(1_000) }
+            val dir = java.io.File(root, "x/bugreport-new").apply { mkdirs() }
+            java.io.File(dir, "bugreport-new.txt").writeText("usb usb2-port1: warm reset\n")
+            java.io.File(dir, "sub").mkdirs()
+            java.io.File(dir, "sub/dumpstate_log.txt").writeText("sd 0:0:0:0: Unit Attention\n")
+            java.io.File(dir, "bugreport-new.txt").setLastModified(5_000)
+            java.io.File(dir, "sub/dumpstate_log.txt").setLastModified(6_000)   // nejnovější je v podsložce: stejně se projde celá složka
+            assertEquals("dumpstate_log.txt", BugReportAnalyzer.latest(root)?.name)
+            val r = BugReportAnalyzer.analyseLatest(root)!!
+            assertEquals(2, r.total)
+            assertTrue(old.exists())
+            assertEquals(null, BugReportAnalyzer.analyseLatest(java.io.File(root, "none")))
+        } finally { root.deleteRecursively() }
+    }
 }

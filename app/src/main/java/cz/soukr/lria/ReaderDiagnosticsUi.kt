@@ -142,7 +142,20 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { pickReport.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("Analyse bug report") }
+                TextButton(onClick = {
+                    report = "Looking for the newest bug report in Downloads…"
+                    Thread {
+                        report = try {
+                            val root = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+                            val r = BugReportAnalyzer.analyseLatest(root)
+                            if (r == null) "No bug report (bugreport*/dumpstate* .zip or .txt) found in Downloads or its subfolders."
+                            else { ReaderEvents.log(context, "bug report analysed: ${r.file}: ${r.summary()}"); r.text() }
+                        } catch (e: Exception) {
+                            "Could not read Downloads: ${CardProbe.causeChain(e)}"
+                        }
+                    }.start()
+                }, modifier = Modifier.weight(1f)) { Text("Latest from Downloads") }
+                TextButton(onClick = { pickReport.launch(arrayOf("*/*")) }, modifier = Modifier.weight(1f)) { Text("Pick bug report") }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = {
