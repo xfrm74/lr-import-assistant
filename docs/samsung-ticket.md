@@ -11,11 +11,11 @@ The same reader and card work without any error on a MacBook and on a Galaxy Tab
 - Samsung Galaxy S26 Ultra, SM-S948B (m3q), SoC QTI SM8850
 - One UI 9.0, Android 17 (API 37), security patch 2026-12-05
 - Build CP2A.260605.016.S948BXXS7BZL3, kernel 6.12.69-android16-6-p84ec37b-abogkiS948BXXS7BZL3-4k
-- Battery 54–100 %, temperature 22–33 °C, thermal state normal, power saving off, no screen lock restrictions changed
+- Battery 54–100 %, temperature 22–33 °C, thermal state normal, power saving off
 
 ## Accessories
 - Lexar RW470 USB 3 card reader (VID:PID 21c4:0253, requests 224 mA, mass storage), plugged directly into the phone: **no adapter, no extra cable, no hub**
-- Camera SD card, exFAT, about 380 GB (only read, never written by the test app)
+- Camera SD card, exFAT, about 380 GB of data (the test app only reads it, never writes)
 - Controls: same reader + card on a MacBook (348 GB read, no error) and on a Galaxy Tab S10 (no error). A Sony A7C II camera in USB mass-storage mode also works on the S26 (73 MB/s) without a drop.
 
 ## Steps to reproduce
@@ -54,7 +54,7 @@ Further facts:
 - `dumpsys usb`: `source_power=true`, `sink_power=false`, `host_connected=true`, `mIsUsbPortWet=false`; `dumpsys battery`: AC/USB/wireless powered all false. The system notification "Charging the connected device via USB" is shown at plug-in. The phone is the VBUS source for the reader.
 - After the fault the reader still answers a standard USB `GET_STATUS` control request on endpoint 0 within 0 ms (checked at the failure and 20 s later), so the device is alive on the bus; the failure is at the SCSI/storage level after the link reset.
 - Android does not report a removal: the volume stays `mounted` (later `mounted_ro`), apps get `EIO` on every read until the reader is replugged.
-- The reader never drew more than its declared 224 mA; temperature was 22–33 °C.
+- Temperature during all failures was 22–33 °C (thermal state normal). The reader declares 224 mA; its real current draw was not measured.
 
 ## Expected behaviour
 1. The SuperSpeed link stays up when the phone is on battery, as it does on the charger and on other hosts.
@@ -68,7 +68,7 @@ Further facts:
 5. Is a fix or a recommended workaround planned (software update, setting)?
 
 ## Attachments (available on request)
-- Two Android bug reports taken within 11 s – 3 min after the failure (contain personal data, please provide a secure upload channel)
+- Android bug reports taken right after failures (11 s after the last one; they contain personal data, please provide a secure upload channel)
 - Timeline log of the test app (USB device events, battery, `pwr=` power state, probe reads)
 - Short list of the kernel lines above (this document)
 
