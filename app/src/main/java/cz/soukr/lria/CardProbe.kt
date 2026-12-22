@@ -66,6 +66,7 @@ class CardProbe(private val ctx: Context) {
                     st.beat = now; st.reads = 0; st.maxMs = 0
                 }
             } else if (st.ok != false) {
+                FailureRecord.begin(ctx, now)
                 val vol = sm.storageVolumes.firstOrNull { it.uuid == uuid }?.state ?: "absent"
                 ReaderEvents.log(ctx, "card probe $uuid: reading FAILED after ${if (st.lastOk > 0) (now - st.lastOk) / 1000 else 0} s of OK, " +
                     "file ${st.name}: ${causeChain(failure)}; volume state: $vol; ${ReaderEvents.sinceAttach()}")

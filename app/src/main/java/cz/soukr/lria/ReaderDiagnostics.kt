@@ -237,6 +237,7 @@ object ReaderEvents {
             if (f.exists() && f.length() > MAX_BYTES) f.writeText(f.readText().takeLast(MAX_BYTES / 2).substringAfter('\n'))
             f.appendText(line)
         }
+        FailureRecord.capture(context, line)
     }
 
     fun recentLines(context: Context, limit: Int): List<String> = synchronized(lock) {
@@ -244,7 +245,13 @@ object ReaderEvents {
         if (!f.exists()) emptyList() else f.readLines().takeLast(limit).reversed()
     }
 
-    fun clear(context: Context) = synchronized(lock) { File(context.applicationContext.filesDir, FILE).delete(); Unit }
+    /** „Clear“ log nemaže, jen ho přesune do zálohy `reader-events.old` (přepíše starší zálohu). */
+    fun clear(context: Context) = synchronized(lock) {
+        val dir = context.applicationContext.filesDir
+        val f = File(dir, FILE)
+        if (f.exists()) f.renameTo(File(dir, "$FILE.old").also { it.delete() })
+        Unit
+    }
 
     /** Spustí sledování (jednou za život procesu). */
     fun start(appContext: Context) {

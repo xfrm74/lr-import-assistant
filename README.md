@@ -167,11 +167,14 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `DayPickerUi.kt` | Okno výběru dnů (**Selected**) s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
 | `AutoLevels.kt` | Automatické vyvážení jasu náhledů (vyrovnání histogramu jasu), jen pro zobrazení. |
 | `PowerTrail.kt` | Kruhový záznam napájení telefonu (každé 2 s, posledních 60 s); při první chybě čtení se vypíše do časové osy (`power trail …`). |
+| `FailureRecord.kt` | Samostatný záznam okolností první chyby čtení (řádek chyby, `power trail`, USB ping, 90 s po chybě); „Clear“ ho nemaže a přikládá se ke kopii diagnostiky. |
 | `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
 **Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **Scope of backup from card/camera** se dvěma tlačítky: **Full** (všechny dny) a **Selected** (výběr dnů). Zvolené tlačítko je zelené se zaškrtnutím; pod nimi je jen celkový počet a velikost vybraných souborů. **Selected** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **Full** ho vrátí na všechny dny. **Selected** zůstane označené i tehdy, když v okně potvrdíš všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
 
 Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
+
+**Záznam poslední chyby.** Při první chybě čtení se řádky časové osy z následujících 90 s ukládají do samostatného souboru (`last-failure.txt`, max. 64 kB). „Clear“ časové osy ho nemaže, log jen přesune do zálohy `reader-events.old` a předem se zeptá. Záznam se přikládá na konec textu při „Copy“ a „Share“ v Reader diagnostics („Last failure record“).
 
 **Záznam napájení před chybou.** Každé 2 s se ukládá zdroj nabíjení, proud, napětí baterie, displej, doze a teplota (posledních 60 s, jen v paměti). Při první chybě čtení karty se do časové osy (Reader diagnostics) vypíše shrnutí a všechny vzorky (`power trail …`): je vidět, jestli těsně před resetem linky skočil proud, klesla baterie nebo se změnil zdroj. VBUS napětí na portu appka nezměří.
 

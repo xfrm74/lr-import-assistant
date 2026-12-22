@@ -151,7 +151,8 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             val clipboard = androidx.compose.ui.platform.LocalClipboard.current
             val scope = androidx.compose.runtime.rememberCoroutineScope()
             fun fullText() = checks.orEmpty().joinToString("\n") { (if (it.warn) "WARN " else "OK   ") + it.title + ": " + it.detail } +
-                "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n")
+                "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n") +
+                (FailureRecord.load(context)?.let { "\n\nLast failure record (kept after Clear)\n" + it } ?: "")
             var gear by remember { mutableStateOf(false) }
             var pickSlot by remember { mutableStateOf(AlertSound.DISCONNECT) }
             val pickSound = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -221,7 +222,15 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                     context.startActivity(Intent.createChooser(send, "Share diagnostics").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }) { Icon(Icons.Default.Share, contentDescription = "Share") }
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-                TextButton(onClick = { ReaderEvents.clear(context); LastBugReport.clear(context); events = emptyList() }) { Text("Clear") }
+                var confirmClear by remember { mutableStateOf(false) }
+                TextButton(onClick = { confirmClear = true }) { Text("Clear") }
+                if (confirmClear) androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirmClear = false },
+                    title = { Text("Clear timeline?") },
+                    text = { Text("The timeline is moved to a backup file (the previous backup is replaced). The record of the last failure is kept.") },
+                    confirmButton = { TextButton(onClick = { ReaderEvents.clear(context); LastBugReport.clear(context); events = emptyList(); confirmClear = false }) { Text("Clear") } },
+                    dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+                )
                 TextButton(onClick = onClose) { Text("Close") }
             }
         }
