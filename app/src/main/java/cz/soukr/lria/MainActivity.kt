@@ -351,6 +351,7 @@ class MainActivity : ComponentActivity() {
                     "Connect a card reader with a camera card. The app detects it automatically.\n\n" +
                         "If the card is in the reader but not detected, unplug the reader from the phone and reconnect it.",
                 )
+                ReaderTile { Session.readerDiag = true }
                 StorageCard(space)
                 LastActivityTile()
             }
@@ -358,13 +359,22 @@ class MainActivity : ComponentActivity() {
                 Icons.Default.Lock, "Allow access to the card",
                 "Tap Grant access, then in the system picker choose the root of the card and tap “Use this folder”.",
             )
-            is Screen.Problem -> Hero(
-                if (screen.tone == Tone.Error) Icons.Default.Warning else Icons.Default.Info,
-                screen.title, screen.body, screen.tone,
-            )
-            is Screen.Scanning -> ScanningBody(screen.card)
+            is Screen.Problem -> {
+                Hero(
+                    if (screen.tone == Tone.Error) Icons.Default.Warning else Icons.Default.Info,
+                    screen.title, screen.body, screen.tone,
+                )
+                ReaderTile { Session.readerDiag = true }
+            }
+            is Screen.Scanning -> {
+                ScanningBody(screen.card)
+                ReaderTile { Session.readerDiag = true }
+            }
             is Screen.Ready -> ReadyBody(screen, space)
-            is Screen.Importing -> ImportingBody(screen.progress, space)
+            is Screen.Importing -> {
+                ImportingBody(screen.progress, space)
+                if (!Session.importingPhone) ReaderTile { Session.readerDiag = true }
+            }
             is Screen.Finished -> FinishedBody(screen.result)
         }
     }
@@ -489,7 +499,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // 2) známé modely, 3) rozsah dnů, 4) místo v telefonu
+        // 2) stav čtečky, 3) známé modely, 4) rozsah dnů, 5) místo v telefonu
+        ReaderTile { Session.readerDiag = true }
         models.filterKeys { slugStore.slugFor(it!!) != null }.forEach { (m, e) -> ModelCard(m!!, e) }
         RangeRow(prep)
         StorageCard(space, adding = total, compact = true)

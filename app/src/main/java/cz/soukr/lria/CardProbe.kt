@@ -35,6 +35,7 @@ class CardProbe(private val ctx: Context) {
             ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
         }
         states.keys.retainAll(uuids.toSet())
+        if (uuids.isEmpty()) last = null
         val changes = uuids.map { uuid ->
             val st = states.getOrPut(uuid) { State() }
             val failure = arrayOfNulls<Exception>(1)
@@ -42,6 +43,11 @@ class CardProbe(private val ctx: Context) {
             val change = st.logic.step(result)
             report(uuid, st, change, failure[0])
             change
+        }
+        when (ProbeLogic.outcome(changes)) {
+            TickOutcome.OK -> last = Last(true, SystemClock.elapsedRealtime())
+            TickOutcome.FAILED -> last = Last(false, SystemClock.elapsedRealtime())
+            TickOutcome.IDLE -> {}   // trvající chyba: zůstává čas prvního selhání
         }
         ExposureTracker.record(ctx, ProbeLogic.outcome(changes))
     }
@@ -135,7 +141,13 @@ class CardProbe(private val ctx: Context) {
 
     private fun use(st: State, n: FsNode) { st.source = n.source(); st.name = n.name; st.size = n.size; st.note = null }
 
+    /** Poslední výsledek zkušebního čtení; u chyby čas prvního selhání. */
+    class Last(val ok: Boolean, val at: Long)
+
     companion object {
+        @Volatile var last: Last? = null
+            private set
+
         private const val NOTIF_ID = 1100
         private const val GONE_WAIT_MS = 1_500L
 

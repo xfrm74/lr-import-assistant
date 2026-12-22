@@ -174,6 +174,7 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `ProbeLogic.kt` | Rozhodování zkušebního čtení (první chyba, návrat, vytažená čtečka) a rozpoznání výpadku sledování; bez Androidu, testované. |
 | `ExposureJournal.kt` | Deník měřených úseků (`Segment`), jejich skládání (`ExposureRecorder`) a souhrn (`ExposureReport`); bez Androidu, testované. |
 | `ExposureTracker.kt` | Napojení deníku na telefon a jeho ukládání (`exposure.log`, `exposure-open.txt`). |
+| `ReaderTile.kt` | Dlaždice s technickým stavem čtečky na obrazovce s kartou. |
 | `ReaderTests.kt` | Sada pokusů T1–T5 (podmínky, postup, výběr). |
 | `UsbLink.kt` | Rychlost linky a deklarovaný odběr z USB deskriptoru. |
 | `ExitReasons.kt` | Zápis, kdy a proč appka naposledy skončila. |
@@ -192,6 +193,8 @@ Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i
 Vytažení čtečky není chyba (má vlastní počet). Mezera v měření nad 2 min se započte jen do 2 min. Rozběhnutý úsek se každou minutu ukládá, takže ho aktualizace appky neztratí. Interval předpokládá, že chyby přicházejí náhodně a stále stejně často.
 
 **Výpadky sledování.** Sledování nedrží telefon vzhůru, protože by tím měnilo odběr, který se zkoumá. Když se 2s vlákno neozve přes minutu, zapíše se `monitor was paused …` s dobou, kdy telefon spal (nejvýš jednou za 10 min).
+
+**Stav čtečky u karty.** Po připojení čtečky je na obrazovce s kartou (při načítání, před uložením, při importu i při problému s kartou) dlaždice s rychlostí USB linky, napájením a stavem baterie, proudem, teplotou, deklarovaným odběrem čtečky, dobou od připojení, výsledkem posledního zkušebního čtení a zvoleným pokusem. Obnovuje se po 2 s, klepnutí otevře Reader diagnostics. Žlutý trojúhelník s vykřičníkem znamená, že karta přestala odpovídat (linka nejspíš spadla), čtečka zmizela, nebo čtečka, která dřív běžela na USB 3, jede jen na USB 2. Samotný reset linky appka nevidí; pozná ho až podle neúspěšného zkušebního čtení (do asi 20 s).
 
 **Pokusy se čtečkou.** Ozubené kolo → **Reader tests…** nabídne pět pokusů (T1–T5), které mají odlišit příčiny výpadků. Zvolený pokus se zapisuje do deníku a řádek **Reader test** ukazuje postup; počítá se jen čas, kdy podmínky pokusu opravdu platily. Návod a vyhodnocení: `docs/reader-tests.md`.
 

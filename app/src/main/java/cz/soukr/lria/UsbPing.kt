@@ -6,6 +6,7 @@ import android.content.Intent
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import androidx.core.content.edit
 
 /**
  * Kontrola, jestli čtečka na úrovni USB ještě odpovídá. Pošle standardní požadavek GET_STATUS na řídicí endpoint 0
@@ -34,17 +35,26 @@ object UsbPing {
      */
     @Synchronized
     fun link(ctx: Context, d: UsbDevice): String? {
-        links[key(d)]?.let { return it }
+        links[key(d)]?.let { return it.ifEmpty { null } }
         val usb = ctx.getSystemService(UsbManager::class.java)
         if (!usb.hasPermission(d)) return null
         val speed = runCatching {
             val c = usb.openDevice(d) ?: return null
             try { UsbLink.speed(c.rawDescriptors) } finally { c.close() }
-        }.getOrNull() ?: return null
-        links[key(d)] = speed
+        }.getOrNull()
+        // Nepoznaná rychlost se uloží taky, aby se čtečka neotevírala při každém dotazu znovu.
+        links[key(d)] = speed.orEmpty()
+        if (speed == null) return null
+        if (speed == "usb3") prefs(ctx).edit { putBoolean(usb3Key(d), true) }
         ReaderEvents.log(ctx, "USB link of the reader: ${if (speed == "usb3") "USB 3 (SuperSpeed)" else "USB 2"}, ${UsbLink.power(ReaderDiagnostics.declaredMa(d), speed)}")
         return speed
     }
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private fun usb3Key(d: UsbDevice) = "ran_usb3_%04x:%04x".format(java.util.Locale.ROOT, d.vendorId, d.productId)
+
+    /** Tenhle typ čtečky (VID:PID) už někdy na USB 3 běžel. */
+    fun ranUsb3(ctx: Context, d: UsbDevice) = prefs(ctx).getBoolean(usb3Key(d), false)
 
     /** Čtečka se připojila nebo odpojila: rychlost se zjistí znovu. */
     @Synchronized fun forgetLinks() = links.clear()
