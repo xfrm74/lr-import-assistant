@@ -36,9 +36,10 @@ class ProbeLogic {
 
 /**
  * Pozná čtečku, která zmizela ze sběrnice a hned se přihlásila znovu (nové jméno zařízení, stejné VID:PID). Seznam se čte
- * po 2 s, takže [maxGapMs] zachytí mezeru do asi 3 s; přepojení rukou trvá obvykle 5 s a víc.
+ * po 2 s a mezera se měří od posledního kola, kdy tam čtečka byla: skutečné 2 s tak vyjdou až jako 6 s, přepojení rukou
+ * (naměřeno 5 s) jako 8 s.
  */
-class DropDetector(private val maxGapMs: Long = 5_000) {
+class DropDetector(private val maxGapMs: Long = 7_000) {
     private var last: Map<String, String>? = null
     private var lastAt = 0L
 

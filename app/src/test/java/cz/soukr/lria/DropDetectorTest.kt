@@ -23,11 +23,19 @@ class DropDetectorTest {
         assertEquals(4_000L, d.tick(4_000, b))
     }
 
-    @Test fun replugByHandOrAnotherReaderIsNotADrop() {
+    /** 22. 12. 2026 18:25:18: odpojení a návrat po 2 s, v seznamu zařízení ale chyběla dvě kola. */
+    @Test fun missingForTwoPolls() {
         val d = DropDetector()
         d.tick(0, a)
         d.tick(2_000, emptyMap()); d.tick(4_000, emptyMap())
-        assertNull(d.tick(6_000, b))
-        assertNull(d.tick(8_000, mapOf("/dev/bus/usb/002/002" to "21c4:0253")))
+        assertEquals(6_000L, d.tick(6_000, b))
+    }
+
+    @Test fun replugByHandOrAnotherReaderIsNotADrop() {
+        val d = DropDetector()
+        d.tick(0, a)
+        d.tick(2_000, emptyMap()); d.tick(4_000, emptyMap()); d.tick(6_000, emptyMap())
+        assertNull(d.tick(8_000, b))
+        assertNull(d.tick(10_000, mapOf("/dev/bus/usb/002/002" to "21c4:0253")))
     }
 }
