@@ -1,6 +1,5 @@
 package cz.soukr.lria
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -10,9 +9,6 @@ import android.hardware.usb.UsbManager
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.storage.StorageManager
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /** Jeden bod kontroly stability čtečky; [warn] = něco, co může odpojování způsobovat. */

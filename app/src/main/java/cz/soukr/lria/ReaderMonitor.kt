@@ -7,12 +7,14 @@ import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.PowerManager
+import android.os.SystemClock
 import android.os.storage.StorageManager
 
 /**
  * Sledování čtečky a karty: broadcasty systému, 2sekundová záloha (seznam USB zařízení a svazků, vzorek napájení)
  * a zvlášť 16sekundové probe čtení karty. Probe má vlastní vlákno, protože čtení z umrlé čtečky může viset a nesmí
- * zastavit vzorkování napájení ani zápis událostí.
+ * zastavit vzorkování napájení ani zápis událostí. Vlákna záměrně nedrží telefon vzhůru (wake lock by změnil odběr,
+ * a tím i to, co se měří); výpadky sledování pozná a zapíše [PauseDetector].
  */
 object ReaderMonitor {
     private const val SAMPLE_MS = 2_000L
@@ -45,6 +47,8 @@ object ReaderMonitor {
                     UsbManager.ACTION_USB_DEVICE_ATTACHED -> "USB device attached (broadcast)"
                     else -> i.action.orEmpty().substringAfterLast('.')
                 }
+                if (i.action == UsbManager.ACTION_USB_DEVICE_ATTACHED && UsbPing.massStorage(c.getSystemService(UsbManager::class.java)).isNotEmpty())
+                    ReaderEvents.attachedAt = SystemClock.elapsedRealtime()
                 ReaderEvents.log(c, name + extra)
             }
         }
@@ -70,15 +74,27 @@ object ReaderMonitor {
         Thread({
             val usb = ctx.getSystemService(UsbManager::class.java)
             val sm = ctx.getSystemService(StorageManager::class.java)
+            val pauses = PauseDetector()
+            var readers = UsbPing.massStorage(usb).map { it.deviceName }.toSet()
             var devices = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
             var vols = sm.storageVolumes.filter { it.isRemovable }.associate { (it.uuid ?: it.getDescription(ctx)) to it.state }
             while (true) {
                 try {
                     Thread.sleep(SAMPLE_MS)
-                    runCatching { ReaderEvents.trail.add(PowerTrail.sample(ctx)) }
+                    pauses.tick(SystemClock.elapsedRealtime(), SystemClock.uptimeMillis())?.let { ReaderEvents.log(ctx, it) }
+                    runCatching {
+                        val s = PowerTrail.sample(ctx)
+                        ReaderEvents.trail.add(s)
+                        ReaderEvents.notePower(UsbPower.source(s.plugged))
+                    }
+                    // Rezerva k broadcastu o připojení; ten bývá o až 2 s přesnější, proto se jeho čas nepřepisuje.
+                    val nr = UsbPing.massStorage(usb).map { it.deviceName }.toSet()
+                    if ((nr - readers).isNotEmpty() && SystemClock.elapsedRealtime() - ReaderEvents.attachedAt > 10_000) ReaderEvents.attachedAt = SystemClock.elapsedRealtime()
+                    if (nr.isEmpty() && readers.isNotEmpty()) ReaderEvents.attachedAt = 0L
+                    readers = nr
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
-                    (nd.keys - devices.keys).forEach { ReaderEvents.attachedAt = System.currentTimeMillis(); ReaderEvents.log(ctx, "USB device appeared: ${nd[it]}") }
-                    (devices.keys - nd.keys).forEach { ReaderEvents.attachedAt = 0L; ReaderEvents.log(ctx, "USB device disappeared: ${devices[it]}"); DisconnectAlert.maybe(ctx, "The card reader") }
+                    (nd.keys - devices.keys).forEach { ReaderEvents.log(ctx, "USB device appeared: ${nd[it]}") }
+                    (devices.keys - nd.keys).forEach { ReaderEvents.log(ctx, "USB device disappeared: ${devices[it]}"); DisconnectAlert.maybe(ctx, "The card reader") }
                     if ((nd.keys - devices.keys).isNotEmpty()) DisconnectAlert.clear(ctx)
                     devices = nd
                     val nv = sm.storageVolumes.filter { it.isRemovable }.associate { (it.uuid ?: it.getDescription(ctx)) to it.state }

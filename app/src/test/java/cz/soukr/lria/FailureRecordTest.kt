@@ -3,24 +3,19 @@ package cz.soukr.lria
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class FailureRecordTest {
-    @Test fun appendsToFile() {
-        val f = File.createTempFile("failrec", ".txt")
-        FailureRecord.appendTo(f, "=== failure record a ===\n")
-        FailureRecord.appendTo(f, "line\n")
-        assertEquals("=== failure record a ===\nline\n", f.readText())
-        f.delete()
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun appendsAndTrimsToWholeRecords() {
+        val f = File(tmp.root, "r.txt")
+        repeat(20) { FailureRecord.appendTo(f, "=== failure record $it ===\nline $it\n", max = 200) }
+        val t = f.readText()
+        assertTrue(t, t.startsWith("=== failure record ") && t.endsWith("line 19\n") && t.length <= 200)
     }
 
-    @Test fun trimKeepsWholeRecord() {
-        val all = "=== failure record old ===\n" + "x".repeat(50) + "\n=== failure record new ===\nline\n"
-        val t = FailureRecord.trim(all, 40)
-        assertTrue(t, t.startsWith("=== failure record new"))
-    }
-
-    @Test fun trimWithoutHeaderKeepsTail() {
-        assertEquals("cde", FailureRecord.trim("abcde", 3))
-    }
+    @Test fun trimWithoutHeaderKeepsTail() = assertEquals("cde", FailureRecord.trim("abcde", 3))
 }

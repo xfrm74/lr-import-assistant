@@ -154,7 +154,6 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n") +
                 (FailureRecord.load(context)?.let { "\n\nLast failure record (kept after Clear)\n" + it } ?: "")
             var gear by remember { mutableStateOf(false) }
-            var confirmReset by remember { mutableStateOf(false) }
             var pickSlot by remember { mutableStateOf(AlertSound.DISCONNECT) }
             val pickSound = androidx.activity.compose.rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
@@ -172,13 +171,6 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Box {
                     IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
-                    if (confirmReset) androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { confirmReset = false },
-                        title = { Text("Reset exposure statistics?") },
-                        text = { Text("Hours monitored, failures and longest runs for battery and charger start from zero. The timeline is not affected.") },
-                        confirmButton = { TextButton(onClick = { ExposureTracker.reset(context); confirmReset = false }) { Text("Reset") } },
-                        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
-                    )
                     DropdownMenu(expanded = gear, onDismissRequest = { gear = false }) {
                         // Zelená fajfka = nastaveno; varování = chybí; bez značky = nelze zjistit (čtečka není připojená).
                         val readerOk: Boolean? = if (UsbPing.massStorage(context.getSystemService(android.hardware.usb.UsbManager::class.java)).isEmpty()) null else UsbPing.hasAccess(context)
@@ -214,7 +206,10 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                                 Thread { report = SettingsDump.dump(context, relevant) }.start()
                             })
                         }
-                        DropdownMenuItem(text = { Text("Reset exposure statistics") }, onClick = { gear = false; confirmReset = true })
+                        if (ReaderEvents.canUndo(context) || ExposureTracker.canUndo(context)) DropdownMenuItem(text = { Text("Undo Clear") }, onClick = {
+                            gear = false
+                            Thread { ReaderEvents.undoClear(context); ExposureTracker.undoClear(context) }.start()
+                        })
                         DropdownMenuItem(text = { Text("App settings (battery)") }, trailingIcon = { StateMark(batteryOk) }, onClick = {
                             gear = false
                             // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.
@@ -233,17 +228,46 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
                 var confirmClear by remember { mutableStateOf(false) }
                 TextButton(onClick = { confirmClear = true }) { Text("Clear") }
-                if (confirmClear) androidx.compose.material3.AlertDialog(
-                    onDismissRequest = { confirmClear = false },
-                    title = { Text("Clear timeline?") },
-                    text = { Text("The timeline is moved to a backup file (the previous backup is replaced). The record of the last failure is kept.") },
-                    confirmButton = { TextButton(onClick = { ReaderEvents.clear(context); LastBugReport.clear(context); events = emptyList(); confirmClear = false }) { Text("Clear") } },
-                    dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
-                )
+                if (confirmClear) ClearDialog(onClose = { confirmClear = false }) { timeline, exposure ->
+                    confirmClear = false
+                    if (timeline) events = emptyList()
+                    Thread {
+                        if (timeline) ReaderEvents.clear(context)
+                        if (exposure) ExposureTracker.clear(context)
+                    }.start()
+                }
                 TextButton(onClick = onClose) { Text("Close") }
             }
         }
     }
+}
+
+/** Jediné místo pro mazání: co se má vyčistit, se vybere; vrátit to jde přes ozubené kolo → „Undo Clear“. */
+@Composable
+private fun ClearDialog(onClose: () -> Unit, onClear: (timeline: Boolean, exposure: Boolean) -> Unit) {
+    var timeline by remember { mutableStateOf(true) }
+    var exposure by remember { mutableStateOf(false) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Clear") },
+        text = {
+            Column {
+                for ((label, on, set) in listOf(
+                    Triple("Timeline", timeline) { v: Boolean -> timeline = v },
+                    Triple("Exposure statistics", exposure) { v: Boolean -> exposure = v },
+                )) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = on, onCheckedChange = set)
+                    Text(label)
+                }
+                Text(
+                    "You can bring it back with the gear menu → Undo Clear. The last failure record and the last bug report are kept.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = timeline || exposure, onClick = { onClear(timeline, exposure) }) { Text("Clear") } },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }
 
 /** Ikona „kopírovat“ (v základní sadě ikon není; cesta z Material Icons). */

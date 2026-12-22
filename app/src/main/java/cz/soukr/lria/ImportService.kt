@@ -293,6 +293,7 @@ class ImportService : Service() {
         phase: Phase = Phase.COPYING, stage: String = "copy",
     ): Boolean {
         if (cardGone) return false
+        FailureRecord.begin(this)
         ReaderEvents.log(this, "card lost during $stage ${c.planned.source.relativePath}, waiting for the reader")
         val deadline = System.currentTimeMillis() + CARD_WAIT_MS
         while (System.currentTimeMillis() < deadline) {
