@@ -33,6 +33,8 @@ class CardProbe(private val ctx: Context) {
             ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
         }
         states.keys.retainAll(uuids.toSet())
+        var okCount = 0
+        var newFailure = false
         for (uuid in uuids) {
             val st = states.getOrPut(uuid) { State(null, "", null, 0, 0) }
             val tree = CardAccess.treeUri(ctx, uuid)
@@ -60,12 +62,14 @@ class CardProbe(private val ctx: Context) {
                     if (st.ok == false) " after ${(now - st.since) / 1000} s of failure" else "")
                 if (st.ok != true) st.since = now
                 st.ok = true; st.lastOk = now
+                okCount++
                 // Pravidelný záznam, aby bylo vidět, že zkušební čtení běží (jinak se zapisuje jen změna).
                 if (now - st.beat >= 5 * 60_000L) {
                     if (st.beat > 0) ReaderEvents.log(ctx, "card probe $uuid: still OK, ${st.reads} reads, slowest ${st.maxMs} ms (${st.name})")
                     st.beat = now; st.reads = 0; st.maxMs = 0
                 }
             } else if (st.ok != false) {
+                newFailure = true
                 FailureRecord.begin(ctx, now)
                 val vol = sm.storageVolumes.firstOrNull { it.uuid == uuid }?.state ?: "absent"
                 ReaderEvents.log(ctx, "card probe $uuid: reading FAILED after ${if (st.lastOk > 0) (now - st.lastOk) / 1000 else 0} s of OK, " +
@@ -78,6 +82,12 @@ class CardProbe(private val ctx: Context) {
                 st.source = null   // příště se vybere soubor znovu (po přepojení se může změnit)
                 alert()
             }
+        }
+        // Statistika expozice: jednou za tik, ne za kartu. Po chybě i bez čitelné karty se měření přeruší.
+        when {
+            newFailure -> ExposureTracker.failed(ctx, System.currentTimeMillis())
+            okCount > 0 -> ExposureTracker.ok(ctx, System.currentTimeMillis())
+            else -> ExposureTracker.idle(ctx)
         }
     }
 

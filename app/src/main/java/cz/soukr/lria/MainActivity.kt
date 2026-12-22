@@ -144,7 +144,7 @@ class MainActivity : ComponentActivity() {
             Session.cardNamesLoaded = true
             Session.cardNames.putAll(CardNames.loadAll(this))
         }
-        ReaderEvents.start(applicationContext)
+        ReaderMonitor.start(applicationContext)
         setContent { LrTheme { App() } }
         handleShare(intent)
     }

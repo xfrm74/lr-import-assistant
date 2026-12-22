@@ -154,6 +154,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n") +
                 (FailureRecord.load(context)?.let { "\n\nLast failure record (kept after Clear)\n" + it } ?: "")
             var gear by remember { mutableStateOf(false) }
+            var confirmReset by remember { mutableStateOf(false) }
             var pickSlot by remember { mutableStateOf(AlertSound.DISCONNECT) }
             val pickSound = androidx.activity.compose.rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
@@ -171,6 +172,13 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Box {
                     IconButton(onClick = { gear = true }) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
+                    if (confirmReset) androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { confirmReset = false },
+                        title = { Text("Reset exposure statistics?") },
+                        text = { Text("Hours monitored, failures and longest runs for battery and charger start from zero. The timeline is not affected.") },
+                        confirmButton = { TextButton(onClick = { ExposureTracker.reset(context); confirmReset = false }) { Text("Reset") } },
+                        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } },
+                    )
                     DropdownMenu(expanded = gear, onDismissRequest = { gear = false }) {
                         // Zelená fajfka = nastaveno; varování = chybí; bez značky = nelze zjistit (čtečka není připojená).
                         val readerOk: Boolean? = if (UsbPing.massStorage(context.getSystemService(android.hardware.usb.UsbManager::class.java)).isEmpty()) null else UsbPing.hasAccess(context)
@@ -206,6 +214,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                                 Thread { report = SettingsDump.dump(context, relevant) }.start()
                             })
                         }
+                        DropdownMenuItem(text = { Text("Reset exposure statistics") }, onClick = { gear = false; confirmReset = true })
                         DropdownMenuItem(text = { Text("App settings (battery)") }, trailingIcon = { StateMark(batteryOk) }, onClick = {
                             gear = false
                             // Seznam „Optimalizace baterie“ appku často neukáže; stránka appky má Baterie i „Allow restricted settings“.

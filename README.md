@@ -167,6 +167,10 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `DayPickerUi.kt` | Okno výběru dnů (**Selected**) s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
 | `AutoLevels.kt` | Automatické vyvážení jasu náhledů (vyrovnání histogramu jasu), jen pro zobrazení. |
 | `PowerTrail.kt` | Kruhový záznam napájení telefonu (každé 2 s, posledních 60 s); při první chybě čtení se vypíše do časové osy (`power trail …`). |
+| `EventLog.kt` | Soubor časové osy: přidávání, otáčení po 2 MB, záloha při „Clear“ (bez Androidu, testované). |
+| `ReaderEvents.kt` | Jednotné místo pro zápis do časové osy (`ReaderEvents.log`), čas od připojení čtečky, `power trail`. |
+| `ReaderMonitor.kt` | Sledování: broadcasty, 2s vlákno (USB zařízení, svazky, vzorek napájení) a samostatné 16s vlákno probe čtení karty. |
+| `ExposureStats.kt` | Statistika expozice podle zdroje napájení (čas, chyby, úseky bez chyby) a její ukládání. |
 | `FailureRecord.kt` | Samostatný záznam okolností první chyby čtení (řádek chyby, `power trail`, USB ping, 90 s po chybě); „Clear“ ho nemaže a přikládá se ke kopii diagnostiky. |
 | `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
@@ -174,7 +178,9 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 
 Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
 
-**Záznam poslední chyby.** Při první chybě čtení se řádky časové osy z následujících 90 s ukládají do samostatného souboru (`last-failure.txt`, max. 64 kB). „Clear“ časové osy ho nemaže, log jen přesune do zálohy `reader-events.old` a předem se zeptá. Záznam se přikládá na konec textu při „Copy“ a „Share“ v Reader diagnostics („Last failure record“).
+**Statistika expozice.** Samotné „2 hodiny bez chyby“ nic neříká, dokud není jasné, kolik hodin čtečka běžela na baterii a kolik na nabíječce. Při každém úspěšném probe čtení (každých 16 s) se čas přičte ke skupině **battery** nebo **charger** (nabíječka, bezdrátová i USB) a při první chybě čtení se přičte chyba. Řádek **Exposure** v Reader diagnostics (a při Copy) ukazuje u každé skupiny čas, počet chyb (jedna za …), nejdelší úsek bez chyby, běžící úsek a délky úseků před posledními chybami (od připojení čtečky nebo změny zdroje). Neměří se, když je čtečka odpojená nebo čtení po chybě nejde, a mezera delší než 2 min (appka neběžela) se počítá jen do 2 min. Statistika je v `exposure.txt`, „Clear“ ji nemaže; vynuluje ji ozubené kolo → **Reset exposure statistics**.
+
+**Záznam poslední chyby.** Při první chybě čtení se řádky časové osy z následujících 90 s ukládají do samostatného souboru (`last-failure.txt`, max. 64 kB). „Clear“ časové osy ho nemaže, log jen přesune do zálohy `reader-events.log.cleared` a předem se zeptá. Záznam se přikládá na konec textu při „Copy“ a „Share“ v Reader diagnostics („Last failure record“).
 
 **Záznam napájení před chybou.** Každé 2 s se ukládá zdroj nabíjení, proud, napětí baterie, displej, doze a teplota (posledních 60 s, jen v paměti). Při první chybě čtení karty se do časové osy (Reader diagnostics) vypíše shrnutí a všechny vzorky (`power trail …`): je vidět, jestli těsně před resetem linky skočil proud, klesla baterie nebo se změnil zdroj. VBUS napětí na portu appka nezměří.
 
@@ -323,7 +329,7 @@ kontrolují na nulový začátek (chyba čtení z karty), takový soubor se nač
 Menu → **Reader diagnostics**: kontrola nastavení, která mohou odpojovat USB čtečku (baterie a nabíjení, úspora energie,
 teplota, optimalizace baterie pro appku, připojená USB zařízení a jejich proudový odběr, stav svazků karty) a časová osa
 událostí (USB připojeno/odpojeno, stav karty, BAD_REMOVAL, změny baterie, teploty a úspory energie, ztráta karty při
-kopírování) s baterií, teplotou a napájením u každého řádku. Napájení je ve tvaru `pwr=<zdroj> <proud> <napětí>`, např. `pwr=batt -850mA 4.21V` (telefon na baterii, z baterie teče 850 mA) nebo `pwr=AC +1250mA 4.30V` (nabíječka, do baterie teče 1250 mA); `batt` znamená, že čtečka jede z baterie telefonu. Kontrola **USB power** upozorní, když je čtečka připojená a telefon nenabíjí. Systémové údaje o USB portu (`dumpsys usb`) běžná appka nedostane, proto jen zdroj, proud a napětí baterie. Osa se ukládá do `reader-events.log` v datech appky (max. 256 KB).
+kopírování) s baterií, teplotou a napájením u každého řádku. Napájení je ve tvaru `pwr=<zdroj> <proud> <napětí>`, např. `pwr=batt -850mA 4.21V` (telefon na baterii, z baterie teče 850 mA) nebo `pwr=AC +1250mA 4.30V` (nabíječka, do baterie teče 1250 mA); `batt` znamená, že čtečka jede z baterie telefonu. Kontrola **USB power** upozorní, když je čtečka připojená a telefon nenabíjí. Systémové údaje o USB portu (`dumpsys usb`) běžná appka nedostane, proto jen zdroj, proud a napětí baterie. Osa se ukládá do `reader-events.log` v datech appky; po 2 MB se otočí do `reader-events.log.1` (dohromady asi 4 MB, desítky hodin).
 
 Bez adb pomáhají tři věci: (1) při první chybě čtení se do osy zapíše **stav svazku** (`mounted` / `mounted_ro` …); (2) řádek **`USB ping`**: čtečce se pošle jen čtecí požadavek GET_STATUS na řídicí endpoint (na kartu se nesahá) a zapíše se, jestli odpověděla. Odpovídá, ale svazek nejde číst → svazek odhodilo jádro; neodpovídá → spadla linka nebo napájení. Potřebuje potvrzení USB přístupu (ozubené kolo → **Allow reader access**); (3) **Notification access** (ozubené kolo; Nastavení → Oznámení → Přístup k oznámením, u sideloadu případně App info → ⋮ → Allow restricted settings): appka pak zapíše text systémových oznámení o USB/úložišti (např. „Do úložiště USB nelze zapisovat“) s přesným časem jako `system notice`. Ostatní oznámení se zahodí.
 
