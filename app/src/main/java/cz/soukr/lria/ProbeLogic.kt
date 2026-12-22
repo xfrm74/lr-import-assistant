@@ -35,6 +35,27 @@ class ProbeLogic {
 }
 
 /**
+ * Pozná čtečku, která zmizela ze sběrnice a hned se přihlásila znovu (nové jméno zařízení, stejné VID:PID). Seznam se čte
+ * po 2 s, takže [maxGapMs] zachytí mezeru do asi 3 s; přepojení rukou trvá obvykle 5 s a víc.
+ */
+class DropDetector(private val maxGapMs: Long = 5_000) {
+    private var last: Map<String, String>? = null
+    private var lastAt = 0L
+
+    /** [readers] = jméno zařízení → VID:PID. Vrací nejdelší možnou dobu, po kterou čtečka chyběla, nebo `null`. */
+    fun tick(now: Long, readers: Map<String, String>): Long? {
+        if (readers.isEmpty()) return null
+        val prev = last
+        val gap = now - lastAt
+        last = readers
+        lastAt = now
+        if (prev == null || gap > maxGapMs) return null
+        val gone = (prev - readers.keys).values
+        return if ((readers - prev.keys).values.any { it in gone }) gap else null
+    }
+}
+
+/**
  * Pozná, že sledování neběželo (telefon spal, systém appku zmrazil): vlákno se mělo ozvat po 2 s a ozvalo se mnohem
  * později. Hlásí nejvýš jednou za [everyMs], ať noční uspávání nezaplní osu. Časy jsou `elapsedRealtime` a `uptimeMillis`
  * (druhý ve spánku stojí, takže rozdíl je čas spánku).

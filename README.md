@@ -202,6 +202,8 @@ Vytažení čtečky není chyba (má vlastní počet). Mezera v měření nad 2 
 
 **Rychlost linky a odběr.** Po potvrzení USB přístupu appka zapíše, jestli čtečka běží na USB 3, nebo USB 2, a její deklarovaný odběr. Android ho počítá v jednotkách USB 2, takže u USB 3 je skutečná hodnota čtyřnásobná (Lexar RW470: 896 mA, dřív appka ukazovala 224 mA).
 
+**Krátká zmizení čtečky.** Když čtečka zmizí ze sběrnice a do asi 3 s se vrátí, zapíše se řádek `reader DROPPED off USB` s průběhem napájení a počítá se jako chyba (i do pokusů T1–T5). Rychlé přepojení rukou od toho appka nerozezná. Po takovém návratu Android na zamčeném telefonu kartu nepřipojí, dokud se telefon neodemkne; do té doby se neměří a v ose je na to upozornění.
+
 **Clear a Undo Clear.** **Clear** se zeptá, co vyčistit (časovou osu, statistiku). Obojí jde do zálohy a ozubené kolo → **Undo Clear** ho vrátí, i po několika Clear za sebou. Záznam poslední chyby a poslední rozbor hlášení Clear nemaže.
 
 **Záznam poslední chyby.** Při první chybě čtení se řádky časové osy z následujících 90 s ukládají do samostatného souboru (`last-failure.txt`, max. 64 kB). „Clear“ ho nemaže. Záznam začíná i při ztrátě karty během importu. Záznam se přikládá na konec textu při „Copy“ a „Share“ v Reader diagnostics („Last failure record“).

@@ -56,6 +56,7 @@ class CardProbe(private val ctx: Context) {
     private fun read(uuid: String, st: State, failure: Array<Exception?>): ProbeResult {
         val tree = CardAccess.treeUri(ctx, uuid)
         if (tree == null) { note(uuid, st, "no access granted to this card, nothing to read"); return ProbeResult.SKIPPED }
+        val before = readers()
         try {
             if (st.source == null) pick(tree, st)
             val source = st.source
@@ -76,13 +77,17 @@ class CardProbe(private val ctx: Context) {
             if (st.logic.ok == false) return ProbeResult.FAILED
             // Vytažení čtečky uprostřed čtení skončí stejnou chybou; systém ho ale do chvíle nahlásí jako odpojení.
             Thread.sleep(GONE_WAIT_MS)
-            if (UsbPing.massStorage(ctx.getSystemService(UsbManager::class.java)).isEmpty()) {
+            // Jiné jméno zařízení = mezitím zmizela a vrátila se; to zapíše ReaderMonitor jako DROPPED.
+            val after = readers()
+            if (after.isEmpty() || after != before) {
                 note(uuid, st, "read failed because the reader was disconnected: ${causeChain(e)}")
                 return ProbeResult.GONE
             }
             return ProbeResult.FAILED
         }
     }
+
+    private fun readers() = UsbPing.massStorage(ctx.getSystemService(UsbManager::class.java)).map { it.deviceName }.toSet()
 
     private fun report(uuid: String, st: State, change: ProbeChange, failure: Exception?) {
         val now = SystemClock.elapsedRealtime()

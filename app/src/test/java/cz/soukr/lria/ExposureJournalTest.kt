@@ -124,5 +124,26 @@ class ExposureJournalTest {
         assertEquals(ReaderTest.entries.size, ReaderTest.entries.map { it.id }.toSet().size)
     }
 
+    @Test fun dropCountsAsFailure() {
+        val r = ExposureRecorder()
+        r.ok(1_000, 1_000, batt, true, null)
+        r.ok(17_000, 17_000, batt, true, null)
+        val s = r.failed(20_000, 20_000, batt, true, null, SegmentEnd.DROPPED).single()
+        assertEquals(SegmentEnd.DROPPED, s.end)
+        assertEquals(s, Segment.parse(s.line().trimEnd('\n')))
+        assertTrue(ExposureReport.countsAsFailure(s))
+        assertTrue(ExposureReport.summary(listOf(s)).contains("1 failure,"))
+        assertEquals(1, ReaderTest.USB2.progress(listOf(s.copy(cond = Conditions("batt", "14cd:1212@usb2", "idle", "T4")))).failures)
+    }
+
+    /** Zmizení čtečky stihne úsek uzavřít dřív, než se pozná, že se hned vrátila. */
+    @Test fun dropAfterRemovedKeepsTimeSinceAttach() {
+        val r = ExposureRecorder()
+        r.ok(1_000, 1_000, batt, true, null)
+        r.ok(17_000, 17_000, batt, true, null)
+        r.removed()
+        assertEquals(16_000L, r.failed(20_000, 20_000, batt, true, null, SegmentEnd.DROPPED).single().runMs)
+    }
+
     @Test fun emptySummary() = assertTrue(ExposureReport.summary(emptyList()).startsWith("no data yet"))
 }

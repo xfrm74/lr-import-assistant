@@ -40,6 +40,11 @@ class ReaderInfoTest {
         assertTrue(info.copy(link = "usb2", ranUsb3 = true).alert)
     }
 
+    @Test fun recentDropIsHighlighted() {
+        assertTrue(info.copy(drops = 2, dropAgoMs = 60_000).alert)
+        assertFalse(info.copy(drops = 2, dropAgoMs = 3_600_000).alert)
+    }
+
     @Test fun goneReaderShowsOnlyTheLostLink() {
         val row = info.copy(goneMs = 12_000).rows().single()
         assertTrue(row.alert)

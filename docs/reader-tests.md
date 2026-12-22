@@ -10,6 +10,7 @@ Cíl: rozlišit, jestli výpadek způsobují **úsporné stavy** linky, **napáj
 1. Ozubené kolo → **Reader tests…** → vyber pokus.
 2. Čtečku odpoj a znovu připoj, ať se čas počítá od začátku.
 3. Telefon nech ležet. Při pokusech na baterii začni nad 80 %.
+   Po každém návratu čtečky telefon jednou odemkni; na zamčeném telefonu Android kartu nepřipojí a čas se nepočítá.
 4. Po chybě (zvuk **Card stopped reading**) **do 3 minut** bug report → sdílet do LRIA. Teprve potom čtečku přepoj a pokračuj ve stejném pokusu.
 5. Hotovo po **2 hodinách** měření nebo po **3 chybách**; ukazuje to řádek **Reader test**. Pak Copy a výpis poslat.
 

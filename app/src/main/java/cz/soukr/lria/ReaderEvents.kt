@@ -27,6 +27,14 @@ object ReaderEvents {
     @Volatile private var powerChange = ""
     private var power: String? = null
 
+    /** Kolikrát od startu appky čtečka zmizela ze sběrnice a hned se vrátila, a kdy naposledy (`elapsedRealtime`). */
+    @Volatile var drops = 0
+        private set
+    @Volatile var lastDropAt = 0L
+        private set
+
+    @Synchronized fun noteDrop() { drops++; lastDropAt = SystemClock.elapsedRealtime() }
+
     /** Posledních 60 s stavu napájení; vypíše se při první chybě čtení karty. */
     val trail = PowerTrail()
 

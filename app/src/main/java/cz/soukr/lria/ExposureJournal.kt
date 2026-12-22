@@ -12,8 +12,8 @@ import kotlin.math.exp
  */
 data class Conditions(val power: String, val reader: String, val load: String, val test: String = "-")
 
-/** Čím měřený úsek skončil. */
-enum class SegmentEnd { FAILED, REMOVED, POWER_CHANGE, OTHER_CHANGE, RESTART, OPEN }
+/** Čím měřený úsek skončil. DROPPED = čtečka zmizela ze sběrnice a hned se vrátila (viz [DropDetector]). */
+enum class SegmentEnd { FAILED, DROPPED, REMOVED, POWER_CHANGE, OTHER_CHANGE, RESTART, OPEN }
 
 /**
  * Úsek, kdy se karta četla za stejných podmínek. [okMs] = ověřený čas, [runMs] = čas od připojení čtečky do konce úseku
@@ -76,15 +76,18 @@ class ExposureRecorder {
 
     /**
      * První chyba čtení. Bez předchozího čtení a bez viděného připojení se nepočítá (appka se spustila až s nečitelnou
-     * čtečkou; chyba už v deníku je, nebo přišla mimo měření).
+     * čtečkou; chyba už v deníku je, nebo přišla mimo měření). [end] je FAILED, nebo DROPPED.
      */
-    fun failed(now: Long, wall: Long, cond: Conditions, attachSeen: Boolean, powerChangedAt: Long?): List<Segment> {
+    fun failed(now: Long, wall: Long, cond: Conditions, attachSeen: Boolean, powerChangedAt: Long?, end: SegmentEnd = SegmentEnd.FAILED): List<Segment> {
         val since = powerChangedAt?.let { (now - it).coerceAtLeast(0) }
         val o = open
         open = null
-        if (o == null) return if (attachSeen) listOf(Segment(wall, 0, cond, SegmentEnd.FAILED, 0, true, since)) else emptyList()
-        if (o.cond.power == cond.power) return listOf(close(o, SegmentEnd.FAILED, since))
-        return listOf(close(o, SegmentEnd.POWER_CHANGE), Segment(wall, 0, cond, SegmentEnd.FAILED, runMs, exact, since))
+        // Zmizení čtečky mohlo úsek uzavřít o chvíli dřív, než se poznalo, že se hned vrátila; čas od připojení ale platí.
+        if (o == null && end == SegmentEnd.DROPPED && last > 0 && now - last < DROP_AFTER_READ_MS)
+            return listOf(Segment(wall, 0, cond, end, runMs, exact, since))
+        if (o == null) return if (attachSeen) listOf(Segment(wall, 0, cond, end, 0, true, since)) else emptyList()
+        if (o.cond.power == cond.power) return listOf(close(o, end, since))
+        return listOf(close(o, SegmentEnd.POWER_CHANGE), Segment(wall, 0, cond, end, runMs, exact, since))
     }
 
     /** Čtečka nebo karta je pryč. */
@@ -96,7 +99,10 @@ class ExposureRecorder {
     /** Vynulování statistiky: úsek začne znovu, čas od připojení čtečky běží dál. */
     fun restart(wall: Long) { open?.let { it.start = wall; it.okMs = 0 } }
 
-    companion object { const val MAX_GAP_MS = 120_000L }
+    companion object {
+        const val MAX_GAP_MS = 120_000L
+        private const val DROP_AFTER_READ_MS = 40_000L
+    }
 }
 
 /** Souhrn deníku. Nic si nepamatuje, počítá se vždy znovu z úseků. */
@@ -108,10 +114,12 @@ object ExposureReport {
 
     fun group(power: String) = when (power) { "batt" -> "battery"; "?" -> "unknown"; else -> "charger" }
 
-    private fun afterSwitch(s: Segment) = s.end == SegmentEnd.FAILED && s.sincePowerMs != null && s.sincePowerMs <= SWITCH_MS
+    private fun isFailure(s: Segment) = s.end == SegmentEnd.FAILED || s.end == SegmentEnd.DROPPED
+
+    private fun afterSwitch(s: Segment) = isFailure(s) && s.sincePowerMs != null && s.sincePowerMs <= SWITCH_MS
 
     /** Chyba, která se počítá k podmínkám (ne k právě proběhlé změně zdroje napájení). */
-    fun countsAsFailure(s: Segment) = s.end == SegmentEnd.FAILED && !afterSwitch(s)
+    fun countsAsFailure(s: Segment) = isFailure(s) && !afterSwitch(s)
 
     fun summary(segments: List<Segment>, zone: ZoneId = ZoneId.systemDefault()): String {
         if (segments.isEmpty()) return "no data yet (the reader must be connected and the card readable)"
@@ -126,12 +134,15 @@ object ExposureReport {
         val removed = segments.count { it.end == SegmentEnd.REMOVED }
         if (removed > 0) out += "reader or card removed: $removed× (by hand or by itself, not counted as failures)"
         segments.lastOrNull { it.end == SegmentEnd.OPEN }?.let { out += "now: ${it.cond.power}, readable ${atLeast(it)} since attach" }
-        val fails = segments.filter { it.end == SegmentEnd.FAILED }
+        val drops = segments.count { it.end == SegmentEnd.DROPPED }
+        if (drops > 0) out += "failures where the reader dropped off USB and came back within seconds: $drops"
+        val fails = segments.filter { isFailure(it) }
         if (fails.isNotEmpty()) {
             val fmt = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT).withZone(zone)
             out += "last failures (time since attach):"
             // Konec úseku se počítá ze začátku a ověřeného času, může být o mezery v měření dřív.
             for (s in fails.takeLast(10).reversed()) out += "  · ${fmt.format(Instant.ofEpochMilli(s.start + s.okMs))} ${s.cond.power}, ${s.cond.load}, after ${atLeast(s)}" +
+                (if (s.end == SegmentEnd.DROPPED) ", dropped off USB" else "") +
                 if (afterSwitch(s)) ", ${s.sincePowerMs!! / 1000} s after a power change" else ""
         }
         return out.joinToString("\n")

@@ -79,6 +79,14 @@ object ExposureTracker {
         checkpoint(ctx, force = closed.isNotEmpty())
     }
 
+    /** Čtečka zmizela ze sběrnice a hned se vrátila: chyba, i když se zrovna nečetlo. */
+    @Synchronized fun dropped(ctx: Context) {
+        load(ctx)
+        lastAttach = ReaderEvents.attachedAt   // stejné odpojení se nesmí zapsat ještě jednou jako vytažení
+        add(ctx, recorder.failed(SystemClock.elapsedRealtime(), System.currentTimeMillis(), conditions(ctx), ReaderEvents.attachedAt != 0L, ReaderEvents.powerChangedAt, SegmentEnd.DROPPED))
+        checkpoint(ctx, force = true)
+    }
+
     @Synchronized private fun all(ctx: Context) = load(ctx) + listOfNotNull(recorder.current())
 
     fun summary(ctx: Context): String = ExposureReport.summary(all(ctx))

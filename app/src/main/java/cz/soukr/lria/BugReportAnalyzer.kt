@@ -20,6 +20,7 @@ object BugReportAnalyzer {
         Kind("Disk offline (Unit Attention)", Regex("""Unit Attention|offline or changed|Medium not present|ASC=0x28""", RegexOption.IGNORE_CASE)),
         Kind("I/O error on disk", Regex("""I/O error, dev sd|Buffer I/O error""")),
         Kind("Volume (read-only, bad removal)", Regex("""Filesystem has been set read-only|Mounted as Read-Only|BAD_REMOVAL|exFAT-fs.*(error|fail)""", RegexOption.IGNORE_CASE)),
+        Kind("USB device connected", Regex("""usb \d+-[\d.]+: new \S+ USB device number""", RegexOption.IGNORE_CASE)),
         Kind("io_stats of the reader disk", Regex("""io_stats: !@ 8,\d+ r"""), head = 0, tail = 4),
     )
 

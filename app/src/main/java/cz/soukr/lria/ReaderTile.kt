@@ -53,6 +53,9 @@ data class ReaderInfo(
     val ranUsb3: Boolean = false,
     /** Čtečka zmizela ze sběrnice; jak dávno byla naposledy vidět. */
     val goneMs: Long? = null,
+    /** Kolikrát čtečka zmizela a hned se vrátila (od startu appky) a jak dávno naposledy. */
+    val drops: Int = 0,
+    val dropAgoMs: Long = 0,
 ) {
     class Row(val label: String, val value: String, val alert: Boolean = false)
 
@@ -90,12 +93,14 @@ data class ReaderInfo(
             true -> Row("Check read", "OK, ${ExposureReport.duration(readAgoMs)} ago")
             false -> Row("Check read", "FAILED ${ExposureReport.duration(readAgoMs)} ago. Unplug the reader and plug it in again.", alert = true)
         })
+        if (drops > 0) add(Row("USB dropouts", "$drops×, last ${ExposureReport.duration(dropAgoMs)} ago (the reader came back by itself)", alert = dropAgoMs < DROP_ALERT_MS))
         if (test != null) add(Row("Test", test))
     }
 
     companion object {
         /** Jak dlouho po odpojení se ještě ukazuje, že čtečka zmizela. */
         private const val SHOW_GONE_MS = 10 * 60_000L
+        private const val DROP_ALERT_MS = 10 * 60_000L
         @Volatile private var seen: Pair<ReaderInfo, Long>? = null
 
         /** Připojená čtečka (nebo foťák jako USB disk), chvíli po odpojení její poslední stav s [goneMs], jinak `null`. */
@@ -121,6 +126,8 @@ data class ReaderInfo(
                 readAgoMs = probe?.let { now - it.at } ?: 0,
                 test = ReaderTest.active(ctx)?.let { "${it.id} · ${ExposureTracker.progress(ctx, it).text()}" },
                 ranUsb3 = UsbPing.ranUsb3(ctx, d),
+                drops = ReaderEvents.drops,
+                dropAgoMs = now - ReaderEvents.lastDropAt,
             ).also { seen = it to now }
         }
     }

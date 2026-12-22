@@ -28,6 +28,7 @@ object UsbPing {
     }
 
     private val links = HashMap<String, String>()
+    private val lastSpeed = HashMap<String, String>()
 
     /**
      * Rychlost linky čtečky (`usb3`/`usb2`), nebo `null` bez potvrzeného přístupu. Zjišťuje se jednou za připojení
@@ -45,6 +46,7 @@ object UsbPing {
         // Nepoznaná rychlost se uloží taky, aby se čtečka neotevírala při každém dotazu znovu.
         links[key(d)] = speed.orEmpty()
         if (speed == null) return null
+        lastSpeed[id(d)] = speed
         if (speed == "usb3") prefs(ctx).edit { putBoolean(usb3Key(d), true) }
         ReaderEvents.log(ctx, "USB link of the reader: ${if (speed == "usb3") "USB 3 (SuperSpeed)" else "USB 2"}, ${UsbLink.power(ReaderDiagnostics.declaredMa(d), speed)}")
         return speed
@@ -56,8 +58,19 @@ object UsbPing {
     /** Tenhle typ čtečky (VID:PID) už někdy na USB 3 běžel. */
     fun ranUsb3(ctx: Context, d: UsbDevice) = prefs(ctx).getBoolean(usb3Key(d), false)
 
-    /** Čtečka se připojila nebo odpojila: rychlost se zjistí znovu. */
-    @Synchronized fun forgetLinks() = links.clear()
+    fun id(d: UsbDevice) = "%04x:%04x".format(java.util.Locale.ROOT, d.vendorId, d.productId)
+
+    /** Zapomene rychlost odpojených zařízení; po novém připojení se zjistí znovu. */
+    @Synchronized fun keepLinks(present: List<UsbDevice>) { links.keys.retainAll(present.map { key(it) }.toSet()) }
+
+    /**
+     * Čtečka zmizela a hned se vrátila: povolení USB přístupu tím ztratila, takže její rychlost teď zjistit nejde.
+     * Je to ale pořád stejná čtečka ve stejném portu, proto platí poslední známá.
+     */
+    @Synchronized fun inheritLinks(ctx: Context) {
+        val usb = ctx.getSystemService(UsbManager::class.java)
+        for (d in massStorage(usb)) if (!usb.hasPermission(d)) lastSpeed[id(d)]?.let { links.putIfAbsent(key(d), it) }
+    }
 
     /** Vyžádá povolení USB přístupu ke čtečce, jednou za připojení (nebo vždy při [force]). */
     @Synchronized
