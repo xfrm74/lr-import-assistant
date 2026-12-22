@@ -37,6 +37,7 @@ Menu → „Testovací import": čte kartu dokola stejnou cestou jako import, ko
   1. Testovací import s limitem 120 min (nebo jen pasivní probe) **na baterii** a stejně dlouho **přes napájený USB-C hub**; v logu porovnat `EIO`/`FAILED` u řádků s `pwr=batt` a `pwr=AC`. Pasivní probe opakovat aspoň 3× a zapsat čas do prvního `EIO`.
   1a. Statistika expozice (řádek „Exposure“, deník `exposure.log`) počítá hodiny a chyby podle zdroje napájení, čtečky (VID:PID) a zátěže, s 95% intervalem; chyby do 30 s po změně napájení jsou zvlášť. Z ní se čte, jestli „období bez chyby“ vůbec něco znamená. Sledování záměrně nemá wake lock (měnil by odběr); výpadky hlásí `monitor was paused`.
   1b. Bez adb: u prvního `EIO` appka sama zapíše stav svazku, řádek `USB ping` (odpovídá čtečka na USB? GET_STATUS, jen čtení) a ve `system notice` systémové oznámení o USB (po zapnutí Přístupu k oznámením). Před testem v Reader diagnostics (ozubené kolo) dát „Allow reader access".
+  1c. Sada pokusů T1–T5 (Reader diagnostics → ozubené kolo → „Reader tests…“, návod `docs/reader-tests.md`) nahrazuje ruční zapisování. Lexar deklaruje na USB 3 až 896 mA (`224 mA` z Androidu je hodnota v jednotkách USB 2).
   2. Po prvním `EIO` hned (do 3 minut, než dmesg zmizí) hlášení chyby (Vývojářské možnosti). V `dumpstate.txt` hledat `warm reset`, `Unit Attention` a `io_stats: !@ 8,80 r …` (skok `iot` = okamžik selhání); čtečku přepojit až potom.
   3. Pak jedna změna: druhá čtečka (14cd:1212 USB 2.0), jiný kabel, jiný port.
   4. Kontrola karty mimo telefon: `tools/card-read-test.py` na Macu (jen čtení).

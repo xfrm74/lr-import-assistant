@@ -69,11 +69,13 @@ object ReaderDiagnostics {
             "thermal=${thermalName(s.thermal)}${if (s.powerSave) " POWERSAVE" else ""} ${s.power}"
     }
 
+    /** Odběr, jak ho počítá Android (platí pro USB 2, viz [UsbLink.power]). */
+    fun declaredMa(d: UsbDevice) = if (d.configurationCount > 0) d.getConfiguration(0).maxPower else 0
+
     fun describe(d: UsbDevice): String {
-        val power = if (d.configurationCount > 0) "${d.getConfiguration(0).maxPower} mA" else "? mA"
         val mass = (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
         val name = listOfNotNull(d.manufacturerName, d.productName).joinToString(" ").ifBlank { "USB device" }
-        return "$name %04x:%04x, requests %s%s".format(Locale.ROOT, d.vendorId, d.productId, power, if (mass) ", mass storage" else "")
+        return "$name %04x:%04x%s".format(Locale.ROOT, d.vendorId, d.productId, if (mass) ", mass storage" else "")
     }
 
     fun checks(context: Context): List<ReaderCheck> {
@@ -99,7 +101,10 @@ object ReaderDiagnostics {
         val usb = context.getSystemService(UsbManager::class.java)
         val devices = usb.deviceList.values.toList()
         out += if (devices.isEmpty()) ReaderCheck("USB devices", "None seen by Android. The reader is not connected or is not recognised.", false)
-        else ReaderCheck("USB devices", devices.joinToString("\n") { describe(it) }, devices.any { d -> d.configurationCount > 0 && d.getConfiguration(0).maxPower > 500 })
+        else ReaderCheck("USB devices", devices.joinToString("\n") { d ->
+            val link = UsbPing.link(context, d)
+            "${describe(d)}, ${UsbLink.power(declaredMa(d), link)}, link ${link ?: "unknown (allow reader access)"}"
+        }, devices.any { d -> d.configurationCount > 0 && d.getConfiguration(0).maxPower > 500 })
 
         // Napájení čtečky: bez nabíječky jede čtečka z baterie telefonu (viz řádky `pwr=batt` v logu níže).
         out += when {
@@ -133,6 +138,7 @@ object ReaderDiagnostics {
         val bad = recent.count { "BAD_REMOVAL" in it || "USB device removed" in it || "card lost" in it }
         out += if (bad > 0) ReaderCheck("Recorded disconnects", "$bad disconnect events in the log below (see times, battery and temperature next to each).", true)
         else ReaderCheck("Recorded disconnects", "none recorded", false)
+        ReaderTest.active(context)?.let { t -> out += ReaderCheck("Reader test", "${t.id} ${t.title}: ${ExposureTracker.progress(context, t).text()}", false) }
         out += ReaderCheck("Exposure", ExposureTracker.summary(context), false)
         return out
     }

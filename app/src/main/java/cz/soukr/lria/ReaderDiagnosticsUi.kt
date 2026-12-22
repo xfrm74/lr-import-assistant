@@ -154,6 +154,8 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                 "\n\nDevice\n" + deviceText() + "\n\n" + events.joinToString("\n") +
                 (FailureRecord.load(context)?.let { "\n\nLast failure record (kept after Clear)\n" + it } ?: "")
             var gear by remember { mutableStateOf(false) }
+            var showTests by remember { mutableStateOf(false) }
+            if (showTests) ReaderTestsDialog { showTests = false }
             var pickSlot by remember { mutableStateOf(AlertSound.DISCONNECT) }
             val pickSound = androidx.activity.compose.rememberLauncherForActivityResult(
                 androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
@@ -206,6 +208,7 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                                 Thread { report = SettingsDump.dump(context, relevant) }.start()
                             })
                         }
+                        DropdownMenuItem(text = { Text("Reader tests…") }, onClick = { gear = false; showTests = true })
                         if (ReaderEvents.canUndo(context) || ExposureTracker.canUndo(context)) DropdownMenuItem(text = { Text("Undo Clear") }, onClick = {
                             gear = false
                             Thread { ReaderEvents.undoClear(context); ExposureTracker.undoClear(context) }.start()
@@ -240,6 +243,42 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** Výběr pokusu; postup se počítá z deníku měření. */
+@Composable
+private fun ReaderTestsDialog(onClose: () -> Unit) {
+    val context = LocalContext.current
+    var active by remember { mutableStateOf(ReaderTest.active(context)) }
+    fun pick(t: ReaderTest?) { active = t; ReaderTest.select(context, t) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Reader tests") },
+        text = {
+            LazyColumn {
+                item {
+                    Text(
+                        "Pick one test, then unplug the reader and plug it in again. After a failure take a bug report, replug the reader and go on. " +
+                            "A test is done after ${ExposureReport.duration(ReaderTest.GOAL_MS)} or ${ReaderTest.GOAL_FAILURES} failures.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                items(listOf<ReaderTest?>(null) + ReaderTest.entries) { t ->
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
+                        androidx.compose.material3.RadioButton(selected = active == t, onClick = { pick(t) })
+                        Column {
+                            Text(if (t == null) "No test" else "${t.id} ${t.title}", style = MaterialTheme.typography.titleSmall)
+                            if (t != null) {
+                                Text(t.steps, style = MaterialTheme.typography.bodySmall)
+                                Text(ExposureTracker.progress(context, t).text(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
 }
 
 /** Jediné místo pro mazání: co se má vyčistit, se vybere; vrátit to jde přes ozubené kolo → „Undo Clear“. */

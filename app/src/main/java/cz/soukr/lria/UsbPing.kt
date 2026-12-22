@@ -26,6 +26,29 @@ object UsbPing {
         (0 until d.interfaceCount).any { d.getInterface(it).interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE }
     }
 
+    private val links = HashMap<String, String>()
+
+    /**
+     * Rychlost linky čtečky (`usb3`/`usb2`), nebo `null` bez potvrzeného přístupu. Zjišťuje se jednou za připojení
+     * z deskriptoru, který si Android načetl při připojení, takže se čtečce nic neposílá.
+     */
+    @Synchronized
+    fun link(ctx: Context, d: UsbDevice): String? {
+        links[key(d)]?.let { return it }
+        val usb = ctx.getSystemService(UsbManager::class.java)
+        if (!usb.hasPermission(d)) return null
+        val speed = runCatching {
+            val c = usb.openDevice(d) ?: return null
+            try { UsbLink.speed(c.rawDescriptors) } finally { c.close() }
+        }.getOrNull() ?: return null
+        links[key(d)] = speed
+        ReaderEvents.log(ctx, "USB link of the reader: ${if (speed == "usb3") "USB 3 (SuperSpeed)" else "USB 2"}, ${UsbLink.power(ReaderDiagnostics.declaredMa(d), speed)}")
+        return speed
+    }
+
+    /** Čtečka se připojila nebo odpojila: rychlost se zjistí znovu. */
+    @Synchronized fun forgetLinks() = links.clear()
+
     /** Vyžádá povolení USB přístupu ke čtečce, jednou za připojení (nebo vždy při [force]). */
     @Synchronized
     fun requestIfNeeded(ctx: Context, force: Boolean = false) {

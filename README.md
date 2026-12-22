@@ -174,6 +174,9 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `ProbeLogic.kt` | Rozhodování zkušebního čtení (první chyba, návrat, vytažená čtečka) a rozpoznání výpadku sledování; bez Androidu, testované. |
 | `ExposureJournal.kt` | Deník měřených úseků (`Segment`), jejich skládání (`ExposureRecorder`) a souhrn (`ExposureReport`); bez Androidu, testované. |
 | `ExposureTracker.kt` | Napojení deníku na telefon a jeho ukládání (`exposure.log`, `exposure-open.txt`). |
+| `ReaderTests.kt` | Sada pokusů T1–T5 (podmínky, postup, výběr). |
+| `UsbLink.kt` | Rychlost linky a deklarovaný odběr z USB deskriptoru. |
+| `ExitReasons.kt` | Zápis, kdy a proč appka naposledy skončila. |
 | `FailureRecord.kt` | Samostatný záznam okolností první chyby čtení (řádek chyby, `power trail`, USB ping, 90 s po chybě); „Clear“ ho nemaže a přikládá se ke kopii diagnostiky. |
 | `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
@@ -189,6 +192,12 @@ Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i
 Vytažení čtečky není chyba (má vlastní počet). Mezera v měření nad 2 min se započte jen do 2 min. Rozběhnutý úsek se každou minutu ukládá, takže ho aktualizace appky neztratí. Interval předpokládá, že chyby přicházejí náhodně a stále stejně často.
 
 **Výpadky sledování.** Sledování nedrží telefon vzhůru, protože by tím měnilo odběr, který se zkoumá. Když se 2s vlákno neozve přes minutu, zapíše se `monitor was paused …` s dobou, kdy telefon spal (nejvýš jednou za 10 min).
+
+**Pokusy se čtečkou.** Ozubené kolo → **Reader tests…** nabídne pět pokusů (T1–T5), které mají odlišit příčiny výpadků. Zvolený pokus se zapisuje do deníku a řádek **Reader test** ukazuje postup; počítá se jen čas, kdy podmínky pokusu opravdu platily. Návod a vyhodnocení: `docs/reader-tests.md`.
+
+**Trvalé sledování.** Se zapnutým **Notification access** systém appku sám spustí i po restartu telefonu nebo po ukončení, a sledování čtečky tak běží bez otevření appky. Kdy a proč appka předtím skončila, říká řádek `app ended at …`.
+
+**Rychlost linky a odběr.** Po potvrzení USB přístupu appka zapíše, jestli čtečka běží na USB 3, nebo USB 2, a její deklarovaný odběr. Android ho počítá v jednotkách USB 2, takže u USB 3 je skutečná hodnota čtyřnásobná (Lexar RW470: 896 mA, dřív appka ukazovala 224 mA).
 
 **Clear a Undo Clear.** **Clear** se zeptá, co vyčistit (časovou osu, statistiku). Obojí jde do zálohy a ozubené kolo → **Undo Clear** ho vrátí, i po několika Clear za sebou. Záznam poslední chyby a poslední rozbor hlášení Clear nemaže.
 

@@ -101,5 +101,28 @@ class ExposureJournalTest {
         }
     }
 
+    @Test fun testProgressCountsOnlyMatchingConditions() {
+        val c = batt.copy(test = "T1")
+        val list = listOf(
+            Segment(0, 3_600_000, c, SegmentEnd.FAILED, 1, true),
+            Segment(1, 600_000, c.copy(power = "AC"), SegmentEnd.FAILED, 1, true),
+            Segment(2, 600_000, c, SegmentEnd.FAILED, 1, true, sincePowerMs = 5_000),
+            Segment(3, 600_000, batt, SegmentEnd.FAILED, 1, true),
+        )
+        val p = ReaderTest.IDLE_BATTERY.progress(list)
+        assertEquals(4_200_000L, p.okMs)
+        assertEquals(1, p.failures)
+        assertEquals(600_000L, p.otherMs)
+        assertFalse(p.done)
+        assertTrue(ReaderTest.IDLE_BATTERY.progress(list + list[0].copy(start = 9)).done)
+    }
+
+    /** Žádné podmínky nesmí patřit dvěma pokusům. */
+    @Test fun testsDoNotOverlap() {
+        for (p in listOf("batt", "AC", "USB", "wireless", "?")) for (r in listOf("a", "a@usb2", "a@usb3")) for (l in listOf("idle", "import", "idle, airplane", "import, airplane"))
+            assertTrue("$p $r $l", ReaderTest.entries.count { it.matches(Conditions(p, r, l)) } <= 1)
+        assertEquals(ReaderTest.entries.size, ReaderTest.entries.map { it.id }.toSet().size)
+    }
+
     @Test fun emptySummary() = assertTrue(ExposureReport.summary(emptyList()).startsWith("no data yet"))
 }

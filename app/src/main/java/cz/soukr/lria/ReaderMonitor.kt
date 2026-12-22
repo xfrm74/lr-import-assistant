@@ -19,12 +19,14 @@ import android.os.storage.StorageManager
 object ReaderMonitor {
     private const val SAMPLE_MS = 2_000L
     private const val PROBE_MS = 16_000L
-    @Volatile private var started = false
+    private var started = false
 
-    fun start(appContext: Context) {
+    /** Volá se z obrazovky i z [UsbNoticeListener], který systém po ukončení appky nebo restartu telefonu sám připojí. */
+    @Synchronized fun start(appContext: Context) {
         if (started) return
         started = true
         val ctx = appContext.applicationContext
+        ExitReasons.log(ctx)
         ReaderEvents.log(ctx, "monitoring started")
         registerReceivers(ctx)
         startSampler(ctx)
@@ -49,6 +51,7 @@ object ReaderMonitor {
                 }
                 if (i.action == UsbManager.ACTION_USB_DEVICE_ATTACHED && UsbPing.massStorage(c.getSystemService(UsbManager::class.java)).isNotEmpty())
                     ReaderEvents.attachedAt = SystemClock.elapsedRealtime()
+                if (i.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) UsbPing.forgetLinks()
                 ReaderEvents.log(c, name + extra)
             }
         }
@@ -91,6 +94,7 @@ object ReaderMonitor {
                     val nr = UsbPing.massStorage(usb).map { it.deviceName }.toSet()
                     if ((nr - readers).isNotEmpty() && SystemClock.elapsedRealtime() - ReaderEvents.attachedAt > 10_000) ReaderEvents.attachedAt = SystemClock.elapsedRealtime()
                     if (nr.isEmpty() && readers.isNotEmpty()) ReaderEvents.attachedAt = 0L
+                    if (nr != readers) UsbPing.forgetLinks()
                     readers = nr
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
                     (nd.keys - devices.keys).forEach { ReaderEvents.log(ctx, "USB device appeared: ${nd[it]}") }

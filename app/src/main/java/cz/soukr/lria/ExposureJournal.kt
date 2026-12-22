@@ -6,8 +6,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.exp
 
-/** Podmínky měření: zdroj napájení (`batt`, `AC`, `USB`, `wireless`, …), čtečka (VID:PID) a zátěž (`idle`/`import`). */
-data class Conditions(val power: String, val reader: String, val load: String)
+/**
+ * Podmínky měření: zdroj napájení (`batt`, `AC`, `USB`, `wireless`, …), čtečka (`VID:PID`, případně `@usb3`/`@usb2`),
+ * zátěž (`idle`/`import`, případně `, airplane`) a zvolený pokus ([ReaderTest.id], jinak `-`).
+ */
+data class Conditions(val power: String, val reader: String, val load: String, val test: String = "-")
 
 /** Čím měřený úsek skončil. */
 enum class SegmentEnd { FAILED, REMOVED, POWER_CHANGE, OTHER_CHANGE, RESTART, OPEN }
@@ -22,14 +25,14 @@ data class Segment(
     val runMs: Long, val exact: Boolean, val sincePowerMs: Long? = null,
 ) {
     /** Jeden řádek deníku; poslední pole `.` prozradí, že je řádek celý. */
-    fun line() = listOf(start, okMs, cond.power, cond.reader, cond.load, end, runMs, exact, sincePowerMs ?: "-", ".").joinToString("\t") + "\n"
+    fun line() = listOf(start, okMs, cond.power, cond.reader, cond.load, cond.test, end, runMs, exact, sincePowerMs ?: "-", ".").joinToString("\t") + "\n"
 
     companion object {
         fun parse(line: String): Segment? {
             val p = line.split('\t')
-            if (p.size != 10 || p[9] != ".") return null
+            if (p.size != 11 || p[10] != ".") return null
             return runCatching {
-                Segment(p[0].toLong(), p[1].toLong(), Conditions(p[2], p[3], p[4]), SegmentEnd.valueOf(p[5]), p[6].toLong(), p[7].toBooleanStrict(), p[8].toLongOrNull())
+                Segment(p[0].toLong(), p[1].toLong(), Conditions(p[2], p[3], p[4], p[5]), SegmentEnd.valueOf(p[6]), p[7].toLong(), p[8].toBooleanStrict(), p[9].toLongOrNull())
             }.getOrNull()
         }
     }
@@ -107,12 +110,15 @@ object ExposureReport {
 
     private fun afterSwitch(s: Segment) = s.end == SegmentEnd.FAILED && s.sincePowerMs != null && s.sincePowerMs <= SWITCH_MS
 
+    /** Chyba, která se počítá k podmínkám (ne k právě proběhlé změně zdroje napájení). */
+    fun countsAsFailure(s: Segment) = s.end == SegmentEnd.FAILED && !afterSwitch(s)
+
     fun summary(segments: List<Segment>, zone: ZoneId = ZoneId.systemDefault()): String {
         if (segments.isEmpty()) return "no data yet (the reader must be connected and the card readable)"
         val out = ArrayList<String>()
         for ((g, list) in segments.groupBy { group(it.cond.power) }) out += "$g: ${rate(list)}, longest stretch ${duration(longest(segments, g))}"
         val parts = segments.groupBy { it.cond }
-        if (parts.size > 1) for ((c, list) in parts) out += "  · ${c.power}, reader ${c.reader}, ${c.load}: ${rate(list)}"
+        if (parts.size > 1) for ((c, list) in parts) out += "  · ${if (c.test == "-") "" else c.test + ": "}${c.power}, reader ${c.reader}, ${c.load}: ${rate(list)}"
         val switches = segments.count { it.end == SegmentEnd.POWER_CHANGE }
         val bySwitch = segments.count { afterSwitch(it) }
         if (switches > 0 || bySwitch > 0)
@@ -136,7 +142,7 @@ object ExposureReport {
     /** Čas, počet chyb a 95% interval: malý počet chyb o skutečné četnosti říká málo a má to být vidět. */
     private fun rate(list: List<Segment>): String {
         val t = list.sumOf { it.okMs }
-        val n = list.count { it.end == SegmentEnd.FAILED && !afterSwitch(it) }
+        val n = list.count { countsAsFailure(it) }
         if (n == 0) return "${duration(t)} monitored, 0 failures (95 %: less often than one per ${duration((t / 3.0).toLong())})"
         val (lo, hi) = poissonInterval(n)
         return "${duration(t)} monitored, $n failure${if (n == 1) "" else "s"}, one per ${duration(t / n)} (95 %: ${duration((t / hi).toLong())} to ${duration((t / lo).toLong())})"

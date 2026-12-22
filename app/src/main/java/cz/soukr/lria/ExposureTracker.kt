@@ -3,6 +3,7 @@ package cz.soukr.lria
 import android.content.Context
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
+import android.provider.Settings
 import java.io.File
 import java.util.Locale
 
@@ -53,9 +54,10 @@ object ExposureTracker {
 
     private fun conditions(ctx: Context): Conditions {
         val reader = UsbPing.massStorage(ctx.getSystemService(UsbManager::class.java))
-            .joinToString("+") { "%04x:%04x".format(Locale.ROOT, it.vendorId, it.productId) }.ifEmpty { "none" }
-        val load = if (DisconnectAlert.shouldAlert(ImportState.progress)) "import" else "idle"
-        return Conditions(UsbPower.source(ReaderDiagnostics.snapshot(ctx).plugged), reader, load)
+            .joinToString("+") { "%04x:%04x".format(Locale.ROOT, it.vendorId, it.productId) + UsbPing.link(ctx, it)?.let { l -> "@$l" }.orEmpty() }.ifEmpty { "none" }
+        val airplane = Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        val load = (if (DisconnectAlert.shouldAlert(ImportState.progress)) "import" else "idle") + if (airplane) ", airplane" else ""
+        return Conditions(UsbPower.source(ReaderDiagnostics.snapshot(ctx).plugged), reader, load, ReaderTest.active(ctx)?.id ?: "-")
     }
 
     /** Výsledek jednoho kola zkušebního čtení. */
@@ -77,7 +79,11 @@ object ExposureTracker {
         checkpoint(ctx, force = closed.isNotEmpty())
     }
 
-    @Synchronized fun summary(ctx: Context): String = ExposureReport.summary(load(ctx) + listOfNotNull(recorder.current()))
+    @Synchronized private fun all(ctx: Context) = load(ctx) + listOfNotNull(recorder.current())
+
+    fun summary(ctx: Context): String = ExposureReport.summary(all(ctx))
+
+    fun progress(ctx: Context, t: ReaderTest): ReaderTest.Progress = t.progress(all(ctx))
 
     /** Vynuluje statistiku; deník se připojí k záloze a jde vrátit přes [undoClear]. */
     @Synchronized fun clear(ctx: Context): Boolean {

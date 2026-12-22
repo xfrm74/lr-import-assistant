@@ -9,6 +9,9 @@ import android.service.notification.StatusBarNotification
  * oznámení, ostatní se zahodí. Zapíná se v Nastavení → Oznámení → Přístup k oznámením.
  */
 class UsbNoticeListener : NotificationListenerService() {
+    /** Systém službu připojí i po restartu telefonu nebo ukončení appky; sledování čtečky tak běží bez otevření appky. */
+    override fun onListenerConnected() = ReaderMonitor.start(applicationContext)
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         try {
             val e = sbn.notification.extras
