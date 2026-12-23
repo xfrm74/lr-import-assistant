@@ -4,7 +4,7 @@
 A USB 3 SD card reader (Lexar RW470) plugged **directly** into the S26 Ultra USB-C port works for hours while the phone is **charging**,
 but when the phone is on **battery** the SuperSpeed link is reset by the kernel within 33 s – 41 min after plugging in
 (8 of 8 attempts on 21–22 December, all with only light periodic reads). Under continuous load on battery the reads
-also returned **corrupted data without any error** (23 December). After the reset the SCSI disk goes offline, the exFAT volume is set read-only and every read returns EIO, while Android
+also returned **corrupted data without any error** (23 December; two such reads were later seen on a wireless charger too). After the reset the SCSI disk goes offline, the exFAT volume is set read-only and every read returns EIO, while Android
 keeps the volume "mounted" and shows no disconnect. Only unplugging and re-plugging the reader recovers it.
 The same reader and card work without any error on a MacBook and on a Galaxy Tab S10.
 
@@ -90,6 +90,7 @@ Same setup, phone on battery (60 %, 24-27 °C, power saving on). The copy/verify
 |---|---|---|
 | 22:55:48 | 22:56:37, about 49 s | 11 files, 768 MB at about 147 MB/s |
 | 22:58:30 | kernel reset about 42 s after the device appeared; the app's blocked read returned an error at 23:00:30 | 63 files, 4 GB at about 144 MB/s |
+| 23:01:09 | 23:05:38, about 4 min 28 s | no test running, screen off, phone in Doze |
 
 Kernel log of the second one (same signature as above, no `error -71` among the reset/disconnect lines of the app's summary):
 
@@ -100,6 +101,11 @@ Kernel log of the second one (same signature as above, no `error -71` among the 
     [26343.04] sd 1:0:0:0: [sdf] tag#0 device offline or changed
 
 The day's earlier 110 min test under the same nominal conditions had no `EIO`, so how quickly the fault appears varies widely.
+
+Control right after it (23:07:49-23:32, same reader and card re-plugged, phone on a **wireless charger**, power saving still on):
+24 min of copy/verify, 1 278 files, 81.5 GB, **no `EIO`**, but **2 reads returned wrong data with a successful status** (23:20:30 and 23:20:34):
+each a 1023-byte span starting on a 512-byte boundary, holding data that belongs 3072 or 1024 bytes further in the same file.
+So silent corruption does not require battery power.
 
 ## Second reader (USB 2.0, no-name): a different failure mode
 Generic USB 2.0 reader, VID:PID 14cd:1212, declares 100 mA, same card, plugged into the same phone. Unlike the Lexar, the **whole device
