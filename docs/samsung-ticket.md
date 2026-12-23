@@ -107,6 +107,10 @@ Control right after it (23:07:49-23:32, same reader and card re-plugged, phone o
 each a 1023-byte span starting on a 512-byte boundary, holding data that belongs 3072 or 1024 bytes further in the same file.
 So silent corruption does not require battery power.
 
+Then back on **battery** (23:34-23:57, reader re-plugged, power saving on): 22 min of copy/verify, 1 000 files, 64 GB,
+**no `EIO` and 0 wrong reads**, about half an hour after several failures under the same nominal settings. The fault is intermittent,
+and short comparisons of about 20 minutes cannot separate battery from charger.
+
 ## Second reader (USB 2.0, no-name): a different failure mode
 Generic USB 2.0 reader, VID:PID 14cd:1212, declares 100 mA, same card, plugged into the same phone. Unlike the Lexar, the **whole device
 disappears from the bus** and enumerates again, usually within 1–2 s. It is an inexpensive no-name reader, so take it as supporting data only.
