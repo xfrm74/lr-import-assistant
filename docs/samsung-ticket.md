@@ -3,7 +3,8 @@
 ## Summary
 A USB 3 SD card reader (Lexar RW470) plugged **directly** into the S26 Ultra USB-C port works for hours while the phone is **charging**,
 but when the phone is on **battery** the SuperSpeed link is reset by the kernel within 33 s – 41 min after plugging in
-(8 of 8 attempts on 21–22 December). After the reset the SCSI disk goes offline, the exFAT volume is set read-only and every read returns EIO, while Android
+(8 of 8 attempts on 21–22 December, all with only light periodic reads). Under continuous load on battery the reads
+also returned **corrupted data without any error** (23 December). After the reset the SCSI disk goes offline, the exFAT volume is set read-only and every read returns EIO, while Android
 keeps the volume "mounted" and shows no disconnect. Only unplugging and re-plugging the reader recovers it.
 The same reader and card work without any error on a MacBook and on a Galaxy Tab S10.
 
@@ -72,6 +73,16 @@ Further facts:
 - Android does not report a removal: the volume stays `mounted` (later `mounted_ro`), apps get `EIO` on every read until the reader is replugged.
 - Temperature during all failures was 22–33 °C (thermal state normal). The reader declares up to 896 mA (bMaxPower 112 × 8 mA on SuperSpeed; Android's API shows it as 224 mA), close to the 900 mA USB 3 limit; its real current draw was not measured.
 
+## Silent data corruption under load on battery (23 December)
+110 min continuous copy/verify test with the Lexar on battery (92 → 71 %, about 27 °C, power saving **on**, USB 3): 4 918 files, 314 GB copied and
+read back. No `EIO` and no disconnect, but **26 reads returned wrong data while reporting success** (2 at 17:04, 3 at 17:06, 21 at 17:30).
+The app detected them by reading every file twice from the card (page cache dropped in between); a re-read returned correct data.
+
+- In 25 of the 26 cases the wrong data was the file's own content **shifted by 1024 or 2048 bytes** (21 × −1024, 2 × +1024, 2 × +2048),
+  in spans from 2 KB to 1 MB. 1024 bytes is the SuperSpeed bulk packet size, so lost or repeated packets are a likely explanation (not proven).
+- A comparable 2 h test on the charger (power saving off, 374 GB) had 0 bad reads.
+- An application that copies without verifying would have stored damaged photos without noticing.
+
 ## Second reader (USB 2.0, no-name): a different failure mode
 Generic USB 2.0 reader, VID:PID 14cd:1212, declares 100 mA, same card, plugged into the same phone. Unlike the Lexar, the **whole device
 disappears from the bus** and enumerates again, usually within 1–2 s. It is an inexpensive no-name reader, so take it as supporting data only.
@@ -94,6 +105,7 @@ disappears from the bus** and enumerates again, usually within 1–2 s. It is an
 2. If the link is reset, the SCSI device is revalidated after the reset (Unit Attention is handled) and the volume keeps working, or at least Android unmounts/removes the volume so apps and the user can recover without physically replugging.
 
 ## Questions for Samsung
+0. Why can the USB 3 host path return shifted data (by one or two 1024-byte packets) with a successful status?
 1. Does the USB-C port supply VBUS differently on battery than on a charger (boost regulator, current limit, overcurrent protection / "hiccup" threshold, ripple)? Could the overcurrent or voltage-droop protection trigger the link reset?
 2. Is there a known issue with SuperSpeed link training or U1/U2 link power management on kernel 6.12.69 / build ZL3 (the reset is `do warm reset, full device`; in two captures it is followed by `device not accepting address, error -71`, in the third the reset itself succeeds)?
 3. Why does the SCSI disk go permanently offline after a successful warm reset (first command returns ASC 0x28, not retried) instead of being revalidated, and why does Android keep the volume mounted?
