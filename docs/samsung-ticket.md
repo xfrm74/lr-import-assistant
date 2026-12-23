@@ -12,7 +12,7 @@ The same reader and card work without any error on a MacBook and on a Galaxy Tab
 - Samsung Galaxy S26 Ultra, SM-S948B (m3q), SoC QTI SM8850
 - One UI 9.0, Android 17 (API 37), security patch 2026-12-05
 - Build CP2A.260605.016.S948BXXS7BZL3, kernel 6.12.69-android16-6-p84ec37b-abogkiS948BXXS7BZL3-4k
-- Battery 47–100 % (Lexar failures), temperature 22–33 °C, thermal state normal, power saving off
+- Battery 47–100 % (Lexar failures), temperature 22–33 °C, thermal state normal; power saving off on 21–22 December, on during the 23 December tests
 
 ## Accessories
 - Lexar RW470 USB 3 card reader (VID:PID 21c4:0253, mass storage, bMaxPower 112 = declares up to 896 mA on a SuperSpeed link), plugged directly into the phone: **no adapter, no extra cable, no hub**
@@ -83,6 +83,24 @@ The app detected them by reading every file twice from the card (page cache drop
 - A comparable 2 h test on the charger (power saving off, 374 GB) had 0 bad reads.
 - An application that copies without verifying would have stored damaged photos without noticing.
 
+## Failures during continuous reading (23 December, evening)
+Same setup, phone on battery (60 %, 24-27 °C, power saving on). The copy/verify test was started right after plugging the reader in.
+
+| Plugged in | First failure | Read before it |
+|---|---|---|
+| 22:55:48 | 22:56:37, about 49 s | 11 files, 768 MB at about 147 MB/s |
+| 22:58:30 | kernel reset about 42 s after the device appeared; the app's blocked read returned an error at 23:00:30 | 63 files, 4 GB at about 144 MB/s |
+
+Kernel log of the second one (same signature as above, no `error -71` among the reset/disconnect lines of the app's summary):
+
+    [26300.51] usb 2-1: new SuperSpeed USB device number 2 using xhci-hcd   (plug-in)
+    [26342.63] usb 2-1: reset SuperSpeed USB device number 2 using xhci-hcd
+    [26342.64] I/O error, dev sdf, sector 1563264 op 0x0:(READ)
+    [26343.04] sd 1:0:0:0: [sdf] tag#0 ASC=0x28 ASCQ=0x0
+    [26343.04] sd 1:0:0:0: [sdf] tag#0 device offline or changed
+
+The day's earlier 110 min test under the same nominal conditions had no `EIO`, so how quickly the fault appears varies widely.
+
 ## Second reader (USB 2.0, no-name): a different failure mode
 Generic USB 2.0 reader, VID:PID 14cd:1212, declares 100 mA, same card, plugged into the same phone. Unlike the Lexar, the **whole device
 disappears from the bus** and enumerates again, usually within 1–2 s. It is an inexpensive no-name reader, so take it as supporting data only.
@@ -119,6 +137,6 @@ disappears from the bus** and enumerates again, usually within 1–2 s. It is an
 
 ## Already tried / ruled out
 - Different host: MacBook and Galaxy Tab S10 are fine with the same reader and card
-- Temperature, battery level (47–100 %), power saving, battery optimisation (app is exempt): no correlation
+- Temperature, battery level (47–100 %), battery optimisation (app is exempt): no correlation. Power saving: failures seen both off and on
 - Charging the phone during the test: no failure in 6 h
 - Not yet tried: powered USB-C hub, other USB 3 reader, the same reader and card in another phone
