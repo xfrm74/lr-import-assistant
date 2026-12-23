@@ -6,7 +6,7 @@ but when the phone is on **battery** the SuperSpeed link is reset by the kernel 
 (8 of 8 attempts on 21–22 December, all with only light periodic reads). Under continuous load on battery the reads
 also returned **corrupted data without any error** (23 December; two such reads were later seen on a wireless charger too). After the reset the SCSI disk goes offline, the exFAT volume is set read-only and every read returns EIO, while Android
 keeps the volume "mounted" and shows no disconnect. Only unplugging and re-plugging the reader recovers it.
-The same reader and card work without any error on a MacBook and on a Galaxy Tab S10.
+No error was seen with the same reader and card on a MacBook or on a Galaxy Tab S10, but those were limited tests; since the fault is intermittent, they do not rule out the reader or card.
 
 ## Device
 - Samsung Galaxy S26 Ultra, SM-S948B (m3q), SoC QTI SM8850
@@ -17,7 +17,7 @@ The same reader and card work without any error on a MacBook and on a Galaxy Tab
 ## Accessories
 - Lexar RW470 USB 3 card reader (VID:PID 21c4:0253, mass storage, bMaxPower 112 = declares up to 896 mA on a SuperSpeed link), plugged directly into the phone: **no adapter, no extra cable, no hub**
 - Camera SD card, exFAT, about 380 GB of data (the test app only reads it, never writes)
-- Controls: same reader + card on a MacBook (348 GB read, no error) and on a Galaxy Tab S10 (no error). A Sony A7C II camera in USB mass-storage mode also works on the S26 (73 MB/s) without a drop.
+- Controls: same reader + card on a MacBook (348 GB read, no error) and on a Galaxy Tab S10 (no error); both are limited tests, not repeated over many plug-ins or on comparable battery conditions. A Sony A7C II camera in USB mass-storage mode also works on the S26 (73 MB/s) without a drop.
 
 ## Steps to reproduce
 1. Phone on battery, **not** charging. Plug in the Lexar RW470 with the card.
@@ -146,7 +146,7 @@ disappears from the bus** and enumerates again, usually within 1–2 s. It is an
 - Short list of the kernel lines above (this document)
 
 ## Already tried / ruled out
-- Different host: MacBook and Galaxy Tab S10 are fine with the same reader and card
+- Different host: no error on a MacBook or a Galaxy Tab S10 with the same reader and card (limited testing, not conclusive)
 - Temperature, battery level (47–100 %), battery optimisation (app is exempt): no correlation. Power saving: failures seen both off and on
 - Charging the phone during the test: no failure in 6 h
 - Not yet tried: powered USB-C hub, other USB 3 reader, the same reader and card in another phone
