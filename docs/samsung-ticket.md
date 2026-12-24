@@ -166,4 +166,4 @@ disappears from the bus** and enumerates again, usually within 1–2 s. It is an
 - Different host: no error on a MacBook or a Galaxy Tab S10 with the same reader and card (limited testing, not conclusive)
 - Low battery (one clean run from 42 % to 0 %), battery optimisation (app is exempt). Temperature: no correlation seen within 22–33 °C; the one long run at 17–20 °C was clean. Power saving: failures seen both off and on
 - Charging the phone during the test: no failure in 6 h
-- Not yet tried: repeated plug-ins with the USB-C plug turned over, powered USB-C hub, other USB 3 reader, the same reader and card in another phone
+- Not yet tried: the USB-C plug turned over (as far as the user recalls, every run so far used the same orientation), powered USB-C hub, other USB 3 reader, the same reader and card in another phone

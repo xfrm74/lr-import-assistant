@@ -46,7 +46,10 @@ Noční běh na baterii (3 h 17 min, 535 GB, ze 42 % na 0 %) prošel bez chyby, 
 Možné vysvětlení (neověřené): rozhoduje **jednotlivé zapojení**, třeba kontakt v konektoru. USB 3 používá podle otočení USB-C konektoru
 jiné vodiče, takže vadný kontakt nebo přepínač by mohl zlobit jen v jedné poloze.
 
-1. Označ jednu stranu konektoru čtečky (A), druhá je B. Telefon nad 50 %, na baterii, celou dobu ve stejném teple.
+Dosud byla čtečka podle uživatele nejspíš vždy zapojená stejně, logem a LED nahoru (A). Výpadky i čisté běhy jsou tedy z téže
+strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatím vyzkoušená není.
+
+1. A = logo a LED nahoru, B = logo a LED dolů. Telefon nad 50 %, na baterii, celou dobu ve stejném teple.
 2. Střídej A, B, A, B… celkem 10 zapojení. Po každém potvrď přístup a spusť Test import na 5 minut (**30 minutes** a po 5 minutách Stop).
 3. Zapiš stranu, čas zapojení a výsledek (chyba / vadné čtení / čisto). Po chybě čtečku jen přepoj na další stranu.
 
