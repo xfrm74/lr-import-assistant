@@ -50,7 +50,8 @@ Dosud byla čtečka podle uživatele nejspíš vždy zapojená stejně, logem a 
 strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatím vyzkoušená není.
 
 1. A = logo a LED nahoru, B = logo a LED dolů. Telefon nad 50 %, na baterii, celou dobu ve stejném teple.
-2. Střídej A, B, A, B… celkem 10 zapojení. Po každém potvrď přístup a spusť Test import na 5 minut (**30 minutes** a po 5 minutách Stop).
+2. Střídej A, B, A, B… celkem 10 zapojení. Po každém potvrď přístup a spusť Test import na 15 minut (**30 minutes** a po 15 minutách Stop;
+   5 minut nestačí, v prvním pokusu přišla chyba až po 10 min 31 s).
 3. Zapiš stranu, čas zapojení a výsledek (chyba / vadné čtení / čisto). Po chybě čtečku jen přepoj na další stranu.
 
 | Výsledek | Ukazuje na |
@@ -58,3 +59,7 @@ strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatí
 | chyby jen na jedné straně | kontakt nebo signálové vodiče té strany (port nebo čtečka) |
 | chyby na obou stranách, jen po některých zapojeních | navázání linky při připojení |
 | 10× čisto | nic: závada se zrovna neprojevila, zopakovat jindy |
+
+| # | Strana | Zapojeno | Výsledek |
+|---|---|---|---|
+| 1 | A (logem nahoru) | 24. 12. 09:17:51 | chyba po 10 min 31 s (test běžel 8 min, 414 souborů, 26 GB, 0 vadných čtení), USB 3, baterie 63 %, 28,5 °C |

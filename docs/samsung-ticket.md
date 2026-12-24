@@ -121,6 +121,17 @@ battery temperature 27 °C falling to 17 °C. Continuous copy/verify from 02:19 
 - The run was a single plug-in, about 3 hours after several failures within minutes of plugging in.
 - The battery was cooler (17–20 °C for most of the run) than in all recorded failures (22–33 °C). One run cannot show whether that matters.
 
+Same morning (24 December, plug in the same orientation as before, logo and LED up): plugged in at 09:17:51, continuous copy/verify from
+09:20:21, `EIO` at 09:28:21, **10 min 31 s** after plugging in (414 files, 26 GB, 0 wrong reads; battery 63 %, 28.5 °C, power saving off, USB 3).
+The reader still answered `GET_STATUS` in 0 ms. This capture differs in timing: 30 s pass between the warm reset and the next reset
+(30 s is the usual SCSI command timeout, so the link was probably dead for that time; not proven).
+
+    [3718.486] usb usb2-port1: do warm reset, full device
+    [3748.907] usb usb2-port1: not warm reset yet, waiting 60ms
+    [3749.019] usb 2-1: reset SuperSpeed USB device number 2 using xhci-hcd
+    [3749.170] I/O error, dev sdf, sector 54356704 op 0x0:(READ)
+    [3749.564] sd 1:0:0:0: [sdf] tag#0 ASC=0x28 ASCQ=0x0   then "device offline or changed"
+
 ## Control on a Galaxy Tab S10 Ultra, on battery (24 December)
 SM-X920, SoC Mediatek MT6989, Android 17 / One UI 9.0, security patch 2026-11-05, kernel 6.1.162-android14-11-abX920XXSBEZK3.
 Same Lexar reader and card on USB 3, tablet on battery (99 to 91 %), power saving off, same test app: 64 min of copy/verify,
