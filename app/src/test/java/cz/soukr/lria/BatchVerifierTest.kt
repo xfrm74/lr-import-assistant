@@ -161,4 +161,20 @@ class BatchVerifierTest {
         assertTrue(r.mismatch.isEmpty())
         assertEquals(1, r.readErrors.size)
     }
+
+    /** Čtečka se po výpadku opraví: soubor se dočte a dávka je v pořádku. */
+    @Test fun continuesAfterTheCardComesBack() {
+        val data = ByteArray(3000) { (it % 7 + 1).toByte() }
+        var alive = false
+        val source = object : FileSource {
+            override fun openReader(): RandomReader = throw java.io.IOException("EIO")
+            override fun openStream(): java.io.InputStream = if (alive) data.inputStream() else throw java.io.IOException("EIO")
+        }
+        fun run(recover: () -> Boolean) = BatchVerifier.verify(
+            listOf(VerifyEntry("DCIM/A.ARW", "a.arw", 3000, 100, crc(data))),
+            listOf(SourceFile("DCIM/A.ARW", 3000, 100, source)), setOf(BatchVerifier.key("DCIM/A.ARW", 3000)), null, recover = recover,
+        )
+        assertEquals(BatchVerifier.Verdict.PROBLEMS, run { false }.verdict)
+        assertEquals(BatchVerifier.Verdict.OK, run { alive = true; true }.verdict)
+    }
 }

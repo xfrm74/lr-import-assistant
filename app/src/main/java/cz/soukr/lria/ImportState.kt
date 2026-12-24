@@ -68,6 +68,8 @@ data class ImportResult(
     val ignoredKinds: String = "",
     /** Proč se dávka nezařadila do zálohy na Raspberry Pi, i když měla; jinak `null`. */
     val piProblem: String? = null,
+    /** Kolikrát karta při importu vypadla a zase se vrátila. */
+    val losses: Int = 0,
 ) {
     /** Je tu něco, co má uživatel vidět? Takový výsledek se po odpojení čtečky sám neodloží. */
     val needsAttention: Boolean
@@ -89,10 +91,14 @@ data class ImportResult(
 }
 
 /** Souhrn zkoušky čtečky; soubory se jen četly a kopie se zahodily. */
-data class TestSummary(val rounds: Int, val files: Int, val bytes: Long, val failed: Int, val different: Int, val badReads: Int) {
-    val ok get() = files > 0 && failed == 0 && different == 0 && badReads == 0
+data class TestSummary(val rounds: Int, val files: Int, val bytes: Long, val failed: Int, val different: Int, val badReads: Int,
+    /** Kolikrát karta vypadla a zase se vrátila. */
+    val losses: Int = 0,
+) {
+    val ok get() = files > 0 && failed == 0 && different == 0 && badReads == 0 && losses == 0
 
-    fun text(): String = "${Fmt.num(files)} files read (${Bytes.format(bytes)}), $failed failed, $different differences, $badReads bad reads"
+    fun text(): String = "${Fmt.num(files)} files read (${Bytes.format(bytes)}), $failed failed, $different differences, $badReads bad reads" +
+        if (losses > 0) ", card lost and recovered $losses×" else ""
 }
 
 data class ImportProgress(
@@ -111,6 +117,8 @@ data class ImportProgress(
     val waitUntil: Long = 0,
     /** Kolik souborů už je v tomto importu bezpečně zkopírovaných. */
     val copied: Int = 0,
+    /** Co při čekání na kartu dělá appka, nebo má udělat uživatel. */
+    val advice: RecoveryAdvice = RecoveryAdvice.REPLUG,
 ) {
     val waiting: Boolean get() = waitUntil > 0
     val finished: Boolean get() = phase == Phase.FINISHED

@@ -112,6 +112,8 @@ object BatchVerifier {
         copiedKeys: Set<String>,
         inboxBatchDir: File?,
         cancelled: () -> Boolean = { false },
+        /** Volá se, když soubor nejde přečíst; počká na návrat karty a vrátí `true` (zkusit znovu), nebo `false`. */
+        recover: () -> Boolean = { false },
         onProgress: (doneBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): Report {
         val onCard = cardFiles.associateBy { it.relativePath }
@@ -148,7 +150,9 @@ object BatchVerifier {
                     val t0 = System.currentTimeMillis()
                     var crc: Long? = null
                     var err: Exception? = null
-                    for (attempt in 1..3) {
+                    var recoveries = 0
+                    var attempt = 0
+                    while (attempt++ < 3) {
                         try {
                             var read = 0L
                             crc = crcOf(file.source.openStream(), cancelled) { n -> read += n; onProgress(base + read, total) }
@@ -157,6 +161,7 @@ object BatchVerifier {
                             // Zmizelá karta se hlásí i jako IllegalArgumentException nebo SecurityException.
                             err = ex
                             if (attempt < 3) { retries++; Thread.sleep(1_000) }
+                            else if (!cancelled() && recoveries++ < 2 && recover()) { retries++; attempt = 0 }
                         }
                     }
                     if (cancelled()) break

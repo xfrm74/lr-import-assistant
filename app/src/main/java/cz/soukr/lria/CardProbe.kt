@@ -28,6 +28,8 @@ class CardProbe(private val ctx: Context) {
     }
 
     private fun tickChecked() {
+        // Import právě opravuje výpadek (karta mizí a vrací se kvůli appce): výpadek už zapsal, tady by byl podruhé.
+        if (ReaderRecovery.active) return
         val sm = ctx.getSystemService(StorageManager::class.java)
         val uuids = sm.storageVolumes.filter { it.isRemovable && it.state == "mounted" }.mapNotNull { it.uuid }
         // Karta zmizela (odpojená čtečka): upozornění na chybu čtení už neplatí.
@@ -40,6 +42,7 @@ class CardProbe(private val ctx: Context) {
             val st = states.getOrPut(uuid) { State() }
             val failure = arrayOfNulls<Exception>(1)
             val result = read(uuid, st, failure)
+            if (ReaderRecovery.active) return
             val change = st.logic.step(result)
             report(uuid, st, change, failure[0])
             change
@@ -50,7 +53,32 @@ class CardProbe(private val ctx: Context) {
             TickOutcome.IDLE -> {}   // trvající chyba: zůstává čas prvního selhání
         }
         ExposureTracker.record(ctx, ProbeLogic.outcome(changes))
+        uuids.zip(changes).firstOrNull { it.second == ProbeChange.FAILED }?.let { repair(it.first) }
     }
+
+    /** Mimo import opravuje výpadek zkušební čtení; při importu si ho řeší import sám. */
+    private fun repair(uuid: String) {
+        val importing = { DisconnectAlert.shouldAlert(ImportState.progress) }
+        if (importing()) return
+        val failed = when {
+            !ReaderRecovery.enabled(ctx) -> RecoveryAdvice.REPLUG
+            !limit.allow(SystemClock.elapsedRealtime()) -> {
+                ReaderEvents.log(ctx, "reader recovery: the card keeps failing, not trying again for a while")
+                RecoveryAdvice.REPLUG
+            }
+            else -> ReaderRecovery.repairIdle(ctx, uuid, IDLE_REPAIR_MS, importing, ::alert) { readsNow(uuid) }
+        }
+        if (failed != null) alert(failed)
+        else ctx.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+    }
+
+    /** Přečte 4 KB z karty, aniž by se cokoli zapsalo do osy nebo statistiky. */
+    private fun readsNow(uuid: String): Boolean = try {
+        val file = CardAccess.treeUri(ctx, uuid)?.let { largestFile(DocumentNode.root(ctx.contentResolver, it)) }
+        file != null && CardCheck.readable(listOf(file.source() to file.size))
+    } catch (_: Exception) { false }
+
+    private val limit = RecoveryLimit()
 
     /** Přečte 4 KB z náhodného místa souboru; příčinu chyby uloží do [failure]. */
     private fun read(uuid: String, st: State, failure: Array<Exception?>): ProbeResult {
@@ -114,7 +142,6 @@ class CardProbe(private val ctx: Context) {
                 Thread({ try { Thread.sleep(20_000); UsbPing.run(ctx, "20 s after failure") } catch (_: InterruptedException) {} }, "usb-ping").apply { isDaemon = true; start() }
                 st.since = now; st.beat = 0
                 st.source = null   // příště se vybere soubor znovu (po přepojení se může změnit)
-                alert()
             }
             ProbeChange.STILL_FAILED, ProbeChange.NONE -> {}
         }
@@ -125,11 +152,15 @@ class CardProbe(private val ctx: Context) {
         if (st.note != text) { st.note = text; ReaderEvents.log(ctx, "card probe $uuid: $text") }
     }
 
-    private fun alert() {
+    private fun alert(advice: RecoveryAdvice) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val channel = AlertSound.channelId(ctx, AlertSound.READ_FAILURE)
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val text = "Take a bug report now (Developer options), then unplug the reader and plug it in again."
+        val text = when (advice) {
+            RecoveryAdvice.UNLOCK -> "Unlock the phone: Android connects the card again only then."
+            RecoveryAdvice.ALLOW_ACCESS -> "Allow access to the reader so the app can reconnect it, or unplug it and plug it in again."
+            else -> "The app could not reconnect it. Take a bug report now (Developer options), then unplug the reader and plug it in again."
+        }
         nm.notify(NOTIF_ID, Notification.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("Card stopped reading")
@@ -155,6 +186,26 @@ class CardProbe(private val ctx: Context) {
 
         private const val NOTIF_ID = 1100
         private const val GONE_WAIT_MS = 1_500L
+        private const val IDLE_REPAIR_MS = 180_000L
+
+        /**
+         * Výpadek, který si všiml import dřív než zkušební čtení. Oprava bývá rychlejší než další zkušební čtení,
+         * takže bez tohohle by výpadek ve statistice chyběl. Vytažená čtečka se nepočítá.
+         */
+        @Synchronized fun failedDuringImport(ctx: Context, uuid: String) {
+            if (last?.ok == false) return
+            if (UsbPing.massStorage(ctx.getSystemService(UsbManager::class.java)).isEmpty()) return
+            if (VolumeFinder.removable(ctx).none { it.uuid == uuid }) return
+            last = Last(false, SystemClock.elapsedRealtime())
+            FailureRecord.begin(ctx)
+            ReaderEvents.log(ctx, "card $uuid: reading FAILED during import, the volume is still mounted; ${ReaderEvents.sinceAttach()}")
+            PowerTrail.format(ReaderEvents.trail.snapshot(), System.currentTimeMillis()).forEach { ReaderEvents.log(ctx, it) }
+            UsbPing.run(ctx, "at read failure")
+            ExposureTracker.record(ctx, TickOutcome.FAILED)
+        }
+
+        /** Import ověřil, že karta zase čte. */
+        @Synchronized fun readsAgain() { last = Last(true, SystemClock.elapsedRealtime()) }
 
         /**
          * Největší soubor (≥ 4 KB) z nejvýš [maxDirs] složek, procházených do šířky; DCIM jde první.

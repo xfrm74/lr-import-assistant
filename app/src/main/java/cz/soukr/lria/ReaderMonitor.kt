@@ -98,16 +98,19 @@ object ReaderMonitor {
                     if ((nr - readers).isNotEmpty() && SystemClock.elapsedRealtime() - ReaderEvents.attachedAt > 10_000) ReaderEvents.attachedAt = SystemClock.elapsedRealtime()
                     if (nr.isEmpty() && readers.isNotEmpty()) ReaderEvents.attachedAt = 0L
                     readers = nr
-                    drops.tick(SystemClock.elapsedRealtime(), attached.associate { it.deviceName to UsbPing.id(it) })?.let { gap -> onDrop(ctx, gap) }
+                    drops.tick(SystemClock.elapsedRealtime(), attached.associate { it.deviceName to UsbPing.id(it) })?.let { gap ->
+                        if (ReaderRecovery.causedByApp) { UsbPing.inheritLinks(ctx); ReaderEvents.log(ctx, "the reader signed in again after the software reconnect") }
+                        else onDrop(ctx, gap)
+                    }
                     UsbPing.keepLinks(attached)
                     val nd = usb.deviceList.mapValues { ReaderDiagnostics.describe(it.value) }
                     (nd.keys - devices.keys).forEach { ReaderEvents.log(ctx, "USB device appeared: ${nd[it]}") }
-                    (devices.keys - nd.keys).forEach { ReaderEvents.log(ctx, "USB device disappeared: ${devices[it]}"); DisconnectAlert.maybe(ctx, "The card reader") }
-                    if ((nd.keys - devices.keys).isNotEmpty()) DisconnectAlert.clear(ctx)
+                    (devices.keys - nd.keys).forEach { ReaderEvents.log(ctx, "USB device disappeared: ${devices[it]}"); if (!ReaderRecovery.active) DisconnectAlert.maybe(ctx, "The card reader") }
+                    if ((nd.keys - devices.keys).isNotEmpty() && !ReaderRecovery.active) DisconnectAlert.clear(ctx)
                     devices = nd
                     val nv = sm.storageVolumes.filter { it.isRemovable }.associate { (it.uuid ?: it.getDescription(ctx)) to it.state }
                     for ((k, st) in nv) if (vols[k] != st) ReaderEvents.log(ctx, "card volume $k: ${vols[k] ?: "absent"} -> $st")
-                    for (k in vols.keys - nv.keys) { ReaderEvents.log(ctx, "card volume $k: ${vols[k]} -> absent"); DisconnectAlert.maybe(ctx, "The card") }
+                    for (k in vols.keys - nv.keys) { ReaderEvents.log(ctx, "card volume $k: ${vols[k]} -> absent"); if (!ReaderRecovery.active) DisconnectAlert.maybe(ctx, "The card") }
                     vols = nv
                     val locked = ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked
                     if (nr.isEmpty() || nv.isNotEmpty() || !locked) waitingSince = 0L

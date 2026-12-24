@@ -63,8 +63,9 @@ class ImportService : Service() {
         val log = SqliteImportLog.get(this)
         val inbox = InboxLocation.dir()
         val speed = ImportSpeed()
-        val importer = Importer(inbox, log, onMismatch = ::mismatch, onTiming = speed::add)
+        val importer = Importer(inbox, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = speed::add)
         mismatches = 0
+        losses = 0
         cardGone = false
         waitedMs = 0
         copiedSoFar = 0
@@ -97,7 +98,7 @@ class ImportService : Service() {
             val bad = candidates.filter { it.ioFailure }
             if (bad.size < minOf(3, candidates.size) || bad.size * 2 < candidates.size) break
             ReaderEvents.log(this, "duplicate check: ${bad.size} of ${candidates.size} files unreadable (${bad.first().error}), waiting for the reader")
-            if (!awaitCard(bad.first(), bad, 0, planned.size, 0, 0, System.currentTimeMillis(), Phase.CHECKING, "duplicate check")) break
+            if (!awaitCard(job.cardUuid, bad.first(), bad, 0, planned.size, 0, 0, System.currentTimeMillis(), Phase.CHECKING, "duplicate check")) break
             val redo = importer.analyzeAll(bad.map { it.planned }, ignoreLog = job.force) { done, total ->
                 publish(ImportProgress(Phase.CHECKING, done, total))
             }
@@ -125,7 +126,7 @@ class ImportService : Service() {
                 bytesNeeded = bytesTotal, bytesFree = free, firstProblem = firstProblem,
                 message = message, force = job.force, outOfRange = outOfRange, cardUuid = job.cardUuid,
                 cardName = job.cardName, markedForPi = markedForPi,
-                badReads = mismatches, ignored = job.ignored, ignoredKinds = job.ignoredKinds, piProblem = piProblem,
+                badReads = mismatches, ignored = job.ignored, ignoredKinds = job.ignoredKinds, piProblem = piProblem, losses = losses,
             )
 
         // Hromadné selhání čtení souborů znamená výpadek čtečky nebo starou kartu, ne chybu v jednotlivých souborech.
@@ -160,7 +161,7 @@ class ImportService : Service() {
             val res = try {
                 importer.copy(
                     job.cardUuid, batch, c, cancelled = { ImportState.cancelRequested },
-                    recover = { awaitCard(c, toCopy.subList(i, toCopy.size), i + 1, toCopy.size, bytesDone, bytesTotal, copyStarted) },
+                    recover = { awaitCard(job.cardUuid, c, toCopy.subList(i, toCopy.size), i + 1, toCopy.size, bytesDone, bytesTotal, copyStarted) },
                 ) { n ->
                     bytesDone += n
                     publishThrottled(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted + waitedMs))
@@ -197,6 +198,9 @@ class ImportService : Service() {
     /** Kolik čtení z karty se při ověřování neshodovalo. */
     @Volatile private var mismatches = 0
 
+    /** Kolikrát karta vypadla a vrátila se. */
+    private var losses = 0
+
     private fun mismatch(text: String) {
         mismatches++
         ReaderEvents.log(this, "MISMATCH $text")
@@ -227,13 +231,13 @@ class ImportService : Service() {
             Phase.FINISHED, result = ImportResult(
                 outcome, null, copied, 0, 0, failed, copied + failed,
                 cardUuid = job.cardUuid, cardName = job.cardName,
-                test = TestSummary(round, copied, bytes, failed, different, mismatches),
+                test = TestSummary(round, copied, bytes, failed, different, mismatches, losses),
             ),
         ))
-        fun over() = ImportState.stopRequested || ImportState.cancelRequested || consecutive >= TEST_MAX_FAILURES ||
+        fun over() = ImportState.stopRequested || ImportState.cancelRequested || cardGone || consecutive >= TEST_MAX_FAILURES ||
             System.currentTimeMillis() >= deadline
         fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, " +
-            "$mismatches bad reads, " + total.describe()
+            "$mismatches bad reads, card lost and recovered $losses×, " + total.describe()
         note("started, ${planned.size} files per round" +
             if (job.testLimitMinutes > 0) ", limit ${job.testLimitMinutes} min" else ", no time limit")
         try {
@@ -245,7 +249,7 @@ class ImportService : Service() {
                     if (over()) break
                     dir.deleteRecursively()
                     val log = MemoryImportLog()
-                    val importer = Importer(dir, log, onMismatch = ::mismatch, onTiming = { size, copy, check ->
+                    val importer = Importer(dir, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = { size, copy, check ->
                         total.add(size, copy, check)
                         current.add(size, copy, check)
                     })
@@ -253,8 +257,13 @@ class ImportService : Service() {
                         Phase.COPYING, i + 1, planned.size, bytesDone = bytes, current = "Round $round · ${p.source.name}",
                         copyStartedAt = started, test = true,
                     ))
-                    val candidate = importer.analyze(p)
-                    val res = importer.copy(job.cardUuid, "batch", candidate, cancelled = { ImportState.cancelRequested }) { n ->
+                    var candidate = importer.analyze(p)
+                    // Výpadek test neukončí: zkusí se stejná oprava jako při importu a výpadek se započítá.
+                    val rest = planned.drop(i).map { Candidate(it, null, false, null) }
+                    val recover = { awaitCard(job.cardUuid, candidate, rest, i + 1, planned.size, bytes, 0, started, stage = "test of", test = true) }
+                    var waits = 0
+                    while (candidate.ioFailure && waits++ < WAIT_ROUNDS && recover()) candidate = importer.analyze(p)
+                    val res = importer.copy(job.cardUuid, "batch", candidate, cancelled = { ImportState.cancelRequested }, recover = { recover() }) { n ->
                         if (n > 0) bytes += n
                     }
                     if (res == ImportOutcome.Copied) {
@@ -287,7 +296,7 @@ class ImportService : Service() {
         }
         if (consecutive >= TEST_MAX_FAILURES) note("$consecutive files in a row failed, the card is not readable")
         note("stopped after ${(System.currentTimeMillis() - started) / 60_000} min, ${summary()}")
-        end(if (consecutive >= TEST_MAX_FAILURES) Outcome.CARD_PROBLEM else Outcome.STOPPED)
+        end(if (cardGone || consecutive >= TEST_MAX_FAILURES) Outcome.CARD_PROBLEM else Outcome.STOPPED)
     }
 
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
@@ -298,35 +307,48 @@ class ImportService : Service() {
     private var copiedSoFar = 0
 
     /**
-     * Čeká (nejvýš [CARD_WAIT_MS]), až bude karta zase čitelná. USB čtečka na chvíli vypadne a vrátí se sama
-     * nebo po přepojení. Vrací `true`, když karta odpovídá; `false`, když se import ruší/zastavuje nebo čas vypršel.
+     * Čeká (nejvýš [CARD_WAIT_MS], při zamčeném telefonu [LOCKED_WAIT_MS]), až bude karta zase čitelná, a mezitím zkouší
+     * čtečku softwarově přepojit ([ReaderRecovery]). Uživatele volá, až když si appka sama neporadí.
+     * Vrací `true`, když karta odpovídá; `false`, když se import ruší/zastavuje nebo čas vypršel.
      */
     private fun awaitCard(
-        c: Candidate, unread: List<Candidate>, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long,
-        phase: Phase = Phase.COPYING, stage: String = "copy",
+        uuid: String, c: Candidate, unread: List<Candidate>, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long,
+        phase: Phase = Phase.COPYING, stage: String = "copy", test: Boolean = false,
     ): Boolean {
         if (cardGone) return false
         FailureRecord.begin(this)
         ReaderEvents.log(this, "card lost during $stage ${c.planned.source.relativePath}, waiting for the reader")
         val since = System.currentTimeMillis()
-        val deadline = since + CARD_WAIT_MS
-        // Čtečka často zůstane připojená a jen přestane číst; import čeká jen pár minut, proto se ozve i tady.
-        DisconnectAlert.maybe(this, "The card")
+        var deadline = since + CARD_WAIT_MS
+        var advice = RecoveryAdvice.RECONNECTING
+        val recovery = ReaderRecovery.Attempt(this, uuid)
         try {
             while (System.currentTimeMillis() < deadline) {
                 if (ImportState.cancelRequested || ImportState.stopRequested) return false
                 publish(ImportProgress(
                     phase, index, total, bytesDone, bytesTotal, c.planned.source.name, startedAt,
-                    waitUntil = deadline, copied = copiedSoFar,
+                    waitUntil = deadline, copied = copiedSoFar, advice = advice, test = test,
                 ))
                 val readable = CardCheck.readable(unread.map { it.planned.source.source to it.planned.source.size })
-                if (readable) { ReaderEvents.log(this, "card readable again"); return true }
+                if (readable) {
+                    recovery.succeeded()
+                    CardProbe.readsAgain()
+                    losses++
+                    return true
+                }
+                CardProbe.failedDuringImport(this, uuid)
+                val was = advice
+                advice = recovery.tick()
+                // Čtečka často zůstane připojená a jen přestane číst; import čeká jen pár minut, proto se ozve i tady.
+                if (advice != RecoveryAdvice.RECONNECTING && advice != was) DisconnectAlert.maybe(this, "The card", advice)
+                if (advice == RecoveryAdvice.UNLOCK) deadline = since + LOCKED_WAIT_MS
                 Thread.sleep(3_000)
             }
             ReaderEvents.log(this, "card did not return, giving up")
             cardGone = true
             return false
         } finally {
+            recovery.close()
             waitedMs += System.currentTimeMillis() - since
             DisconnectAlert.clear(this)
         }
@@ -341,7 +363,12 @@ class ImportService : Service() {
     private fun publish(p: ImportProgress) {
         ImportState.progress = p
         if (!p.finished) {
-            val text = if (p.waiting) "Paused, card lost. Unplug the reader and plug it in again." else when (p.phase) {
+            val text = if (p.waiting) when (p.advice) {
+                RecoveryAdvice.RECONNECTING -> "Card lost, reconnecting the reader…"
+                RecoveryAdvice.UNLOCK -> "Paused, card lost. Unlock the phone."
+                RecoveryAdvice.ALLOW_ACCESS -> "Paused, card lost. Allow access to the reader or replug it."
+                RecoveryAdvice.REPLUG -> "Paused, card lost. Unplug the reader and plug it in again."
+            } else when (p.phase) {
                 Phase.CHECKING -> "Checking duplicates ${p.done}/${p.total}"
                 Phase.COPYING -> (if (p.test) "Test import: file ${p.done}/${p.total}, nothing is saved" else "Copying ${p.done}/${p.total}") + if (Session.importingPhone) "" else ". Do not unplug the cable."
                 else -> "Preparing…"
@@ -401,6 +428,10 @@ class ImportService : Service() {
         const val NOTIF_ID = 1001
         const val MARGIN = 200L * 1024 * 1024
         const val CARD_WAIT_MS = 300_000L
+        /** Zamčený telefon kartu nepřipojí; čeká se déle, než ho někdo odemkne. */
+        const val LOCKED_WAIT_MS = 30 * 60_000L
+        /** Kolik výpadků se u jednoho souboru zkusí překonat. */
+        const val WAIT_ROUNDS = 4
         const val TEST_MAX_FAILURES = 3
     }
 }

@@ -195,7 +195,9 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                                 BatchVerifier.verify(
                                     log.verifyEntries(b.cardUuid, b.batch), files, log.copiedKeys(b.cardUuid),
                                     File(inbox, b.batch).takeIf { it.isDirectory },
-                                    cancelled = { stop.get() }, onProgress = onProgress,
+                                    cancelled = { stop.get() },
+                                    recover = { waitForCard(context, files) { stop.get() } },
+                                    onProgress = onProgress,
                                 )
                             }
                         },
@@ -205,6 +207,17 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
             }
         }
     }
+}
+
+/** Čtečku při kontrole opravuje zkušební čtení na pozadí ([CardProbe]); tady se jen čeká, až karta zase čte. */
+private fun waitForCard(context: android.content.Context, files: List<SourceFile>, stopped: () -> Boolean): Boolean {
+    if (!ReaderRecovery.enabled(context)) return false
+    val until = System.currentTimeMillis() + 3 * 60_000L
+    while (System.currentTimeMillis() < until && !stopped()) {
+        if (CardCheck.readable(files.map { it.source to it.size })) return true
+        Thread.sleep(3_000)
+    }
+    return false
 }
 
 @Composable

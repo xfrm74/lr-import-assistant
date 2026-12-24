@@ -184,6 +184,18 @@ fun ReaderDiagnosticsSheet(onClose: () -> Unit) {
                             UsbPing.requestIfNeeded(context, force = true)
                             Thread { UsbPing.run(context, "manual test") }.start()
                         })
+                        val auto = ReaderRecovery.enabled(context)
+                        DropdownMenuItem(text = { Text("Reconnect automatically: ${if (auto) "on" else "off"}") }, onClick = {
+                            gear = false
+                            ReaderRecovery.setEnabled(context, !auto)
+                        })
+                        DropdownMenuItem(text = { Text("Reconnect reader now (test)") }, onClick = {
+                            gear = false
+                            Thread {
+                                val text = ReaderRecovery.manual(context.applicationContext)
+                                context.mainExecutor.execute { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_LONG).show() }
+                            }.start()
+                        })
                         DropdownMenuItem(text = { Text("Notification access") }, trailingIcon = { StateMark(notifOk) }, onClick = {
                             gear = false
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -258,7 +270,7 @@ private fun ReaderTestsDialog(onClose: () -> Unit) {
             LazyColumn {
                 item {
                     Text(
-                        "Pick one test, then unplug the reader and plug it in again. After a failure take a bug report, replug the reader and go on. " +
+                        "Pick one test, then unplug the reader and plug it in again. After a failure the app reconnects the reader by itself; replug it only when asked. " +
                             "A test is done after ${ExposureReport.duration(ReaderTest.GOAL_MS)} or ${ReaderTest.GOAL_FAILURES} failures.",
                         style = MaterialTheme.typography.bodySmall,
                     )

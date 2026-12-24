@@ -698,16 +698,27 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(p.waitUntil) {
             while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) }
         }
-        Hero(Icons.Default.Warning, "Card lost, import paused", null, Tone.Warning) {
+        val what = if (p.test) "test" else "import"
+        Hero(
+            Icons.Default.Warning,
+            if (p.advice == RecoveryAdvice.RECONNECTING) "Card lost, reconnecting…" else "Card lost, $what paused",
+            null, Tone.Warning,
+        ) {
             Text(
-                "1. Unlock the phone.\n2. Unplug the reader from the phone.\n3. Plug it in again and wait a few seconds.",
+                when (p.advice) {
+                    RecoveryAdvice.RECONNECTING -> "The app is reconnecting the reader. You do not need to do anything, keep it plugged in."
+                    RecoveryAdvice.UNLOCK -> "Unlock the phone. Android connects the card only when the phone is unlocked."
+                    RecoveryAdvice.ALLOW_ACCESS -> "Allow access to the reader so the app can reconnect it, or unplug it and plug it in again."
+                    RecoveryAdvice.REPLUG -> "1. Unlock the phone.\n2. Unplug the reader from the phone.\n3. Plug it in again and wait a few seconds."
+                },
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                "The import continues by itself. Waiting ${Fmt.duration(((p.waitUntil - now) / 1000).coerceAtLeast(0))} more.",
+                "The $what continues by itself. Waiting ${Fmt.duration(((p.waitUntil - now) / 1000).coerceAtLeast(0))} more.",
                 style = MaterialTheme.typography.bodyLarge,
             )
-            if (p.phase == Phase.COPYING) Text(
+            if (p.advice == RecoveryAdvice.ALLOW_ACCESS) Button(onClick = { UsbPing.requestIfNeeded(this@MainActivity, force = true) }) { Text("Allow access") }
+            if (p.phase == Phase.COPYING && !p.test) Text(
                 if (p.copied == 1) "1 file is already safe on the phone." else "${Fmt.num(p.copied)} files are already safe on the phone.",
                 style = MaterialTheme.typography.titleMedium,
             )
@@ -802,6 +813,10 @@ class MainActivity : ComponentActivity() {
             "The reader returned wrong data ${if (r.badReads == 1) "once" else "${Fmt.num(r.badReads)} times"}. " +
                 "It was read again until two reads agreed, so the saved files are fine.",
             Tone.Warning, action = { TextButton(onClick = { Session.readerDiag = true }) { Text("Details") } },
+        )
+        if (r.losses > 0) Banner(
+            "The card was lost ${if (r.losses == 1) "once" else "${Fmt.num(r.losses)} times"} and came back. Interrupted files were started again from the beginning.",
+            Tone.Neutral, action = { TextButton(onClick = { Session.readerDiag = true }) { Text("Details") } },
         )
         if (r.ignored > 0) Banner(ignoredText(r.ignored, r.ignoredKinds), Tone.Warning)
         r.piProblem?.let {

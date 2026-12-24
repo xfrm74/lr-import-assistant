@@ -175,6 +175,8 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `EventLog.kt` | Soubor časové osy: otáčení (4 soubory po 2 MB), záloha při „Clear“ a její vrácení, řádky čekající na zápis. |
 | `ReaderEvents.kt` | Jednotné místo pro zápis do časové osy (`ReaderEvents.log`), čas od připojení čtečky, `power trail`. |
 | `ReaderMonitor.kt` | Sledování: broadcasty, 2s vlákno (USB zařízení, svazky, vzorek napájení, výpadky sledování) a samostatné 16s vlákno probe čtení karty. |
+| `ReaderRecovery.kt`, `RecoveryPlan.kt` | Softwarové přepojení čtečky po výpadku; `RecoveryPlan` rozhoduje, co a kdy zkusit (bez Androidu, testy), `jni/usbctl.c` reset portu a vrácení ovladače |
+| `UsbAttachActivity.kt` | Neviditelná aktivita pro automatický přístup k čtečce |
 | `ProbeLogic.kt` | Rozhodování zkušebního čtení (první chyba, návrat, vytažená čtečka) a rozpoznání výpadku sledování; bez Androidu, testované. |
 | `ExposureJournal.kt` | Deník měřených úseků (`Segment`), jejich skládání (`ExposureRecorder`) a souhrn (`ExposureReport`); bez Androidu, testované. |
 | `ExposureTracker.kt` | Napojení deníku na telefon a jeho ukládání (`exposure.log`, `exposure-open.txt`). |
@@ -332,10 +334,14 @@ V menu **Back up to Raspberry Pi…** zaškrtnete dávky, které se mají záloh
 
 USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání USB). Import s tím počítá:
 1. **Soubor se při chybě čtení zkopíruje znovu** (po 2 s a po 5 s). Za chybu karty se bere `IOException` (EIO), ale i `IllegalArgumentException`/`SecurityException` z Androidu, když telefon odpojí svazek karty („No root for …"). Nedokončená kopie (`.part`) se smaže a nezapočítá do průběhu.
-2. Když to nestačí, appka **počká až 5 minut, než se karta vrátí** (celá obrazovka je jantarová „Card lost, import paused“ s postupem, odpočtem a počtem už uložených souborů, a ozve se upozornění; svazek se sám nevrací, pomůže fyzické vyjmutí a zapojení čtečky, Refresh ne), a pak soubor zkusí znovu (nejvýš dvě čekání na soubor).
+2. Když to nestačí, appka **zkusí čtečku sama softwarově přepojit** (`ReaderRecovery`): na chvíli ji vezme systému (odpojí ovladač úložiště) a vrátí, Android pak kartu připojí jako po novém zapojení. První pokus je jen odpojení ovladače, další tři i s resetem USB portu. Na kartu se nic nezapisuje. Potřebuje přístup k čtečce (zelený zámek) a **odemčený telefon** (zamčený Android kartu nepřipojí; při importu s appkou v popředí se displej nezhasíná). Čtečka se nepřepojuje, když je připojené i jiné úložiště.
+   Obrazovka je mezitím jantarová „Card lost, reconnecting…“. Upozornění se ozve, až když je potřeba něco udělat: odemknout, povolit přístup, nebo přepojit ručně. Čeká se 5 minut, u zamčeného telefonu 30. Pak se soubor kopíruje znovu od začátku (nejvýš čtyři výpadky na soubor) a výsledek ukáže, kolikrát karta vypadla.
+   Mimo import (i při Verify backup) dělá totéž zkušební čtení, nejvýš 5× za 15 minut. Vypíná se v Reader diagnostics (ozubené kolo → **Reconnect automatically**); **Reconnect reader now (test)** přepojí čtečku ručně, takže se to dá ověřit i bez výpadku. **Na telefonu zatím neověřeno.**
 3. Když se karta nevrátí, import skončí hláškou o problému s kartou a **zbytek se dokončí dalším Save** (už zkopírované soubory se přeskočí).
 4. **Výsledek importu** ukáže i vadná čtení zachycená druhým čtením a příčinu první chyby. Výsledek, který si žádá pozornost, po odpojení čtečky nezmizí sám.
 5. Do logu se zapíše jen konečný výsledek souboru, ne každý neúspěšný pokus. Chybu `ENOSPC` (plný telefon) appka neopakuje.
+
+**Automatický přístup k čtečce.** V dialogu systému po zapojení čtečky (nebo po klepnutí na zámek) stačí jednou zaškrtnout „vždy“. Android pak přístup uděluje při každém zapojení sám a jen potichu spustí `UsbAttachActivity`, která nic neukáže. Pro každý typ čtečky se potvrzuje zvlášť; po přeinstalování appky znovu.
 
 ## Import z telefonu (výběr v Galerii)
 
@@ -382,9 +388,9 @@ Bez adb pomáhají tři věci: (1) při první chybě čtení se do osy zapíše
 
 **Upozornění na odpojení**: když čtečka nebo karta zmizí při běžícím importu nebo zkoušce Test import, appka vydá hlasité upozornění (kanál „Reader disconnected“, zvuk budíku, vibrace; zvuk jde změnit v nastavení kanálu). Mimo import se neupozorňuje, takže úmyslné vytažení čtečky neruší. Zvuk si zvolíš v Reader diagnostics (ozubené kolo → **Sound: Reader disconnected** / **Sound: Card stopped reading**): výběr ze systémových zvuků i vlastních souborů, tichý režim, nebo výchozí; po výběru se zvuk krátce přehraje. Změna zvuku vytvoří nový kanál oznámení a starý smaže.
 Každých 16 s appka zkusmo přečte 4 KB z náhodného místa největšího souboru na kartě a do osy zapíše, kdy čtení přestalo fungovat a s jakou
-chybou (čtečka může zůstat připojená, ale nereagovat; Android to jinak nehlásí). Při selhání přijde upozornění se zvukem
+chybou (čtečka může zůstat připojená, ale nereagovat; Android to jinak nehlásí). Když nepomůže automatické přepojení (viz Odolnost proti výpadkům), přijde upozornění se zvukem
 **Card stopped reading**: nejdřív pořiď hlášení chyby (Vývojářské možnosti), do dvou minut, a teprve pak čtečku přepoj. Tlačítko **Share** pošle celý výpis dál.
-Při hromadném výpadku čtení už při kontrole duplicit appka vyzve k přepojení čtečky a po návratu karty pokračuje.
+Při hromadném výpadku čtení už při kontrole duplicit se čtečka opravuje stejně a po návratu karty import pokračuje.
 Jestli karta opravdu čte, se při importu ověřuje z náhodných míst souborů, které se ještě nečetly celé (začátek
 rozkopírovaného souboru by mohl přijít z mezipaměti i s mrtvou čtečkou).
 **Verify backup** teď ukazuje statistiku (přečtené bajty, rychlost čtení, nejpomalejší soubor, rozpad podle foťáku a

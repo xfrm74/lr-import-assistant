@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Čtečky karet a jiná úložiště (třída Mass Storage); díky tomu systém nabídne „vždy otevřít v LRIA“ a přístup pak uděluje sám. -->
+<resources>
+    <usb-device class="8" />
+</resources>

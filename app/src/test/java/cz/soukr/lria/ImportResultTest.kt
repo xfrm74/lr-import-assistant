@@ -20,6 +20,8 @@ class ImportResultTest {
     @Test fun testWithBadReadsStays() {
         assertTrue(result(Outcome.STOPPED).copy(test = TestSummary(1, 10, 1, 0, 0, 2)).needsAttention)
         assertFalse(result(Outcome.STOPPED).copy(test = TestSummary(1, 10, 1, 0, 0, 0)).needsAttention)
+        // Výpadek, který appka sama opravila, je pořád nález testu.
+        assertTrue(result(Outcome.STOPPED).copy(test = TestSummary(1, 10, 1, 0, 0, 0, losses = 1)).needsAttention)
         assertFalse(result(Outcome.STOPPED).copy(test = TestSummary(0, 0, 0, 0, 0, 0)).needsAttention)
     }
 }
