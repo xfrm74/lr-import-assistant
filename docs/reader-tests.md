@@ -40,3 +40,18 @@ Předpoklad: T1 padá jako dosud (zhruba jednou za půl hodiny). Když T1 vydrž
 | T5 vydrží | hub jako řešení funguje; samo o sobě nerozliší napájení od úsporných stavů, protože telefon se přitom nabíjí |
 
 Dvě hodiny bez chyby by při dosavadní četnosti vyšly náhodou asi ve 2 % případů, takže jeden pokus je silný náznak, ne důkaz. Překvapivý výsledek zopakuj.
+
+## Další pokus po 24. 12. 2026: strana konektoru
+Noční běh na baterii (3 h 17 min, 535 GB, ze 42 % na 0 %) prošel bez chyby, večer předtím čtečka padala do minut po zapojení.
+Možné vysvětlení (neověřené): rozhoduje **jednotlivé zapojení**, třeba kontakt v konektoru. USB 3 používá podle otočení USB-C konektoru
+jiné vodiče, takže vadný kontakt nebo přepínač by mohl zlobit jen v jedné poloze.
+
+1. Označ jednu stranu konektoru čtečky (A), druhá je B. Telefon nad 50 %, na baterii, celou dobu ve stejném teple.
+2. Střídej A, B, A, B… celkem 10 zapojení. Po každém potvrď přístup a spusť Test import na 5 minut (**30 minutes** a po 5 minutách Stop).
+3. Zapiš stranu, čas zapojení a výsledek (chyba / vadné čtení / čisto). Po chybě čtečku jen přepoj na další stranu.
+
+| Výsledek | Ukazuje na |
+|---|---|
+| chyby jen na jedné straně | kontakt nebo signálové vodiče té strany (port nebo čtečka) |
+| chyby na obou stranách, jen po některých zapojeních | navázání linky při připojení |
+| 10× čisto | nic: závada se zrovna neprojevila, zopakovat jindy |

@@ -1,9 +1,10 @@
-# Samsung support ticket (draft): USB 3 link on Galaxy S26 Ultra resets on battery power, USB storage volume stays mounted but unreadable
+# Samsung support ticket (draft): USB 3 link on Galaxy S26 Ultra resets intermittently, USB storage volume stays mounted but unreadable
 
 ## Summary
-A USB 3 SD card reader (Lexar RW470) plugged **directly** into the S26 Ultra USB-C port works for hours while the phone is **charging**,
-but when the phone is on **battery** the SuperSpeed link is reset by the kernel within 33 s – 41 min after plugging in
-(8 of 8 attempts on 21–22 December, all with only light periodic reads). Under continuous load on battery the reads
+A USB 3 SD card reader (Lexar RW470) plugged **directly** into the S26 Ultra USB-C port is **intermittently** reset by the kernel.
+All link resets so far happened with the phone on **battery**, 33 s – 41 min after plugging in
+(8 of 8 attempts on 21–22 December, all with only light periodic reads). Battery power alone does not explain it: on 24 December
+the same setup copied 535 GB on battery for 3 h 17 min without a single error, down to an empty battery. Under continuous load on battery the reads
 also returned **corrupted data without any error** (23 December; two such reads were later seen on a wireless charger too). After the reset the SCSI disk goes offline, the exFAT volume is set read-only and every read returns EIO, while Android
 keeps the volume "mounted" and shows no disconnect. Only unplugging and re-plugging the reader recovers it.
 No error was seen with the same reader and card on a MacBook or on a Galaxy Tab S10, but those were limited tests; since the fault is intermittent, they do not rule out the reader or card.
@@ -111,6 +112,15 @@ Then back on **battery** (23:34-23:57, reader re-plugged, power saving on): 22 m
 **no `EIO` and 0 wrong reads**, about half an hour after several failures under the same nominal settings. The fault is intermittent,
 and short comparisons of about 20 minutes cannot separate battery from charger.
 
+## Long clean run on battery (24 December, night)
+Same phone, reader and card, reader plugged in at 02:18:26, phone on battery from 42 % **down to 0 %** (3.81 V to 3.26 V), power saving on,
+battery temperature 27 °C falling to 17 °C. Continuous copy/verify from 02:19 to 05:36 (3 h 17 min): at least 8 388 files, 535 GB, 19 full rounds,
+**0 failed, 0 differences, 0 wrong reads**, about 139 MB/s copy and 91 MB/s check throughout. It ended at 05:39 when the battery was empty.
+
+- A low battery, low battery voltage or power saving is therefore not sufficient to cause the fault.
+- The run was a single plug-in, about 3 hours after several failures within minutes of plugging in.
+- The battery was cooler (17–20 °C for most of the run) than in all recorded failures (22–33 °C). One run cannot show whether that matters.
+
 ## Control on a Galaxy Tab S10 Ultra, on battery (24 December)
 SM-X920, SoC Mediatek MT6989, Android 17 / One UI 9.0, security patch 2026-11-05, kernel 6.1.162-android14-11-abX920XXSBEZK3.
 Same Lexar reader and card on USB 3, tablet on battery (99 to 91 %), power saving off, same test app: 64 min of copy/verify,
@@ -154,6 +164,6 @@ disappears from the bus** and enumerates again, usually within 1–2 s. It is an
 
 ## Already tried / ruled out
 - Different host: no error on a MacBook or a Galaxy Tab S10 with the same reader and card (limited testing, not conclusive)
-- Temperature, battery level (47–100 %), battery optimisation (app is exempt): no correlation. Power saving: failures seen both off and on
+- Low battery (one clean run from 42 % to 0 %), battery optimisation (app is exempt). Temperature: no correlation seen within 22–33 °C; the one long run at 17–20 °C was clean. Power saving: failures seen both off and on
 - Charging the phone during the test: no failure in 6 h
-- Not yet tried: powered USB-C hub, other USB 3 reader, the same reader and card in another phone
+- Not yet tried: repeated plug-ins with the USB-C plug turned over, powered USB-C hub, other USB 3 reader, the same reader and card in another phone
