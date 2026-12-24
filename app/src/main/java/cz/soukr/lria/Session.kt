@@ -81,9 +81,12 @@ internal object Session {
     var importingPhone by mutableStateOf(false)
     var confirmForce by mutableStateOf(false)
     var repeatTestDialog by mutableStateOf(false)
-    var confirmForgetCard by mutableStateOf(false)
-    /** Čas výsledku importu, který už uživatel odklikl („Save again"). */
+    /** Čas výsledku importu, který už uživatel odklikl (Done, zopakování). */
     var dismissedResultAt by mutableStateOf(0L)
+    /** Co je na načtené kartě už uložené; platí jen pro kartu ve dvojici, `null` = ještě se počítá. */
+    var cardPlan by mutableStateOf<Pair<Prepared, CardPlan>?>(null)
+    /** Poslední výběr z telefonu, aby šel nedokončený import zopakovat. */
+    var lastPhonePlan: PhonePlan? = null
     /** Quit během importu: po zastavení se appka sama zavře. */
     var quitAfterStop by mutableStateOf(false)
     val slugInputs = mutableStateMapOf<String, String>()

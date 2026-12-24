@@ -79,7 +79,7 @@ fun RemoteBackupSheet(inbox: File, onClose: () -> Unit) {
                 }) { Text("Open Syncthing") }
             }
             Text(
-                "Tick the batches to send. Syncthing does the transfer; nothing is sent unless it is ticked here. " +
+                "Tick the batches to send. Syncthing does the transfer; nothing is sent unless it is ticked here or marked when saving. " +
                     "Local files are never deleted.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

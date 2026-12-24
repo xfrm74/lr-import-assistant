@@ -18,6 +18,11 @@ class ReaderInfoTest {
         assertFalse(info.rows().any { it.alert || it.label == "Test" })
     }
 
+    @Test fun shortLineClaimsOkOnlyAfterARead() {
+        assertEquals("Reader OK · USB 3 · on battery", info.shortLine())
+        assertEquals("Reader connected · charging (AC)", info.copy(readOk = null, link = null, power = "AC").shortLine())
+    }
+
     @Test fun missingValuesAreNotInvented() {
         val i = info.copy(link = null, percent = -1, currentMa = null, voltageMv = -1, attachedMs = null, readOk = null, power = "wireless")
         assertEquals("unknown", i.value("USB link"))

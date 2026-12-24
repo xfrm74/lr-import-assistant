@@ -51,7 +51,7 @@ class ImportService : Service() {
                 wake.release()
                 running = false
                 stopForeground(STOP_FOREGROUND_DETACH)
-                finalNotification(ImportState.progress?.result?.summaryLine() ?: "Finished")
+                finalNotification(ImportState.progress?.result)
                 stopSelf()
             }
         }
@@ -203,12 +203,6 @@ class ImportService : Service() {
      */
     private fun repeatTest(job: ImportJob, planned: List<PlannedFile>) {
         fun note(text: String) = ReaderEvents.log(this, "import test: $text")
-        fun end(outcome: Outcome, copied: Int, failed: Int, message: String? = null) = publish(ImportProgress(
-            Phase.FINISHED, result = ImportResult(
-                outcome, null, copied, 0, 0, failed, copied + failed, message = message,
-                cardUuid = job.cardUuid, cardName = job.cardName,
-            ),
-        ))
         val dir = java.io.File(cacheDir, "import-test")
         val expected = HashMap<String, Long>()
         val started = System.currentTimeMillis()
@@ -222,6 +216,13 @@ class ImportService : Service() {
         val total = ImportSpeed()
         var current = ImportSpeed()
         val deadline = if (job.testLimitMinutes > 0) started + job.testLimitMinutes * 60_000L else Long.MAX_VALUE
+        fun end(outcome: Outcome) = publish(ImportProgress(
+            Phase.FINISHED, result = ImportResult(
+                outcome, null, copied, 0, 0, failed, copied + failed,
+                cardUuid = job.cardUuid, cardName = job.cardName,
+                test = TestSummary(round, copied, bytes, failed, different, mismatches),
+            ),
+        ))
         fun over() = ImportState.stopRequested || ImportState.cancelRequested || consecutive >= TEST_MAX_FAILURES ||
             System.currentTimeMillis() >= deadline
         fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, " +
@@ -242,7 +243,8 @@ class ImportService : Service() {
                         current.add(size, copy, check)
                     })
                     publish(ImportProgress(
-                        Phase.COPYING, i + 1, planned.size, current = "Test round $round: ${p.source.name}", copyStartedAt = started,
+                        Phase.COPYING, i + 1, planned.size, bytesDone = bytes, current = "Round $round · ${p.source.name}",
+                        copyStartedAt = started, test = true,
                     ))
                     val candidate = importer.analyze(p)
                     val res = importer.copy(job.cardUuid, "batch", candidate, cancelled = { ImportState.cancelRequested }) { n ->
@@ -278,7 +280,7 @@ class ImportService : Service() {
         }
         if (consecutive >= TEST_MAX_FAILURES) note("$consecutive files in a row failed, the card is not readable")
         note("stopped after ${(System.currentTimeMillis() - started) / 60_000} min, ${summary()}")
-        end(if (consecutive >= TEST_MAX_FAILURES) Outcome.CARD_PROBLEM else Outcome.STOPPED, copied, failed)
+        end(if (consecutive >= TEST_MAX_FAILURES) Outcome.CARD_PROBLEM else Outcome.STOPPED)
     }
 
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
@@ -319,7 +321,7 @@ class ImportService : Service() {
         if (!p.finished) {
             val text = when (p.phase) {
                 Phase.CHECKING -> "Checking duplicates ${p.done}/${p.total}"
-                Phase.COPYING -> "Copying ${p.done}/${p.total}" + if (Session.importingPhone) "" else ". Do not unplug the cable."
+                Phase.COPYING -> (if (p.test) "Test import: file ${p.done}/${p.total}, nothing is saved" else "Copying ${p.done}/${p.total}") + if (Session.importingPhone) "" else ". Do not unplug the cable."
                 else -> "Preparing…"
             }
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(text, p.done, p.total))
@@ -329,6 +331,9 @@ class ImportService : Service() {
     private fun createChannel() {
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Card import", NotificationManager.IMPORTANCE_LOW))
+        // Dokončení má zvuk: při dlouhém kopírování telefon leží stranou.
+        getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(NotificationChannel(CHANNEL_DONE, "Import finished", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     /** Klepnutí na oznámení otevře appku (běžící okno se jen vynese dopředu). */
@@ -349,11 +354,18 @@ class ImportService : Service() {
             .setProgress(total, done, total == 0)
             .build()
 
-    private fun finalNotification(text: String) {
-        val n = Notification.Builder(this, CHANNEL)
+    private fun finalNotification(r: ImportResult?) {
+        val title = when {
+            r == null -> "Import finished"
+            r.test != null -> "Test import finished"
+            r.outcome == Outcome.DONE && r.errors == 0 -> if (r.isPhone) "Import finished" else "Import finished, you can remove the card"
+            r.outcome == Outcome.DONE -> "Import finished with errors"
+            else -> "Import did not finish"
+        }
+        val n = Notification.Builder(this, CHANNEL_DONE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("LR Import Assistant: import finished")
-            .setContentText(text)
+            .setContentTitle(title)
+            .setContentText(r?.summaryLine() ?: "Finished")
             .setContentIntent(openApp())
             .setAutoCancel(true)
             .build()
@@ -363,6 +375,7 @@ class ImportService : Service() {
     private companion object {
         @Volatile var running = false
         const val CHANNEL = "import"
+        const val CHANNEL_DONE = "import-done"
         const val NOTIF_ID = 1001
         const val MARGIN = 200L * 1024 * 1024
         const val CARD_WAIT_MS = 300_000L

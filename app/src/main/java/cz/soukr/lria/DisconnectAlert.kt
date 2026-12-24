@@ -8,7 +8,7 @@ import android.content.Intent
 
 /**
  * Hlasité upozornění (vlastní kanál, zvuk budíku a vibrace), když čtečka nebo karta zmizí při běžícím importu nebo
- * Testovacím importu. Úmyslné vytažení čtečky mimo import neupozorňuje. Zvuk se volí v Reader diagnostics
+ * zkoušce Test import. Úmyslné vytažení čtečky mimo import neupozorňuje. Zvuk se volí v Reader diagnostics
  * (ozubené kolo → Alert sound), viz [AlertSound].
  */
 object DisconnectAlert {

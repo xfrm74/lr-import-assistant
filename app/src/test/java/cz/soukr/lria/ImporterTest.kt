@@ -153,23 +153,6 @@ class ImporterTest {
         assertEquals(2, log.entries.count { it.status == ImportStatus.COPIED })
     }
 
-    @Test fun deletingCardLogMakesEverythingNewAgain() {
-        val bytes = ByteArray(5000) { (it * 11).toByte() }
-        val p = planned(bytes)
-        run("AAAA", "B1", p)
-        assertEquals(1, log.countCard("AAAA"))
-        assertEquals(1, log.deleteCard("AAAA"))
-        assertEquals(0, log.countCard("AAAA"))
-        assertEquals(ImportOutcome.Copied, run("AAAA", "B2", p))   // už to není duplicita
-    }
-
-    @Test fun deletingOneCardLeavesOthersAlone() {
-        log.record(ImportEntry("AAAA", "a", "n1", "B", 1, 1, 1, 1, ImportStatus.COPIED, null, 1))
-        log.record(ImportEntry("BBBB", "b", "n2", "B", 1, 1, 1, 1, ImportStatus.COPIED, null, 1))
-        log.deleteCard("AAAA")
-        assertEquals(1, log.countCard("BBBB"))
-    }
-
     @Test fun sameErrorIsLoggedOnlyOnce() {
         val p = planned(byteArrayOf(1), name = null, problem = "v metadatech chybí model foťáku")
         val c = importer.analyze(p)

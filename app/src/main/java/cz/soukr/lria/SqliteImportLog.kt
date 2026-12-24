@@ -75,18 +75,9 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
     }
 
     @Synchronized
-    override fun deleteCard(cardUuid: String): Int =
-        writableDatabase.delete("import_log", "card_uuid=?", arrayOf(cardUuid))
-
-    @Synchronized
-    override fun countCard(cardUuid: String): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM import_log WHERE card_uuid=?", arrayOf(cardUuid))
-            .use { it.moveToFirst(); it.getInt(0) }
-
-    @Synchronized
     override fun isErrorLogged(cardUuid: String, sourcePath: String, size: Long, message: String?): Boolean =
         readableDatabase.rawQuery(
-            "SELECT 1 FROM import_log WHERE card_uuid=? AND source_path=? AND size=? AND status='ERROR' " +
+            "SELECT 1 FROM import_log WHERE card_uuid=? AND source_path=? AND size=? AND status='ERROR' AND hidden=0 " +
                 "AND IFNULL(message,'')=? LIMIT 1",
             arrayOf(cardUuid, sourcePath, size.toString(), message.orEmpty()),
         ).use { it.moveToFirst() }
@@ -178,20 +169,16 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
             "SELECT source_path, size FROM import_log WHERE card_uuid=? AND status='COPIED'", arrayOf(cardUuid),
         ).use { c -> buildSet { while (c.moveToNext()) add(BatchVerifier.key(c.getString(0), c.getLong(1))) } }
 
-    /** Smaže záznamy o chybách (na deduplikaci ani kontrolu zálohy nemají vliv). */
+    /** Skryje záznamy o chybách (na deduplikaci ani kontrolu zálohy nemají vliv). */
     @Synchronized
-    fun clearErrors(): Int = writableDatabase.delete("import_log", "status='ERROR'", null)
+    fun clearErrors(): Int = hide("hidden=0 AND status='ERROR'")
 
-    /**
-     * Vyprázdní seznam v Logs: chyby se smažou, ostatní záznamy se jen skryjí, protože podle nich se pozná
-     * už zkopírovaný soubor (deduplikace) a kontroluje záloha.
-     */
+    /** Vyprázdní seznam v Logs. Záznamy se jen skryjí: podle nich se pozná už zkopírovaný soubor a kontroluje záloha. */
     @Synchronized
-    fun clearActivity(): Int {
-        val db = writableDatabase
-        val n = db.delete("import_log", "status='ERROR'", null)
-        return n + db.update("import_log", ContentValues().apply { put("hidden", 1) }, "hidden=0", null)
-    }
+    fun clearActivity(): Int = hide("hidden=0")
+
+    private fun hide(where: String): Int =
+        writableDatabase.update("import_log", ContentValues().apply { put("hidden", 1) }, where, null)
 
     @Synchronized
     fun count(): Int =

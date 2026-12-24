@@ -11,8 +11,11 @@ import android.os.PowerManager
 import android.os.storage.StorageManager
 import java.util.Locale
 
-/** Jeden bod kontroly stability čtečky; [warn] = něco, co může odpojování způsobovat. */
-data class ReaderCheck(val title: String, val detail: String, val warn: Boolean)
+/**
+ * Jeden bod kontroly stability čtečky; [warn] = něco, co může odpojování způsobovat. [background] = jen na vědomí
+ * (běh na baterii, dřívější výpadky): v diagnostice se ukáže, na hlavní obrazovce by svítilo pořád.
+ */
+data class ReaderCheck(val title: String, val detail: String, val warn: Boolean, val background: Boolean = false)
 
 /**
  * Kontrola nastavení telefonu, která mohou způsobovat odpojování USB čtečky (napájení, úspora energie, teplota),
@@ -114,7 +117,7 @@ object ReaderDiagnostics {
                 "USB power",
                 "Phone is on battery (${s.power}), so the reader is powered by the phone. If it keeps dropping out, compare with a run " +
                     "while charging through a powered USB-C hub: log lines end with pwr=batt or pwr=AC.",
-                true,
+                true, background = true,
             )
         }
 
@@ -136,7 +139,7 @@ object ReaderDiagnostics {
 
         val recent = ReaderEvents.recentLines(context, 500)
         val bad = recent.count { "BAD_REMOVAL" in it || "USB device removed" in it || "card lost" in it }
-        out += if (bad > 0) ReaderCheck("Recorded disconnects", "$bad disconnect events in the log below (see times, battery and temperature next to each).", true)
+        out += if (bad > 0) ReaderCheck("Recorded disconnects", "$bad disconnect events in the log below (see times, battery and temperature next to each).", true, background = true)
         else ReaderCheck("Recorded disconnects", "none recorded", false)
         ReaderTest.active(context)?.let { t -> out += ReaderCheck("Reader test", "${t.id} ${t.title}: ${ExposureTracker.progress(context, t).text()}", false) }
         out += ReaderCheck("Exposure", ExposureTracker.summary(context), false)

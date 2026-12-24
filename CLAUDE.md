@@ -4,15 +4,15 @@ Android appka (Kotlin, Compose, minSdk 34, balíček `cz.soukr.lria`) pro telefo
 
 ## Pravidla, která se nemění bez dotazu
 - **Na kartu se nikdy nezapisuje** (ani přezdívka karty; ta je jen v appce podle UUID).
-- **Formát názvů** `YYYYMMDD_HHMMSS_NNNN_slug.ext` (slug podle modelu z EXIF) a **deduplikace** (nový název + velikost + otisk) se nemění. Falešná shoda = ztracená fotka, proto se přeskakuje jen při shodě všech tří. Log v SQLite nikdy nemazat; „Clear all" v Logs záznamy jen skrývá (`hidden`).
+- **Formát názvů** `YYYYMMDD_HHMMSS_NNNN_slug.ext` (slug podle modelu z EXIF) a **deduplikace** (nový název + velikost + otisk) se nemění. Falešná shoda = ztracená fotka, proto se přeskakuje jen při shodě všech tří. Log v SQLite nikdy nemazat; „Clear all" i „Clear errors" v Logs záznamy jen skrývají (`hidden`).
 - Appka sama nemaže fotky; jen ručně menu „Delete from inbox…".
 - Karta se čte přes SAF/Android (ne přes USB přímo). Vlastní parsery metadat (`ExifReader`, `VideoReader`), ne `ExifInterface`.
 
 ## Import jednoho souboru (`Importer`, `CardVerify`, `ImportService`)
 Kopie do `*.part` po 1 MB s CRC32C a fsync → kontrola velikosti → **druhé čtení z karty** (před ním se zahodí page cache přes NDK `posix_fadvise`, `PageCache`/`UncachedSource`) a porovnání po 1 MB; neshodu řeší opakované čtení, dokud se dvě neshodnou (max 6), hlášení `MISMATCH` do časové osy → kontrola nulové hlavy → CRC hotového `.part` na telefonu musí odpovídat CRC z karty → přejmenování bez přepsání → záznam do logu. Při chybě čtení karty se `.part` smaže a zkusí se znovu (2 s, 5 s, pak čekání na návrat karty). Rychlost kopie a kontroly měří `ImportSpeed`. Vysvětlení pro uživatele je v appce pod „?".
 
-## Testovací import
-Menu → „Testovací import": čte kartu dokola stejnou cestou jako import, kopie maže, do inboxu ani logu nic nezapisuje, volitelný časový limit; od 2. kola porovnává CRC s 1. kolem. Hlášení v časové ose (Reader diagnostics → `import test: …`).
+## Test import (testovací import)
+Menu → „Diagnostics & tools" → „Test import…": čte kartu dokola stejnou cestou jako import, kopie maže, do inboxu ani logu nic nezapisuje, volitelný časový limit; od 2. kola porovnává CRC s 1. kolem. Hlášení v časové ose (Reader diagnostics → `import test: …`).
 
 ## Sestavení a vydání
 - Lokálně: `JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=/opt/homebrew/share/android-commandlinetools ./gradlew test assembleDebug lintDebug -q`. Potřeba JDK 17, Android SDK (compileSdk 37.2: `platforms;android-37.2`, `build-tools;36.0.0`) a **NDK 29.0.14206865** (nativní knihovna `pagecache`). `local.properties` (cesta k SDK) je jen lokální.

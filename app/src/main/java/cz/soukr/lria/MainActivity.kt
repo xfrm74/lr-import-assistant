@@ -1,5 +1,8 @@
 package cz.soukr.lria
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -95,6 +98,8 @@ private sealed interface Screen {
     data class Finished(val result: ImportResult) : Screen
 }
 
+/** Dávku z karty rovnou zařadit do zálohy na Raspberry Pi. */
+private const val PREF_CARD_TO_PI = "card_to_pi"
 private const val SAMSUNG_GALLERY = "com.sec.android.gallery3d"
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -108,7 +113,6 @@ class MainActivity : ComponentActivity() {
     private var cacheInfo by Session::cacheInfo
     private var logs by Session::logs
     private var confirmForce by Session::confirmForce
-    private var confirmForgetCard by Session::confirmForgetCard
     private var quitAfterStop by Session::quitAfterStop
     private val slugInputs: SnapshotStateMap<String, String> get() = Session.slugInputs
 
@@ -222,6 +226,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        LaunchedEffect(prep, Session.dismissedResultAt, slugStore.knownSlugs().size) {
+            if (prep != null) Session.cardPlan = withContext(Dispatchers.IO) { prep to cardPlan(prep) }
+        }
+
         // Displej se při čtení a importu nezhasíná (služba na popředí drží jen proces, ne displej).
         KeepScreenOn(importRunning || busy != null)
 
@@ -258,7 +266,7 @@ class MainActivity : ComponentActivity() {
             if (prep == null) Session.pickDays = false
             else DayPickerDialog(prep, activeDays(prep), onApply = { days ->
                 Session.pickDays = false
-                // I když jsou zvolené všechny dny, zůstává označené Selected; na Full se vrací jen jeho tlačítko.
+                // I když jsou zvolené všechny dny, zůstává označený ruční výběr; na všechny dny vrací jen tlačítko All days.
                 Session.pickedDays = PickedDays(prep.signature, days)
             }, onClose = { Session.pickDays = false })
         }
@@ -276,7 +284,6 @@ class MainActivity : ComponentActivity() {
         Session.renameTarget?.let { RenameCardDialog(it) }
         if (confirmForce && prep != null) ConfirmSaveAll(prep)
         if (Session.repeatTestDialog) RepeatTestDialog()
-        if (confirmForgetCard && prep != null) ConfirmForget(prep)
         if (quitAfterStop && !importRunning) LaunchedEffect(Unit) { quitNow() }
     }
 
@@ -297,6 +304,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun TopBar(screen: Screen) {
         var menu by remember { mutableStateOf(false) }
+        var tools by remember { mutableStateOf(false) }
         val importing = screen is Screen.Importing
         val ready = screen is Screen.Ready
         TopAppBar(
@@ -306,32 +314,36 @@ class MainActivity : ComponentActivity() {
                     Text("?", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = "How copying works" })
                 }
                 IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, contentDescription = "Menu") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (!importing) DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; refresh(manual = true) })
-                    if (!importing) DropdownMenuItem(text = { Text("Import from phone…") }, onClick = { menu = false; pickFromGallery() })
-                    DropdownMenuItem(text = { Text("Back up to Raspberry Pi…") }, onClick = { menu = false; Session.remoteBackup = true })
-                    if (!importing) DropdownMenuItem(text = { Text("Delete from inbox…") }, onClick = { menu = false; Session.cleanupInbox = true })
-                    if (!importing) DropdownMenuItem(text = { Text("Verify backup…") }, onClick = { menu = false; Session.verifyBackup = true })
-                    DropdownMenuItem(text = { Text("Reader diagnostics") }, onClick = { menu = false; Session.readerDiag = true })
-                    DropdownMenuItem(text = { Text("Logs") }, onClick = { menu = false; logs = LogStatus.ALL })
-                    if (!importing) {
-                        DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
-                        DropdownMenuItem(
-                            text = { Text("Testovací import") }, enabled = ready,
-                            onClick = { menu = false; Session.repeatTestDialog = true },
-                        )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false; tools = false }) {
+                    @Composable
+                    fun item(label: String, enabled: Boolean = true, onClick: () -> Unit) =
+                        DropdownMenuItem(text = { Text(label) }, enabled = enabled, onClick = { menu = false; tools = false; onClick() })
+                    if (tools) {
+                        DropdownMenuItem(text = { Text("‹ Back") }, onClick = { tools = false })
                         HorizontalDivider()
+                        item("Reader diagnostics") { Session.readerDiag = true }
+                        if (!importing) {
+                            item("Test import…", ready) { Session.repeatTestDialog = true }
+                            item("Save all again…", ready) { confirmForce = true }
+                            item("Re-read card", ready) { rereadCard() }
+                        }
+                    } else {
+                        if (!importing) {
+                            item("Refresh") { refresh(manual = true) }
+                            item("Import from phone…") { pickFromGallery() }
+                            item("Verify backup…") { Session.verifyBackup = true }
+                        }
+                        item("Back up to Raspberry Pi…") { Session.remoteBackup = true }
+                        if (!importing) item("Delete from inbox…") { Session.cleanupInbox = true }
+                        item("Logs") { logs = LogStatus.ALL }
+                        HorizontalDivider()
+                        DropdownMenuItem(text = { Text("Diagnostics & tools ›") }, onClick = { tools = true })
+                        item("Quit") { onQuitClicked() }
                         DropdownMenuItem(
-                            text = { Text("Forget card", color = MaterialTheme.colorScheme.error) },
-                            enabled = ready, onClick = { menu = false; confirmForgetCard = true },
+                            text = { Text("Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}", style = MaterialTheme.typography.labelSmall) },
+                            enabled = false, onClick = {},
                         )
                     }
-                    HorizontalDivider()
-                    DropdownMenuItem(text = { Text("Quit") }, onClick = { menu = false; onQuitClicked() })
-                    DropdownMenuItem(
-                        text = { Text("Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}", style = MaterialTheme.typography.labelSmall) },
-                        enabled = false, onClick = {},
-                    )
                 }
             },
         )
@@ -375,7 +387,7 @@ class MainActivity : ComponentActivity() {
             is Screen.Ready -> ReadyBody(screen, space)
             is Screen.Importing -> {
                 ImportingBody(screen.progress, space)
-                if (!Session.importingPhone) ReaderTile { Session.readerDiag = true }
+                if (!Session.importingPhone) ReaderTile(compact = true) { Session.readerDiag = true }
             }
             is Screen.Finished -> FinishedBody(screen.result)
         }
@@ -392,7 +404,7 @@ class MainActivity : ComponentActivity() {
         }
         val a = last ?: return
         // Čerstvý výsledek z této relace má bohatší souhrn (duplicity, důvod ukončení) než log.
-        val fresh = result?.takeIf { !a.deleted && it.finishedAt >= a.time - 1_000 }
+        val fresh = result?.takeIf { !a.deleted && it.test == null && it.finishedAt >= a.time - 1_000 }
         val source = when {
             a.deleted -> "Inbox"
             a.cardUuid == PhoneSource.UUID -> PhoneSource.LABEL
@@ -446,23 +458,21 @@ class MainActivity : ComponentActivity() {
     private fun ReadyBody(s: Screen.Ready, space: StorageSpace) {
         val prep = s.prep
         val sel = selected(prep)
-        val total = sel.sumOf { it.key.size }
+        val status = saveStatus(prep, sel)
+        // Už uložené soubory se přeskočí, místo se proto počítá jen pro nové.
+        val total = status?.newBytes ?: sel.sumOf { it.key.size }
         val tight = total > space.free
-        val filtered = sel.size != prep.scan.files.size
-        // Které soubory už jsou podle logu uložené (název + velikost); počítá se mimo hlavní vlákno.
-        var saved by remember(prep, Session.dismissedResultAt) { mutableStateOf<Set<SourceFile>?>(null) }
-        androidx.compose.runtime.LaunchedEffect(prep, Session.dismissedResultAt) {
-            saved = withContext(Dispatchers.IO) { alreadySaved(prep) }
-        }
-        val newCount = saved?.let { done -> sel.count { it.key !in done } }
-        // Zelený panel jen když karta nemá nic nového oproti logu; při nedostatku místa jantarový, jinak neutrální.
+        // Zelený panel jen když je uložená celá karta; při nedostatku místa jantarový, jinak neutrální.
         CompactHero(
-            if (tight) Icons.Default.Warning else Icons.Default.Check,
-            if (filtered) "${Fmt.num(sel.size)} of ${Fmt.num(prep.scan.files.size)} files · ${Bytes.format(total)}"
-            else "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
+            when {
+                tight -> Icons.Default.Warning
+                status?.everythingSaved == true -> Icons.Default.Check
+                else -> Icons.Default.Info
+            },
+            status?.title() ?: "${Fmt.num(sel.size)} files · ${Bytes.format(total)}",
             when {
                 tight -> Tone.Warning
-                newCount == 0 -> Tone.Success
+                status?.everythingSaved == true -> Tone.Success
                 else -> Tone.Neutral
             },
             above = {
@@ -472,15 +482,11 @@ class MainActivity : ComponentActivity() {
                 )
             },
         ) {
-            if (tight) Text(
-                "Not enough free space for everything. Files already saved are skipped, so it may still fit.",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            (status?.details() ?: listOf("Checking what is already saved…")).forEach {
+                Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (tight) Text("Not enough free space for the new files.", style = MaterialTheme.typography.bodyMedium)
             ReaderWarningLine { Session.readerDiag = true }
-            if (newCount != null) Text(
-                if (newCount == 0) "Everything here is already saved." else "${Fmt.num(newCount)} new to save",
-                style = MaterialTheme.typography.bodyMedium,
-            )
         }
 
         val byModel = sel.groupBy { it.value.model }
@@ -501,21 +507,46 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // 2) stav čtečky, 3) známé modely, 4) rozsah dnů, 5) místo v telefonu
-        ReaderTile { Session.readerDiag = true }
-        models.filterKeys { slugStore.slugFor(it!!) != null }.forEach { (m, e) -> ModelCard(m!!, e) }
+        // 2) rozsah dnů, 3) známé modely, 4) záloha na Pi, 5) stav čtečky, 6) místo v telefonu
         RangeRow(prep)
+        models.filterKeys { slugStore.slugFor(it!!) != null }.forEach { (m, e) -> ModelCard(m!!, e) }
+        PiRow()
+        ReaderTile(compact = true) { Session.readerDiag = true }
         StorageCard(space, adding = total, compact = true)
     }
 
-    /** Soubory v právě zvoleném rozsahu dnů. */
-    /** Soubory z karty, které už log zná (stejný nový název a velikost). Levný odhad; přesné srovnání (otisk) je až při Save. */
-    private fun alreadySaved(prep: Prepared): Set<SourceFile> {
+    private fun cardPlan(prep: Prepared): CardPlan {
         val log = SqliteImportLog.get(this)
-        return ImportPlanner.plan(prep.scan.files, slugStore::slugFor) { prep.metas.getValue(it) }
-            .filter { p -> p.destName != null && log.knownFingerprints(p.destName, p.source.size).isNotEmpty() }
-            .map { it.source }
-            .toSet()
+        return CardPlan.of(prep.scan.files, slugStore::slugFor, { prep.metas.getValue(it) }) { name, size ->
+            log.knownFingerprints(name, size).isNotEmpty()
+        }
+    }
+
+    /** Stav uložení karty pro zvolené soubory; `null`, dokud se počítá. */
+    private fun saveStatus(prep: Prepared, sel: List<Map.Entry<SourceFile, Metadata>>): CardSaveStatus? =
+        Session.cardPlan?.takeIf { it.first === prep }?.second?.status(sel.map { it.key })
+
+    /** Přepínač, zda novou dávku rovnou zařadit do zálohy na Raspberry Pi; volba se pamatuje. */
+    @Composable
+    private fun PiRow() {
+        val prefs = remember { getSharedPreferences("settings", MODE_PRIVATE) }
+        var on by remember { mutableStateOf(prefs.getBoolean(PREF_CARD_TO_PI, false)) }
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch) {
+                on = it
+                prefs.edit().putBoolean(PREF_CARD_TO_PI, it).apply()
+            }.padding(vertical = 4.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Back up to Raspberry Pi", style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    "Marks the new batch for Syncthing.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = on, onCheckedChange = null)
+        }
     }
 
     /** Ručně zvolené dny z okna s náhledy, pokud platí pro právě načtenou kartu; jinak `null`. */
@@ -532,18 +563,12 @@ class MainActivity : ComponentActivity() {
     private fun RangeRow(prep: Prepared) {
         val picked = activeDays(prep)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Scope of backup from card/camera", style = MaterialTheme.typography.labelLarge)
+            Text("What to save", style = MaterialTheme.typography.labelLarge)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ScopeButton("Full", selected = picked == null, modifier = Modifier.weight(1f)) { Session.pickedDays = null }
-                // „Selected" otevře výběr dnů s náhledy; označené je, dokud je zvolená jen část dnů.
-                ScopeButton("Selected", selected = picked != null, modifier = Modifier.weight(1f)) { Session.pickDays = true }
+                ScopeButton("All days", selected = picked == null, modifier = Modifier.weight(1f)) { Session.pickedDays = null }
+                // Otevře výběr dnů s náhledy; označené je, dokud platí ruční výběr.
+                ScopeButton(picked?.let { RangeFilter.describeDays(it.size) } ?: "Choose days…", selected = picked != null, modifier = Modifier.weight(1f)) { Session.pickDays = true }
             }
-            // Jen celkový počet a velikost vybraných souborů (podrobnosti o dnech jsou v okně výběru).
-            val chosen = selected(prep)
-            Text(
-                "${Fmt.num(chosen.size)} files · ${Bytes.format(chosen.sumOf { it.key.size })}",
-                style = MaterialTheme.typography.bodyMedium,
-            )
         }
     }
 
@@ -621,8 +646,20 @@ class MainActivity : ComponentActivity() {
         if (!Session.importingPhone) {
             Banner("Do not unplug the cable and do not interrupt the copying until it says finished.", Tone.Warning)
         }
-        when (p.phase) {
-            Phase.COPYING -> {
+        when {
+            p.test -> Hero(Icons.Default.Refresh, "Test import", "Nothing is saved to the phone.") {
+                Text("File ${Fmt.num(p.done)} of ${Fmt.num(p.total)} in this round", style = MaterialTheme.typography.titleMedium)
+                ThickProgress(if (p.total > 0) p.done.toFloat() / p.total else null, "Test round progress")
+                Text(
+                    "Running ${Fmt.duration((System.currentTimeMillis() - p.copyStartedAt) / 1000)} · ${Bytes.format(p.bytesDone)} read",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    p.current, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            p.phase == Phase.COPYING -> {
                 val pct = if (p.bytesTotal > 0) (p.bytesDone * 100 / p.bytesTotal).toInt() else 0
                 Hero(Icons.Default.Refresh, "Copying", null) {
                     Text("$pct%", style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"))
@@ -661,7 +698,21 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun FinishedBody(r: ImportResult) {
+        r.test?.let { t ->
+            Hero(
+                if (t.ok) Icons.Default.Check else Icons.Default.Warning,
+                if (t.ok) "Test finished without errors" else if (t.files == 0 && t.failed == 0) "Test stopped" else "Test found problems",
+                "${t.text()}.\nNothing was saved to the phone and nothing was written to the card. Details are in Reader diagnostics.",
+                if (t.ok) Tone.Success else if (t.files == 0 && t.failed == 0) Tone.Info else Tone.Warning,
+            )
+            return
+        }
         when {
+            // Zvolené dny jsou uložené, ale zbytek karty tenhle import nekontroloval: nesmí to vypadat jako hotová karta.
+            !r.isPhone && isSuccess(r) && r.outOfRange > 0 ->
+                Hero(Icons.Default.Check, "Selected days are saved",
+                    "${Fmt.num(r.outOfRange)} files from other days were not part of this import. " +
+                        "Before you erase the card, check the main screen. You can remove the card now.", Tone.Info)
             r.isPhone && isSuccess(r) && r.copied == 0 ->
                 Hero(Icons.Default.Check, "Done", "Nothing new to save: everything in this range was already saved.", Tone.Success)
             r.isPhone && isSuccess(r) ->
@@ -679,11 +730,11 @@ class MainActivity : ComponentActivity() {
                         "Review the errors below.", Tone.Error)
             r.outcome == Outcome.STOPPED ->
                 Hero(Icons.Default.Info, "Stopped · ${Fmt.num(r.copied)} of ${Fmt.num(r.toCopy)} copied",
-                    "It is safe to remove the card. Tap Save again later to copy the rest.", Tone.Info)
+                    "Tap Save the rest to continue. Nothing was written to the card, so you can also remove it.", Tone.Info)
             r.outcome == Outcome.NO_SPACE ->
                 Hero(Icons.Default.Warning, "Phone storage is full",
                     "Need ${Bytes.format(r.bytesNeeded)}, free ${Bytes.format(r.bytesFree)}. Nothing was copied. " +
-                        "Free up space and tap Save again.", Tone.Error)
+                        "Free up space and tap Try again.", Tone.Error)
             r.outcome == Outcome.CARD_PROBLEM ->
                 Hero(Icons.Default.Warning, "Card not readable",
                     (if (r.copied == 0) "The app could not read the files from the card. "
@@ -693,7 +744,7 @@ class MainActivity : ComponentActivity() {
             r.outcome == Outcome.TIMEOUT ->
                 Hero(Icons.Default.Info, "Stopped by the system",
                     "Android limits long background transfers. ${Fmt.num(r.copied)} files were copied. " +
-                        "Tap Save again to continue; copied files are skipped.", Tone.Info)
+                        "Tap Save the rest to continue; copied files are skipped.", Tone.Info)
             else -> Hero(Icons.Default.Warning, "Something went wrong", r.message ?: "Unknown error", Tone.Error)
         }
         if (r.outcome == Outcome.DONE || r.outcome == Outcome.STOPPED || r.outcome == Outcome.CARD_PROBLEM || r.outcome == Outcome.TIMEOUT) {
@@ -723,7 +774,7 @@ class MainActivity : ComponentActivity() {
             "Marked for backup to Raspberry Pi. Syncthing sends it when it is running and connected.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (r.outOfRange > 0) {
+        if (r.outOfRange > 0 && !isSuccess(r)) {
             Text(
                 "${Fmt.num(r.outOfRange)} files outside the selected date range were left " + (if (r.isPhone) "untouched." else "on the card."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -741,7 +792,11 @@ class MainActivity : ComponentActivity() {
         ActionBar {
             when (screen) {
                 Screen.NoPermission -> Button(onClick = ::openPermissionSettings, modifier = big) { Text("Open settings") }
-                Screen.NoCard, is Screen.Problem -> FilledTonalButton(onClick = { refresh(manual = true) }, modifier = big) { Text("Refresh") }
+                Screen.NoCard -> {
+                    Button(onClick = ::pickFromGallery, modifier = big) { Text("Import from phone") }
+                    if (!short) TextButton(onClick = { refresh(manual = true) }, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text("Look for the card again") }
+                }
+                is Screen.Problem -> FilledTonalButton(onClick = { refresh(manual = true) }, modifier = big) { Text("Refresh") }
                 is Screen.NeedAccess -> screen.volumes.forEach { v ->
                     if (screen.volumes.size > 1) Text("Card ${v.uuid}", style = MaterialTheme.typography.labelMedium)
                     Button(onClick = { requestAccess(v) }, modifier = big) { Text("Grant access") }
@@ -754,8 +809,6 @@ class MainActivity : ComponentActivity() {
                     val helper = when {
                         sel.isEmpty() -> "No files in the selected date range."
                         unresolved.isNotEmpty() -> "Enter a name tag for ${unresolved.first()} to continue."
-                        sel.size != screen.prep.scan.files.size ->
-                            "Saving ${Fmt.num(sel.size)} of ${Fmt.num(screen.prep.scan.files.size)} files (${activeDays(screen.prep)?.let { RangeFilter.describeDays(it.size) } ?: "all days"})"
                         else -> "Saves to Pictures/lria-inbox · the card stays read-only"
                     }
                     if (!short || sel.isEmpty() || unresolved.isNotEmpty()) {
@@ -768,7 +821,7 @@ class MainActivity : ComponentActivity() {
                         onClick = { onSaveClicked(force = false) },
                         enabled = unresolved.isEmpty() && sel.isNotEmpty() && busy == null,
                         modifier = big,
-                    ) { Text("Save") }
+                    ) { Text(saveStatus(screen.prep, sel)?.saveLabel() ?: "Save") }
                 }
                 is Screen.Importing -> {
                     if (ImportState.stopRequested) {
@@ -785,35 +838,41 @@ class MainActivity : ComponentActivity() {
                 }
                 is Screen.Finished -> {
                     val r = screen.result
-                    val dismiss = { Session.dismissedResultAt = r.finishedAt }
-                    val small = Modifier.height(48.dp)
-                    // Jedno tlačítko hlavní a jedno vedlejší; na nízké obrazovce vedle sebe.
-                    val (primary, secondary) = finishedActions(r, dismiss)
+                    val actions = finishedActions(r) { Session.dismissedResultAt = r.finishedAt }
+                    // Hlavní tlačítko a případně jedno vedlejší; na nízké obrazovce vedle sebe.
                     if (short) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Button(onClick = primary.second, modifier = Modifier.weight(1f).height(48.dp)) { Text(primary.first) }
-                            if (secondary.third) OutlinedButton(onClick = secondary.second, modifier = Modifier.weight(1f).height(48.dp)) { Text(secondary.first) }
-                            else TextButton(onClick = secondary.second, modifier = Modifier.weight(1f).height(48.dp)) { Text(secondary.first) }
+                            actions.forEachIndexed { i, (label, act) ->
+                                val m = Modifier.weight(1f).height(48.dp)
+                                if (i == 0) Button(onClick = act, modifier = m) { Text(label) } else OutlinedButton(onClick = act, modifier = m) { Text(label) }
+                            }
                         }
-                    } else {
-                        Button(onClick = primary.second, modifier = big) { Text(primary.first) }
-                        if (secondary.third) OutlinedButton(onClick = secondary.second, modifier = Modifier.fillMaxWidth().then(small)) { Text(secondary.first) }
-                        else TextButton(onClick = secondary.second, modifier = Modifier.fillMaxWidth().then(small)) { Text(secondary.first) }
+                    } else actions.forEachIndexed { i, (label, act) ->
+                        if (i == 0) Button(onClick = act, modifier = big) { Text(label) }
+                        else OutlinedButton(onClick = act, modifier = Modifier.fillMaxWidth().height(48.dp)) { Text(label) }
                     }
                 }
             }
         }
     }
 
-    /**
-     * Tlačítka obrazovky „Finished": (popisek, akce) hlavní a (popisek, akce, vedlejší je orámované?) vedlejší.
-     * Úspěch: Done hlavní. Karta nejde číst: Refresh hlavní. Chyby nebo zastavení: zopakovat hlavní, Done vedlejší.
-     */
-    private fun finishedActions(r: ImportResult, dismiss: () -> Unit): Pair<Pair<String, () -> Unit>, Triple<String, () -> Unit, Boolean>> = when {
-        isSuccess(r) -> ("Done" to { doneToStart(dismiss) }) to Triple("Save again", dismiss, false)
-        r.outcome == Outcome.CARD_PROBLEM -> ("Refresh" to { refresh(manual = true) }) to Triple("Done", { doneToStart(dismiss) }, false)
-        // „Retry" jen tam, kde se nic neuložilo; po částečném nebo zastaveném importu je to „Save again" (doplní zbytek).
-        else -> ((if (r.errors > 0 && r.copied == 0) "Retry" else "Save again") to dismiss) to Triple("Done", { doneToStart(dismiss) }, true)
+    /** Tlačítka obrazovky „Finished", první je hlavní. Zopakování rovnou znovu spustí import; už uložené soubory se přeskočí. */
+    private fun finishedActions(r: ImportResult, dismiss: () -> Unit): List<Pair<String, () -> Unit>> {
+        val done = "Done" to dismiss
+        val again: () -> Unit = { dismiss(); repeatImport(r) }
+        return when {
+            r.outcome == Outcome.CARD_PROBLEM -> listOf("Refresh" to { refresh(manual = true) }, done)
+            r.test != null || isSuccess(r) -> listOf(done)
+            // Úplný backup log nebere v úvahu, takže zopakování znamená všechno znovu.
+            r.force -> listOf("Save all again" to again, done)
+            r.outcome == Outcome.STOPPED || r.outcome == Outcome.TIMEOUT -> listOf("Save the rest" to again, done)
+            r.outcome == Outcome.NO_SPACE -> listOf("Try again" to again, done)
+            else -> listOf("Retry" to again, done)
+        }
+    }
+
+    private fun repeatImport(r: ImportResult) {
+        if (r.isPhone) Session.lastPhonePlan?.let { startPhoneImport(it) } else onSaveClicked(force = r.force)
     }
 
     // ---------------------------------------------------------------- dialogy a spodní list
@@ -856,7 +915,7 @@ class MainActivity : ComponentActivity() {
     private fun RepeatTestDialog() {
         AlertDialog(
             onDismissRequest = { Session.repeatTestDialog = false },
-            title = { Text("Testovací import") },
+            title = { Text("Test import") },
             text = {
                 Column {
                     Text(
@@ -896,42 +955,21 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    @Composable
-    private fun ConfirmForget(prep: Prepared) {
-        val n = SqliteImportLog.get(this).countCard(prep.cardUuid)
-        AlertDialog(
-            onDismissRequest = { confirmForgetCard = false },
-            title = { Text("Forget this card?") },
-            text = {
-                Text(
-                    "This deletes the import history for this card ($n entries) and its cached file data. The card will be " +
-                        "read again from scratch. Files already in lria-inbox are not deleted. This cannot be undone."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { confirmForgetCard = false; forgetCard(prep.cardUuid) }) {
-                    Text("Forget", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = { TextButton(onClick = { confirmForgetCard = false }) { Text("Cancel") } },
-        )
-    }
-
     private fun unresolvedModels(prep: Prepared): List<String> =
         selected(prep).mapNotNull { it.value.model }.distinct().sorted()
             .filter { slugStore.slugFor(it) == null && Slug.normalize(slugInputs[it].orEmpty(), Slug.MAX_LENGTH) == null }
 
     // ================================================================ logika
 
-    /** Zapomene kartu: smaže její log i uložená metadata a načte ji od začátku. */
-    private fun forgetCard(uuid: String) {
-        busy = Busy("Forgetting card…")
+    /** Zahodí uložená metadata karty a načte ji od začátku. Log importu zůstává; kopírovat znovu umí Save all again. */
+    private fun rereadCard() {
+        val uuid = prepared?.cardUuid ?: return
+        busy = Busy("Re-reading card…")
         thread {
-            val deleted = SqliteImportLog.get(this).deleteCard(uuid)
             metadataCache().clear(uuid)
             runOnUiThread {
                 clearCard()
-                refresh(manual = true, note = "Card forgotten ($deleted log entries deleted).")
+                refresh(manual = true)
             }
         }
     }
@@ -946,12 +984,6 @@ class MainActivity : ComponentActivity() {
         } else {
             quitNow()
         }
-    }
-
-    /** „Done": zavře výsledek a vrátí se na úvodní stránku (aktuální stav karty), appku neukončuje; ukončí ji až Quit v menu. */
-    private fun doneToStart(dismiss: () -> Unit) {
-        if (ImportState.progress?.result?.isPhone != true) Toast.makeText(this, "Safe to remove the card.", Toast.LENGTH_SHORT).show()
-        dismiss()
     }
 
     private fun quitNow() {
@@ -1228,6 +1260,7 @@ class MainActivity : ComponentActivity() {
     private fun startPhoneImport(plan: PhonePlan) {
         if (ImportState.progress?.let { !it.finished } == true) return
         Session.importingPhone = true
+        Session.lastPhonePlan = plan
         ImportState.job = ImportJob(
             PhoneSource.UUID, plan.files, plan.metas,
             startedAt = System.currentTimeMillis(), cardName = PhoneSource.LABEL,
@@ -1246,7 +1279,8 @@ class MainActivity : ComponentActivity() {
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, onlyDays = activeDays(prep),
-            repeatTest = pendingRepeat, testLimitMinutes = pendingTestMinutes,
+            repeatTest = pendingRepeat,
+            markForPi = !pendingRepeat && getSharedPreferences("settings", MODE_PRIVATE).getBoolean(PREF_CARD_TO_PI, false), testLimitMinutes = pendingTestMinutes,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )
         ImportState.progress = ImportProgress(Phase.PREPARING)

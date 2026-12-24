@@ -77,6 +77,14 @@ data class ReaderInfo(
     /** Aspoň jeden řádek hlásí problém: dlaždice dostane žlutý trojúhelník. */
     val alert get() = rows().any { it.alert }
 
+    /** Jeden řádek na hlavní obrazovku; při problému ([alert]) se místo něj ukáže celá dlaždice. */
+    fun shortLine(): String = listOfNotNull(
+        if (readOk == true) "Reader OK" else "Reader connected",
+        when (link) { "usb3" -> "USB 3"; "usb2" -> "USB 2"; else -> null },
+        if (power == "batt") "on battery" else "charging ($power)",
+        test?.let { "test running" },
+    ).joinToString(" · ")
+
     fun rows(): List<Row> = if (goneMs != null) listOf(linkRow()) else buildList {
         add(linkRow())
         add(Row("Phone power", (if (power == "batt") "On battery" else "External ($power)") + (if (percent >= 0) " · $percent %" else "")))
@@ -136,9 +144,10 @@ data class ReaderInfo(
 /** Žlutá výstražného trojúhelníku; stejná ve světlém i tmavém režimu. */
 private val WarningYellow = Color(0xFFF9A825)
 
-/** Dlaždice s technickým stavem čtečky; obnovuje se po 2 s, klepnutí otevře Reader diagnostics. Bez čtečky se neukáže (kromě chvíle po odpojení). */
+/** Dlaždice s technickým stavem čtečky; obnovuje se po 2 s, klepnutí otevře Reader diagnostics. Bez čtečky se neukáže (kromě chvíle po odpojení).
+ * [compact]: dokud je čtečka v pořádku, stačí jeden řádek. */
 @Composable
-fun ReaderTile(onClick: () -> Unit) {
+fun ReaderTile(compact: Boolean = false, onClick: () -> Unit) {
     val context = LocalContext.current
     val info by produceState<ReaderInfo?>(null) {
         while (true) {
@@ -147,6 +156,13 @@ fun ReaderTile(onClick: () -> Unit) {
         }
     }
     val i = info ?: return
+    if (compact && !i.alert) {
+        TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+            Text(i.shortLine(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Details", style = MaterialTheme.typography.labelLarge)
+        }
+        return
+    }
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -49,7 +49,7 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
 - Podle modelu určí **slug** (`a7c`, `d750`, `x100f`, `d90`, `g9`…). Neznámý model se zeptá jednou a pamatuje si odpověď.
 - **Zkopíruje** soubory z karty do telefonu pod novým názvem.
 - **Přeskočí to, co už uložilo dřív** (i po výměně karty nebo po smazání souborů z inboxu).
-- Umí uložit jen **vybrané dny** podle náhledů (tlačítko **Selected**, viz níže), případně **všechno znovu** (úplný backup).
+- Umí uložit jen **vybrané dny** podle náhledů (tlačítko **Choose days…**, viz níže), případně **všechno znovu** (úplný backup).
 - Ukazuje **průběh, rychlost a odhad zbývajícího času**, **zaplněnost telefonu** (od 80 % oranžově, od 90 % červeně) a po dokončení řekne, že **kartu můžete bezpečně vyjmout**.
 - Vede **log importu** (která karta, odkud, kam, kontrolní součet, stav) a log chyb.
 
@@ -84,7 +84,11 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
  „Done. Safe to remove the card" + počty (copied / skipped / errors)
 ```
 
-Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings, Grant access, Refresh, Save, Stop, Done). **Done** appku nezavírá, jen se vrátí na úvodní stránku (aktuální stav karty); appku ukončí až **Quit** v menu. Panel s kartou je **zelený jen když na kartě nic nového není** (vše už je podle logu uložené), jinak neutrální (a jantarový, když není dost místa). Vedlejší akce jsou v menu vpravo nahoře: Refresh, Log, Errors, Save all again, Forget card, Quit.
+Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings, Grant access, Refresh, Save, Stop, Done). **Done** appku nezavírá, jen se vrátí na úvodní stránku (aktuální stav karty); appku ukončí až **Quit** v menu. Po nedokončeném importu nebo chybě je hlavní **Save the rest**, **Retry** nebo **Try again** a rovnou spustí ukládání (už uložené soubory se přeskočí).
+
+Panel s kartou ukazuje počet a velikost **nových** souborů a kolik jich je na kartě celkem a už uložených. **Zelený je jen když je podle logu uložená celá karta**; když jsou uložené jen zvolené dny, napíše, kolik souborů mimo ně uložených není. Shoda se tu počítá podle názvu a velikosti, otisk obsahu porovná až **Save** (u hotové karty **Check again**). Čtečka je na hlavní obrazovce jeden řádek, celá dlaždice se ukáže až při problému. Přepínač **Back up to Raspberry Pi** zařadí novou dávku rovnou do zálohy; volba se pamatuje, výchozí je vypnuto. Konec importu ohlásí oznámení se zvukem (kanál „Import finished“).
+
+Menu: Refresh, Import from phone…, Verify backup…, Back up to Raspberry Pi…, Delete from inbox…, Logs, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Save all again… a Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává).
 
 **Poznámka ke čtečce:** po výměně karty ve čtečce je potřeba čtečku **odpojit od telefonu a zapojit znovu**. Jinak si Android pamatuje starou kartu (viz [kapitolu 9](#9-věci-které-nás-překvapily)).
 
@@ -113,7 +117,7 @@ Soubor se přeskočí **jen při shodě všech tří věcí**:
 
 Proč tři: falešná shoda by znamenala **ztracenou fotku**, což je mnohem horší než zbytečný duplikát. Plný kontrolní součet celého souboru se počítá při kopírování a ukládá do logu (jako důkaz integrity), ale pro dedup se nepoužívá, protože by znamenal přečíst celou kartu přes USB.
 
-Když chcete znovu zkopírovat všechno (třeba jste smazal dávky): menu → **Save all again**, nebo menu → **Forget card** (smaže log a uložená data té karty a načte ji od začátku).
+Když chcete znovu zkopírovat všechno (třeba jste smazal dávky): menu → **Diagnostics & tools** → **Save all again…**. Log se nikdy nemaže.
 
 ## 6. Technologie a proč právě ty
 
@@ -164,7 +168,7 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `ImportPlanner.kt` | Pro každý soubor spočítá **nový název**. Řeší **dvojice RAW+JPG** (stejný čas), chybějící slug a model. Vrací buď název, nebo důvod, proč soubor nejde importovat. |
 | `RangeFilter.kt` | Filtr souborů podle data pořízení: **ručně zvolené dny**; (starší výběr „posledních X dnů“ umí služba dál, UI ho nenabízí). |
 | `DayGroups.kt` | Rozdělí soubory po **dnech a položkách** (RAW+JPG dvojice = jedna položka) pro výběr s náhledy. Den určuje stejné pravidlo jako import. |
-| `DayPickerUi.kt` | Okno výběru dnů (**Selected**) s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
+| `DayPickerUi.kt` | Okno výběru dnů (**Choose days…**) s náhledy po dnech a `ThumbLoader` (miniatury z karty, mezipaměť, omezená paralelita). |
 | `AutoLevels.kt` | Automatické vyvážení jasu náhledů (vyrovnání histogramu jasu), jen pro zobrazení. |
 | `PowerTrail.kt` | Kruhový záznam napájení telefonu (každé 2 s, posledních 60 s); při první chybě čtení se vypíše do časové osy (`power trail …`). |
 | `SafeFiles.kt` | Zápis diagnostických souborů bez výjimek (plné úložiště neshodí import): připojení řádku, nahrazení souboru najednou, čtení od konce. |
@@ -181,7 +185,7 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `FailureRecord.kt` | Samostatný záznam okolností první chyby čtení (řádek chyby, `power trail`, USB ping, 90 s po chybě); „Clear“ ho nemaže a přikládá se ke kopii diagnostiky. |
 | `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
-**Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **Scope of backup from card/camera** se dvěma tlačítky: **Full** (všechny dny) a **Selected** (výběr dnů). Zvolené tlačítko je zelené se zaškrtnutím; pod nimi je jen celkový počet a velikost vybraných souborů. **Selected** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **Full** ho vrátí na všechny dny. **Selected** zůstane označené i tehdy, když v okně potvrdíš všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
+**Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **What to save** se dvěma tlačítky: **All days** a **Choose days…** (po výběru ukazuje počet dnů). Zvolené tlačítko je zelené se zaškrtnutím. **Choose days…** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **All days** ho vrátí na všechny dny. Ruční výběr zůstane označený i tehdy, když v okně potvrdíš všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
 
 Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
 
@@ -210,7 +214,7 @@ Vytažení čtečky není chyba (má vlastní počet). Mezera v měření nad 2 
 
 **Záznam napájení před chybou.** Každé 2 s se ukládá zdroj nabíjení, proud, napětí baterie, displej, doze a teplota (posledních 60 s, jen v paměti). Při první chybě čtení karty se do časové osy (Reader diagnostics) vypíše shrnutí a všechny vzorky (`power trail …`): je vidět, jestli těsně před resetem linky skočil proud, klesla baterie nebo se změnil zdroj. VBUS napětí na portu appka nezměří.
 
-**Velké náhledy a automatický jas.** Nad mřížkou (v **Selected** i v **Preview** dávky) jsou dva přepínače. **Large** zobrazí náhledy po dvou vedle sebe (půl šířky obrazovky), v lepším rozlišení a celé, bez ořezu. **Auto brightness** vyrovná histogram jasu (`AutoLevels.kt`), takže je poznat, co je na záměrně podexponovaných snímcích. Úprava je jen pro zobrazení (miniatura se bere z vloženého JPEGu, originál ani soubor se nemění), barvy se zachovávají a zesílení je omezené, ať se šum nenafoukne.
+**Velké náhledy a automatický jas.** Nad mřížkou (v **Choose days…** i v **Preview** dávky) jsou dva přepínače. **Large** zobrazí náhledy po dvou vedle sebe (půl šířky obrazovky), v lepším rozlišení a celé, bez ořezu. **Auto brightness** vyrovná histogram jasu (`AutoLevels.kt`), takže je poznat, co je na záměrně podexponovaných snímcích. Úprava je jen pro zobrazení (miniatura se bere z vloženého JPEGu, originál ani soubor se nemění), barvy se zachovávají a zesílení je omezené, ať se šum nenafoukne.
 
 Aby se okno otevíralo rychle i u karty s mnoha dny, ukáže se u každého dne **prvních 6 náhledů** a zbytek dne se rozbalí klepnutím na **…more** vedle data dne (a zase sbalí přes **Show less**). Zaškrtávátko dne přitom platí pro celý den, ne jen pro viditelné náhledy.
 
@@ -358,12 +362,12 @@ kontrolují na nulový začátek (chyba čtení z karty), takový soubor se nač
 Menu → **Logs**: jeden seznam zkopírovaných souborů, chyb a smazaných dávek. Nahoře filtr podle stavu (**All**,
 **Errors**, **Imported**, **Deleted**, s počty), období (**Any time**, **Today**, **7 days**, **30 days**), zdroje
 (karta podle přezdívky nebo telefon, když je jich víc) a hledání v názvu souboru, dávce nebo hlášce. **Copy** zkopíruje
-vybrané záznamy (nejvýš 2000), v seznamu je nejnovějších 200. **Clear all** (seznam se jen skryje, dedup zůstává) a
-**Clear errors** se nabízejí jen bez zúžení obdobím, zdrojem nebo hledáním.
+vybrané záznamy (nejvýš 2000), v seznamu je nejnovějších 200. **Clear all** a
+**Clear errors** záznamy jen skryjí (dedup zůstává) a nabízejí se jen bez zúžení obdobím, zdrojem nebo hledáním.
 
 ## Diagnostika čtečky (Reader diagnostics)
 
-Menu → **Reader diagnostics**: kontrola nastavení, která mohou odpojovat USB čtečku (baterie a nabíjení, úspora energie,
+Menu → **Diagnostics & tools** → **Reader diagnostics**: kontrola nastavení, která mohou odpojovat USB čtečku (baterie a nabíjení, úspora energie,
 teplota, optimalizace baterie pro appku, připojená USB zařízení a jejich proudový odběr, stav svazků karty) a časová osa
 událostí (USB připojeno/odpojeno, stav karty, BAD_REMOVAL, změny baterie, teploty a úspory energie, ztráta karty při
 kopírování) s baterií, teplotou a napájením u každého řádku. Napájení je ve tvaru `pwr=<zdroj> <proud> <napětí>`, např. `pwr=batt -850mA 4.21V` (telefon na baterii, z baterie teče 850 mA) nebo `pwr=AC +1250mA 4.30V` (nabíječka, do baterie teče 1250 mA); `batt` znamená, že čtečka jede z baterie telefonu. Kontrola **USB power** upozorní, když je čtečka připojená a telefon nenabíjí. Systémové údaje o USB portu (`dumpsys usb`) běžná appka nedostane, proto jen zdroj, proud a napětí baterie. Osa se ukládá do `reader-events.log` v datech appky; po 2 MB se otočí (`.1` až `.3`, dohromady asi 8 MB).
@@ -374,7 +378,7 @@ Bez adb pomáhají tři věci: (1) při první chybě čtení se do osy zapíše
 
 **Hlášení chyby**: v oznámení „Bug report captured“ (Vývojářské možnosti → Take bug report) dej Sdílet → LR Import Assistant. Appka hlášení projde ze sdíleného adresu (bez uložení do souboru), výpis zkopíruje do schránky a zobrazí v Reader diagnostics. Výpis je stručný: závěr (USB reset, disk offline, I/O chyby, události svazku s kernel časy), pár prvních a posledních řádků od každého druhu, poslední řádky `io_stats` a stav USB a baterie z `dumpsys`. Stejný řádek se počítá jednou, jeden souhrnný řádek jde i do časové osy (`bug report analysed`). Poslední rozbor zůstává v Reader diagnostics nahoře (řádek „Last bug report“: **Show** = stručný výpis, **Full** = všechny nalezené řádky, nejvýš 500 od každého druhu); nahradí ho až další hlášení, **Clear** ho nemaže. Dřívější výběr z Downloads je odstraněn (poslední verze s ním: tag `v0.2.117`).
 
-**Upozornění na odpojení**: když čtečka nebo karta zmizí při běžícím importu nebo Testovacím importu, appka vydá hlasité upozornění (kanál „Reader disconnected“, zvuk budíku, vibrace; zvuk jde změnit v nastavení kanálu). Mimo import se neupozorňuje, takže úmyslné vytažení čtečky neruší. Zvuk si zvolíš v Reader diagnostics (ozubené kolo → **Sound: Reader disconnected** / **Sound: Card stopped reading**): výběr ze systémových zvuků i vlastních souborů, tichý režim, nebo výchozí; po výběru se zvuk krátce přehraje. Změna zvuku vytvoří nový kanál oznámení a starý smaže.
+**Upozornění na odpojení**: když čtečka nebo karta zmizí při běžícím importu nebo zkoušce Test import, appka vydá hlasité upozornění (kanál „Reader disconnected“, zvuk budíku, vibrace; zvuk jde změnit v nastavení kanálu). Mimo import se neupozorňuje, takže úmyslné vytažení čtečky neruší. Zvuk si zvolíš v Reader diagnostics (ozubené kolo → **Sound: Reader disconnected** / **Sound: Card stopped reading**): výběr ze systémových zvuků i vlastních souborů, tichý režim, nebo výchozí; po výběru se zvuk krátce přehraje. Změna zvuku vytvoří nový kanál oznámení a starý smaže.
 Každých 16 s appka zkusmo přečte 4 KB z náhodného místa největšího souboru na kartě a do osy zapíše, kdy čtení přestalo fungovat a s jakou
 chybou (čtečka může zůstat připojená, ale nereagovat; Android to jinak nehlásí). Při selhání přijde upozornění se zvukem
 **Card stopped reading**: nejdřív pořiď hlášení chyby (Vývojářské možnosti), do dvou minut, a teprve pak čtečku přepoj. Tlačítko **Share** pošle celý výpis dál.

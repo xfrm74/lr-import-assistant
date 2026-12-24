@@ -60,7 +60,7 @@ fun ReaderWarningLine(onClick: () -> Unit) {
 
 @Composable
 private fun produceWarnings(context: android.content.Context) = androidx.compose.runtime.produceState(0) {
-    value = withContext(Dispatchers.IO) { ReaderDiagnostics.checks(context).count { it.warn } }
+    value = withContext(Dispatchers.IO) { ReaderDiagnostics.checks(context).count { it.warn && !it.background } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -1,0 +1,49 @@
+# Kontrola poškozených souborů („File looks damaged“): co jde zjistit
+
+Návrh z 24. 12. 2026, v appce zatím není. Týká se souborů, ke kterým už není originál na porovnání (např. import
+přímo v Lightroomu). U importu přes LRIA je spolehlivější druhé čtení a **Compare with card**.
+
+## Princip
+
+- Kontrolní součet obrazu soubory z foťáků běžně nemají. Výjimka je DNG s tagem `NewRawImageDigest`/`RawImageDigest`
+  (zapisuje ho hlavně software Adobe).
+- **Komprimovaná data** (lossless JPEG, Huffman) se dají projít přísně: kód musí být platný a proud musí skončit přesně
+  na konci bloku. Posunutý nebo cizí blok tuhle synchronizaci většinou rozbije.
+- **Nekomprimovaná data** nemají co porušit: každá hodnota je platná. Zkontrolovat jde jen hlavička, tabulky a délka.
+- Běžné otevření nestačí: dekodéry chyby tiše přejdou.
+
+## Pokus (umělý obrázek 2400 × 1600, 100 poškození od každého druhu)
+
+| Poškození | Běžný dekodér JPEG | Přísná kontrola JPEG (`djpeg -strict`) | Přísná kontrola lossless JPEG |
+|---|---|---|---|
+| 64 KB posunutých o 1024 B | 1 % | 60 % | 97 % |
+| 2 KB posunuté o 1024 B | 2 % | 71 % | 96 % |
+| 1023 B cizích dat | 1 % | 71 % | 97 % |
+| 4 KB nul | 0 % | 100 % | 100 % |
+| 1 převrácený bit | 1 % | 7 % | 37 % |
+| useknutý konec | 100 % | 100 % | 100 % |
+
+Umělá data, ne soubory z foťáků; na skutečných RAW se musí čísla změřit znovu, hlavně falešné poplachy.
+
+## Podle značky (zdroj: LibRaw 0.21, ExifTool, popisy formátů)
+
+| Formát | Jak jsou data uložená | Co jde ověřit |
+|---|---|---|
+| Sony ARW uncompressed | 2 bajty na pixel (`sony` + 32767 → `unpacked_load_raw`) | jen struktura a délka |
+| Sony ARW compressed (ztrátový) | pevné bloky, 1 bajt na pixel | jen struktura a délka |
+| Sony ARW lossless compressed | dlaždice lossless JPEG (`sony_ljpeg_load_raw`) | dobře, přísný průchod dlaždic |
+| Nikon NEF (komprimované) | Huffman; LibRaw hlídá i rozsah hodnot | dobře |
+| Nikon NEF High Efficiency | LibRaw 0.21 nepodporuje | jen struktura |
+| Canon CR2 | lossless JPEG | dobře |
+| Canon CR3 | CRX, dlaždice a roviny s délkami | délky ano, obraz by chtěl celý dekodér CRX |
+| Fujifilm RAF uncompressed / compressed | surové hodnoty / vlastní komprese po blocích | délka / chtělo by celý dekodér |
+| Samsung a iPhone DNG | podle komprese: lossless JPEG, u novějších iPhonů i JPEG XL | lossless JPEG dobře, JPEG XL dekodérem |
+| JPG | Huffman, 8×8 bloky | střední (viz pokus) |
+| HEIC | HEVC | délky a dekódování; neměřeno |
+
+## Návrh
+
+1. Přísná kontrola JPG a lossless JPEG (ARW lossless, CR2, DNG) a NEF Huffman; ostatní jen struktura a délky.
+2. Výsledky: „Looks damaged“, „No damage found“ a „Cannot check image data (uncompressed)“. Nikdy ne „OK“.
+3. Spouštět ručně nad dávkou nebo výběrem z telefonu, nic nemazat ani neblokovat import.
+4. Nejdřív ověřit na skutečných souborech z každého foťáku, že zdravé soubory projdou.

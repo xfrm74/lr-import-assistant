@@ -36,9 +36,6 @@ interface ImportLog {
     /** Otisky už dříve zkopírovaných souborů se stejným novým názvem a velikostí (nezávisle na kartě). */
     fun knownFingerprints(destName: String, size: Long): Set<Long>
     fun record(entry: ImportEntry)
-    /** Smaže všechny záznamy dané karty; vrací jejich počet. Další import je pak bere jako nové. */
-    fun deleteCard(cardUuid: String): Int
-    fun countCard(cardUuid: String): Int
     /** Je už stejná chyba pro tenhle soubor v logu? (aby se neopakovala při každém importu) */
     fun isErrorLogged(cardUuid: String, sourcePath: String, size: Long, message: String?): Boolean
 }
@@ -49,12 +46,6 @@ class MemoryImportLog : ImportLog {
         entries.filter { it.status == ImportStatus.COPIED && it.destName == destName && it.size == size }
             .mapNotNull { it.fingerprint }.toSet()
     override fun record(entry: ImportEntry) { entries += entry }
-    override fun deleteCard(cardUuid: String): Int {
-        val n = entries.count { it.cardUuid == cardUuid }
-        entries.removeAll { it.cardUuid == cardUuid }
-        return n
-    }
-    override fun countCard(cardUuid: String) = entries.count { it.cardUuid == cardUuid }
     override fun isErrorLogged(cardUuid: String, sourcePath: String, size: Long, message: String?) =
         entries.any {
             it.status == ImportStatus.ERROR && it.cardUuid == cardUuid && it.sourcePath == sourcePath &&

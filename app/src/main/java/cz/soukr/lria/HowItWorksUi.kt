@@ -57,7 +57,7 @@ private val sections: List<Pair<String, List<String>>> = listOf(
     ),
     "Logs" to listOf(
         "Menu → Logs lists imported files, errors and deleted batches, with filters. Clear all hides the list but the app still " +
-            "remembers which files it copied, so nothing is imported twice. Clear errors and Clear in Reader diagnostics empty those lists.",
+            "remembers which files it copied, so nothing is imported twice. Clear errors hides errors the same way.",
     ),
 )
 

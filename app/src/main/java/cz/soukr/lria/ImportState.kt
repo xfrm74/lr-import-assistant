@@ -56,13 +56,15 @@ data class ImportResult(
     val markedForPi: Boolean = false,
     /** Rychlost kopírování a kontrolního čtení, viz [ImportSpeed]. */
     val speed: String? = null,
+    /** Výsledek zkoušky (Test import), která nic neukládá; jinak `null`. */
+    val test: TestSummary? = null,
     val finishedAt: Long = System.currentTimeMillis(),
 ) {
     val isPhone: Boolean get() = cardUuid == PhoneSource.UUID
 
     val errors: Int get() = problems + failed
 
-    fun summaryLine(): String = when (outcome) {
+    fun summaryLine(): String = if (test != null) "Test: ${test.text()}" else when (outcome) {
         Outcome.DONE -> "Copied $copied, skipped $duplicates duplicates" + if (errors > 0) ", $errors errors" else ""
         Outcome.STOPPED -> "Stopped: copied $copied of $toCopy"
         Outcome.NO_SPACE -> "Not enough space: need ${Bytes.format(bytesNeeded)}, free ${Bytes.format(bytesFree)}"
@@ -70,6 +72,13 @@ data class ImportResult(
         Outcome.TIMEOUT -> "Stopped by the system: copied $copied of $toCopy"
         Outcome.FAILED -> "Import failed: ${message ?: "unknown error"}"
     }
+}
+
+/** Souhrn zkoušky čtečky; soubory se jen četly a kopie se zahodily. */
+data class TestSummary(val rounds: Int, val files: Int, val bytes: Long, val failed: Int, val different: Int, val badReads: Int) {
+    val ok get() = files > 0 && failed == 0 && different == 0 && badReads == 0
+
+    fun text(): String = "${Fmt.num(files)} files read (${Bytes.format(bytes)}), $failed failed, $different differences, $badReads bad reads"
 }
 
 data class ImportProgress(
@@ -82,6 +91,8 @@ data class ImportProgress(
     /** Kdy začalo samotné kopírování (pro rychlost a odhad zbývajícího času), 0 = ještě ne. */
     val copyStartedAt: Long = 0,
     val result: ImportResult? = null,
+    /** Běží zkouška (Test import), ne ukládání. */
+    val test: Boolean = false,
 ) {
     val finished: Boolean get() = phase == Phase.FINISHED
 }

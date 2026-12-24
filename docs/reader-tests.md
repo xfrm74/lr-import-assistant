@@ -20,7 +20,7 @@ Měň vždy jen to, co pokus říká: stejná karta, port, obal i místo. Mezi p
 | | Pokus | Co se mění proti T1 |
 |---|---|---|
 | **T1** | Klid na baterii | nic, je to srovnávací základ |
-| **T2** | Testovací import na baterii | linka je pořád v provozu |
+| **T2** | Test import na baterii | linka je pořád v provozu |
 | **T3** | Klid na baterii, režim letadlo (i Wi-Fi a Bluetooth vypnout) | bez vysílačů |
 | **T4** | Klid na baterii, USB 2.0 čtečka 14cd:1212 | bez linky USB 3 |
 | **T5** | Klid, čtečka v USB-C hubu s nabíječkou | čtečku napájí hub |

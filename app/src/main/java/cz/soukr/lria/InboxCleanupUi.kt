@@ -140,7 +140,7 @@ fun InboxCleanupSheet(inbox: File, onClose: () -> Unit) {
             text = {
                 Text(
                     "${Fmt.num(pickedFiles)} files · ${Bytes.format(pickedBytes)} will be permanently deleted from the phone. " +
-                        "Make sure they are backed up (Lightroom, Raspberry Pi).\n\n" +
+                        "Make sure they are backed up (Lightroom, Raspberry Pi). Marked for the Pi does not mean already sent: check Syncthing.\n\n" +
                         (if (unsent > 0) "$unsent of them are not marked for the Raspberry Pi backup.\n\n" else "") +
                         "This cannot be undone.",
                 )
