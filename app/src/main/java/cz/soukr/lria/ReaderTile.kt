@@ -3,12 +3,15 @@ package cz.soukr.lria
 import android.content.Context
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
@@ -24,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
@@ -76,9 +81,6 @@ data class ReaderInfo(
 
     /** Aspoň jeden řádek hlásí problém: dlaždice dostane žlutý trojúhelník. */
     val alert get() = rows().any { it.alert }
-
-    /** Čtečka je připojená, ale appka k ní nemá USB přístup. */
-    val needsAccess get() = !hasAccess && goneMs == null
 
     /** Jeden řádek na hlavní obrazovku; při problému ([alert]) se místo něj ukáže celá dlaždice. */
     fun shortLine(): String = listOfNotNull(
@@ -147,9 +149,28 @@ data class ReaderInfo(
 /** Žlutá výstražného trojúhelníku; stejná ve světlém i tmavém režimu. */
 private val WarningYellow = Color(0xFFF9A825)
 
+/** USB přístup k čtečce: zelený otevřený zámek = povolený, červený zavřený = nepovolený (klepnutím se o něj požádá).
+ * Po odpojené čtečce se neukazuje nic. Import na něm nezávisí, slouží diagnostice. */
 @Composable
-private fun AllowReaderButton(context: Context) {
-    TextButton(onClick = { UsbPing.requestIfNeeded(context, force = true) }) { Text("Allow reader access") }
+private fun AccessLock(info: ReaderInfo, context: Context) {
+    if (info.goneMs != null) return
+    val allowed = info.hasAccess
+    val color = when {
+        !allowed -> MaterialTheme.colorScheme.error
+        isSystemInDarkTheme() -> Color(0xFF81C784)
+        else -> Color(0xFF2E7D32)
+    }
+    val tap = if (allowed) Modifier else Modifier.clickable(onClickLabel = "Allow reader access", role = Role.Button) {
+        UsbPing.requestIfNeeded(context, force = true)
+    }
+    Column(
+        tap.sizeIn(minWidth = 96.dp, minHeight = 48.dp).padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(if (allowed) R.drawable.ic_lock_open else R.drawable.ic_lock_closed), contentDescription = null, Modifier.size(24.dp), tint = color)
+        Text(if (allowed) "Access allowed" else "Access blocked", style = MaterialTheme.typography.labelSmall, color = color)
+    }
 }
 
 /** Dlaždice s technickým stavem čtečky; obnovuje se po 2 s, klepnutí otevře Reader diagnostics. Bez čtečky se neukáže (kromě chvíle po odpojení).
@@ -165,13 +186,12 @@ fun ReaderTile(compact: Boolean = false, onClick: () -> Unit) {
     }
     val i = info ?: return
     if (compact && !i.alert) {
-        Column {
-            TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onClick, modifier = Modifier.weight(1f)) {
                 Text(i.shortLine(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Details", style = MaterialTheme.typography.labelLarge)
             }
-            // Po odmítnutí systémového dotazu musí jít o přístup požádat znovu přímo z hlavní obrazovky.
-            if (i.needsAccess) AllowReaderButton(context)
+            AccessLock(i, context)
         }
         return
     }
@@ -179,7 +199,8 @@ fun ReaderTile(compact: Boolean = false, onClick: () -> Unit) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (i.alert) Icon(Icons.Default.Warning, contentDescription = "Reader problem", modifier = Modifier.size(24.dp), tint = WarningYellow)
-                Text(i.name, style = MaterialTheme.typography.titleSmall)
+                Text(i.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                AccessLock(i, context)
             }
             i.rows().forEach { r ->
                 val color = if (r.alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
@@ -188,7 +209,6 @@ fun ReaderTile(compact: Boolean = false, onClick: () -> Unit) {
                     Text(r.value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = color)
                 }
             }
-            if (i.needsAccess) AllowReaderButton(context)
         }
     }
 }

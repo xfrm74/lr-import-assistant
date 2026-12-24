@@ -23,12 +23,6 @@ class ReaderInfoTest {
         assertEquals("Reader connected · charging (AC)", info.copy(readOk = null, link = null, power = "AC").shortLine())
     }
 
-    @Test fun accessIsAskedOnlyForAConnectedReaderWithoutIt() {
-        assertFalse(info.needsAccess)
-        assertTrue(info.copy(hasAccess = false).needsAccess)
-        assertFalse(info.copy(hasAccess = false, goneMs = 1_000).needsAccess)
-    }
-
     @Test fun missingValuesAreNotInvented() {
         val i = info.copy(link = null, percent = -1, currentMa = null, voltageMv = -1, attachedMs = null, readOk = null, power = "wireless")
         assertEquals("unknown", i.value("USB link"))
