@@ -135,6 +135,8 @@ The reader still answered `GET_STATUS` in 0 ms. This capture differs in timing: 
 A later plug-in the same morning, again logo up (10:36:45, 30 min copy/verify, 1 343 files, 86 GB, battery 53 to 47 %, power saving off):
 no `EIO`, but **2 reads returned wrong data with a successful status** (10:55:13 and 10:57:12), each showing data that belongs 3072 or
 2048 bytes further in the same file. Silent corruption therefore also occurs with power saving off.
+Another logo-up plug-in at 11:52 (30 min, 1 307 files, 83 GB, battery 39 to 33 %) again had no `EIO` but 2 wrong reads
+(shifted by 1024 and 2048 bytes).
 
 ## Control on a Galaxy Tab S10 Ultra, on battery (24 December)
 SM-X920, SoC Mediatek MT6989, Android 17 / One UI 9.0, security patch 2026-11-05, kernel 6.1.162-android14-11-abX920XXSBEZK3.

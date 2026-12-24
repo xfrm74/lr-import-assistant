@@ -66,3 +66,4 @@ strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatí
 | 2 | B (logem dolů) | 24. 12. | čisto po celých 30 min |
 | 3 | A (logem nahoru) | 24. 12. 10:36:45 | bez výpadku po 30 min (1 343 souborů, 86 GB), ale **2 vadná čtení** (10:55:13 a 10:57:12), baterie 53 → 47 % |
 | 4 | B (logem dolů) | 24. 12. | čisto, 0 bad reads |
+| 5 | A (logem nahoru) | 24. 12. 11:52:19 | bez výpadku po 30 min (1 307 souborů, 83 GB), **2 vadná čtení** (11:58:28 posun 1024 B, 12:10:33 posun 2048 B), baterie 39 → 33 % |
