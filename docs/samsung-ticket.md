@@ -132,6 +132,10 @@ The reader still answered `GET_STATUS` in 0 ms. This capture differs in timing: 
     [3749.170] I/O error, dev sdf, sector 54356704 op 0x0:(READ)
     [3749.564] sd 1:0:0:0: [sdf] tag#0 ASC=0x28 ASCQ=0x0   then "device offline or changed"
 
+A later plug-in the same morning, again logo up (10:36:45, 30 min copy/verify, 1 343 files, 86 GB, battery 53 to 47 %, power saving off):
+no `EIO`, but **2 reads returned wrong data with a successful status** (10:55:13 and 10:57:12), each showing data that belongs 3072 or
+2048 bytes further in the same file. Silent corruption therefore also occurs with power saving off.
+
 ## Control on a Galaxy Tab S10 Ultra, on battery (24 December)
 SM-X920, SoC Mediatek MT6989, Android 17 / One UI 9.0, security patch 2026-11-05, kernel 6.1.162-android14-11-abX920XXSBEZK3.
 Same Lexar reader and card on USB 3, tablet on battery (99 to 91 %), power saving off, same test app: 64 min of copy/verify,
