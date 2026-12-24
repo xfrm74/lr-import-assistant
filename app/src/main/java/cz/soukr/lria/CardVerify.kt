@@ -55,12 +55,18 @@ object CardVerify {
         return crc.value
     }
 
-    private fun agree(source: FileSource, at: Long, first: ByteArray, second: ByteArray, report: (String) -> Unit): ByteArray {
+    /** Přesune proud na [at]; na kartě je to posun bez čtení. */
+    internal fun skipTo(s: java.io.InputStream, at: Long) {
+        var left = at
+        while (left > 0) left -= s.skip(left).also { if (it <= 0) throw IOException("cannot seek in the file") }
+    }
+
+    /** Čte úsek znovu, dokud se dvě čtení neshodnou, a vrátí shodný obsah. */
+    internal fun agree(source: FileSource, at: Long, first: ByteArray, second: ByteArray, report: (String) -> Unit): ByteArray {
         val reads = mutableListOf(first, second)
         while (reads.size < MAX_READS) {
             val next = source.openStream().use { s ->
-                var left = at
-                while (left > 0) left -= s.skip(left).also { if (it <= 0) throw IOException("cannot seek in the file") }
+                skipTo(s, at)
                 s.readNBytes(first.size)
             }
             val match = reads.firstOrNull { it.contentEquals(next) }

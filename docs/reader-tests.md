@@ -20,7 +20,7 @@ Měň vždy jen to, co pokus říká: stejná karta, port, obal i místo. Mezi p
 | | Pokus | Co se mění proti T1 |
 |---|---|---|
 | **T1** | Klid na baterii | nic, je to srovnávací základ |
-| **T2** | Test import na baterii | linka je pořád v provozu |
+| **T2** | Test import (Read only, ne s pauzami) na baterii | linka je pořád v provozu |
 | **T3** | Klid na baterii, režim letadlo (i Wi-Fi a Bluetooth vypnout) | bez vysílačů |
 | **T4** | Klid na baterii, USB 2.0 čtečka 14cd:1212 | bez linky USB 3 |
 | **T5** | Klid, čtečka v USB-C hubu s nabíječkou | čtečku napájí hub |
@@ -50,7 +50,7 @@ Dosud byla čtečka podle uživatele nejspíš vždy zapojená stejně, logem a 
 strany. Pokusy s opačnou polohou (B, logem dolů) jsou v tabulce níže.
 
 1. A = logo a LED nahoru, B = logo a LED dolů. Telefon nad 50 %, na baterii, celou dobu ve stejném teple.
-2. Střídej A, B, A, B… celkem 10 zapojení. Po každém potvrď přístup a spusť Test import na 15 minut (**30 minutes** a po 15 minutách Stop;
+2. Střídej A, B, A, B… celkem 10 zapojení. Po každém potvrď přístup a spusť Test import → Read only na 15 minut (**30 min** a po 15 minutách Stop;
    5 minut nestačí, v prvním pokusu přišla chyba až po 10 min 31 s).
 3. Zapiš stranu, čas zapojení a výsledek (chyba / vadné čtení / čisto). Po chybě čtečku jen přepoj na další stranu.
 

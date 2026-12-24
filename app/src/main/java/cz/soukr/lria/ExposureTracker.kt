@@ -56,7 +56,7 @@ object ExposureTracker {
         val reader = UsbPing.massStorage(ctx.getSystemService(UsbManager::class.java))
             .joinToString("+") { "%04x:%04x".format(Locale.ROOT, it.vendorId, it.productId) + UsbPing.link(ctx, it)?.let { l -> "@$l" }.orEmpty() }.ifEmpty { "none" }
         val airplane = Settings.Global.getInt(ctx.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
-        val load = (if (DisconnectAlert.shouldAlert(ImportState.progress)) "import" else "idle") + if (airplane) ", airplane" else ""
+        val load = (ImportState.progress?.takeIf { DisconnectAlert.shouldAlert(it) }?.let { it.scenario?.load ?: "import" } ?: "idle") + if (airplane) ", airplane" else ""
         return Conditions(UsbPower.source(ReaderDiagnostics.snapshot(ctx).plugged), reader, load, ReaderTest.active(ctx)?.id ?: "-")
     }
 

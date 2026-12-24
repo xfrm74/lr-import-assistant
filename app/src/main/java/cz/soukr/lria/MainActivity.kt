@@ -2,6 +2,7 @@ package cz.soukr.lria
 
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import android.Manifest
 import android.content.Intent
@@ -59,6 +60,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -122,7 +124,7 @@ class MainActivity : ComponentActivity() {
     private val slugStore by lazy { SlugStore(PrefsStore(this)) }
 
     private var pendingForce = false
-    private var pendingRepeat = false
+    private var pendingTest: TestScenario? = null
     private var pendingTestMinutes = 0
 
     private val askNotifications =
@@ -651,7 +653,8 @@ class MainActivity : ComponentActivity() {
     private fun ImportingBody(p: ImportProgress, space: StorageSpace) {
         when {
             p.waiting -> CardLost(p)
-            p.test -> Hero(Icons.Default.Refresh, "Test import", "Nothing is saved to the phone.") {
+            p.breakUntil > 0 -> TestBreak(p)
+            p.test -> Hero(Icons.Default.Refresh, "Test import: ${p.scenario?.title}", "Nothing is saved to the phone.") {
                 Text("File ${Fmt.num(p.done)} of ${Fmt.num(p.total)} in this round", style = MaterialTheme.typography.titleMedium)
                 ThickProgress(if (p.total > 0) p.done.toFloat() / p.total else null, "Test round progress")
                 Text(
@@ -688,6 +691,19 @@ class MainActivity : ComponentActivity() {
                     ThickProgress(p.done.toFloat() / p.total, "Checking duplicates")
                 } else ThickProgress(null, "Preparing")
             }
+        }
+    }
+
+    /** Pauza mezi dávkami testu. */
+    @Composable
+    private fun TestBreak(p: ImportProgress) {
+        var now by remember { mutableStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(p.breakUntil) {
+            while (true) { now = System.currentTimeMillis(); kotlinx.coroutines.delay(1_000) }
+        }
+        Hero(Icons.Default.Refresh, "Break, the card is resting", "Keep the reader plugged in. Nothing is saved to the phone.") {
+            Text("Reading continues in ${Fmt.duration(((p.breakUntil - now) / 1000).coerceAtLeast(0))}.", style = MaterialTheme.typography.bodyLarge)
+            Text("${Bytes.format(p.bytesDone)} read so far", style = MaterialTheme.typography.bodyMedium)
         }
     }
 
@@ -741,9 +757,9 @@ class MainActivity : ComponentActivity() {
         r.test?.let { t ->
             Hero(
                 if (t.ok) Icons.Default.Check else Icons.Default.Warning,
-                if (t.ok) "Test finished without errors" else if (t.files == 0 && t.failed == 0) "Test stopped" else "Test found problems",
+                if (t.ok) "Test finished without errors" else if (t.empty) "Test stopped" else "Test found problems",
                 "${t.text()}.\nNothing was saved to the phone and nothing was written to the card. Details are in Reader diagnostics.",
-                if (t.ok) Tone.Success else if (t.files == 0 && t.failed == 0) Tone.Info else Tone.Warning,
+                if (t.ok) Tone.Success else if (t.empty) Tone.Info else Tone.Warning,
             )
             return
         }
@@ -980,22 +996,37 @@ class MainActivity : ComponentActivity() {
     /** Volba časového limitu zkoušky; volba hned zkoušku spustí. */
     @Composable
     private fun RepeatTestDialog() {
+        var scenario by remember { mutableStateOf(TestScenario.READ_ONLY) }
         AlertDialog(
             onDismissRequest = { Session.repeatTestDialog = false },
             title = { Text("Test import") },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        "Reads the card over and over like a real import, checks every file twice and deletes the copies. " +
-                            "Nothing is saved to the inbox. Stop it any time, or choose how long it runs:",
+                        "Reads the card over and over and checks every file. Nothing is saved to the inbox and nothing is written to the card.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    listOf(30 to "30 minutes", 60 to "1 hour", 120 to "2 hours", 240 to "4 hours", 0 to "Until I stop it").forEach { (min, label) ->
-                        TextButton(onClick = {
-                            Session.repeatTestDialog = false
-                            pendingTestMinutes = min
-                            onSaveClicked(force = true, repeat = true)
-                        }) { Text(label) }
+                    TestScenario.entries.forEach { t ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(selected = scenario == t, role = Role.RadioButton) { scenario = t }.padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            RadioButton(selected = scenario == t, onClick = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(t.title, style = MaterialTheme.typography.titleSmall)
+                                Text(t.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    Text("How long? You can stop it any time.", style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        scenario.minutes.forEach { min ->
+                            OutlinedButton(onClick = {
+                                Session.repeatTestDialog = false
+                                pendingTestMinutes = min
+                                onSaveClicked(force = true, test = scenario)
+                            }) { Text(when { min == 0 -> "Until I stop it"; min < 60 -> "$min min"; else -> "${min / 60} h" }) }
+                        }
                     }
                 }
             },
@@ -1250,9 +1281,9 @@ class MainActivity : ComponentActivity() {
 
     // ---------------------------------------------------------------- uložení
 
-    private fun onSaveClicked(force: Boolean, repeat: Boolean = false) {
+    private fun onSaveClicked(force: Boolean, test: TestScenario? = null) {
         pendingForce = force
-        pendingRepeat = repeat
+        pendingTest = test
         val prep = prepared ?: return
         // Karta mohla mezitím zmizet (vyjmutá, čtečka ztratila spojení) a v paměti zůstala stará příprava.
         busy = Busy("Checking the card…")
@@ -1349,8 +1380,8 @@ class MainActivity : ComponentActivity() {
         ImportState.job = ImportJob(
             prep.cardUuid, prep.scan.files, prep.metas,
             startedAt = System.currentTimeMillis(), force = pendingForce, onlyDays = activeDays(prep),
-            repeatTest = pendingRepeat,
-            markForPi = !pendingRepeat && getSharedPreferences("settings", MODE_PRIVATE).getBoolean(PREF_CARD_TO_PI, false), testLimitMinutes = pendingTestMinutes,
+            test = pendingTest,
+            markForPi = pendingTest == null && getSharedPreferences("settings", MODE_PRIVATE).getBoolean(PREF_CARD_TO_PI, false), testLimitMinutes = pendingTestMinutes,
             ignored = prep.scan.ignored.size, ignoredKinds = prep.scan.ignoredKinds,
             cardName = VolumeFinder.removable(this).firstOrNull { it.uuid == prep.cardUuid }?.volume?.getDescription(this),
         )

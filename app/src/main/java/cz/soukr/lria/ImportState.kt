@@ -21,8 +21,8 @@ class ImportJob(
     val cardName: String? = null,
     /** Po zkopírování zapsat novou dávku do výběru pro zálohu na Raspberry Pi (`.stignore`). */
     val markForPi: Boolean = false,
-    /** Zkouška: kopírovat z karty dokola do dočasné složky, dokud se nezastaví; do inboxu ani do logu nic. */
-    val repeatTest: Boolean = false,
+    /** Zkouška: číst kartu dokola podle scénáře, dokud se nezastaví; do inboxu ani do logu nic. `null` = import. */
+    val test: TestScenario? = null,
     /** Časový limit zkoušky v minutách; 0 = bez limitu. */
     val testLimitMinutes: Int = 0,
     /** Kolik souborů na kartě appka neumí uložit a jakého jsou druhu (viz [CardScan.ignored]). */
@@ -73,7 +73,7 @@ data class ImportResult(
 ) {
     /** Je tu něco, co má uživatel vidět? Takový výsledek se po odpojení čtečky sám neodloží. */
     val needsAttention: Boolean
-        get() = if (test != null) !test.ok && test.files + test.failed > 0
+        get() = if (test != null) !test.ok && !test.empty
         else outcome !in setOf(Outcome.DONE, Outcome.STOPPED) || errors > 0 || badReads > 0 || ignored > 0 || piProblem != null
 
     val isPhone: Boolean get() = cardUuid == PhoneSource.UUID
@@ -94,11 +94,22 @@ data class ImportResult(
 data class TestSummary(val rounds: Int, val files: Int, val bytes: Long, val failed: Int, val different: Int, val badReads: Int,
     /** Kolikrát karta vypadla a zase se vrátila. */
     val losses: Int = 0,
+    val scenario: TestScenario = TestScenario.READ_ONLY,
+    /** Všechny výpadky podle toho, kdy přišly; i ty, po kterých se karta nevrátila. */
+    val lossTimes: List<LossTime> = emptyList(),
 ) {
-    val ok get() = files > 0 && failed == 0 && different == 0 && badReads == 0 && losses == 0
+    private fun count(t: LossTime) = lossTimes.count { it == t }
 
-    fun text(): String = "${Fmt.num(files)} files read (${Bytes.format(bytes)}), $failed failed, $different differences, $badReads bad reads" +
-        if (losses > 0) ", card lost and recovered $losses×" else ""
+    /** Test se zastavil dřív, než se cokoli zjistilo. */
+    val empty get() = files == 0 && failed == 0 && lossTimes.isEmpty()
+
+    val ok get() = files > 0 && failed == 0 && different == 0 && badReads == 0 && losses == 0 && lossTimes.isEmpty()
+
+    fun text(): String = "${scenario.title}: ${Fmt.num(files)} files read (${Bytes.format(bytes)}), $failed failed, $different differences, $badReads bad reads" +
+        (if (losses > 0) ", card lost and recovered $losses×" else "") +
+        if (scenario == TestScenario.WITH_BREAKS && lossTimes.isNotEmpty())
+            ". Dropouts: ${count(LossTime.READING)} while reading, ${count(LossTime.IN_BREAK)} during a break, ${count(LossTime.AFTER_BREAK)} right after a break"
+        else ""
 }
 
 data class ImportProgress(
@@ -112,7 +123,9 @@ data class ImportProgress(
     val copyStartedAt: Long = 0,
     val result: ImportResult? = null,
     /** Běží zkouška (Test import), ne ukládání. */
-    val test: Boolean = false,
+    val scenario: TestScenario? = null,
+    /** Pauza mezi dávkami testu trvá do tohoto času; 0 = nečeká se. */
+    val breakUntil: Long = 0,
     /** Karta vypadla a import čeká na její návrat do tohoto času; 0 = nečeká. */
     val waitUntil: Long = 0,
     /** Kolik souborů už je v tomto importu bezpečně zkopírovaných. */
@@ -120,6 +133,7 @@ data class ImportProgress(
     /** Co při čekání na kartu dělá appka, nebo má udělat uživatel. */
     val advice: RecoveryAdvice = RecoveryAdvice.REPLUG,
 ) {
+    val test: Boolean get() = scenario != null
     val waiting: Boolean get() = waitUntil > 0
     val finished: Boolean get() = phase == Phase.FINISHED
 }

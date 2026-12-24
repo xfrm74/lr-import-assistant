@@ -78,9 +78,9 @@ class ImportService : Service() {
             metas = job.files.indices.associate { files[it] to job.metas.getValue(job.files[it]) }
         }
         val allPlanned = ImportPlanner.plan(files, store::slugFor) { metas.getValue(it) }
-        if (job.repeatTest) {
+        if (job.test != null) {
             val testCutoff = RangeFilter.cutoff(job.sinceDays)
-            repeatTest(job, allPlanned.filter { RangeFilter.keep(job.onlyDays, testCutoff, it.capturedAt) })
+            repeatTest(job, job.test, allPlanned.filter { RangeFilter.keep(job.onlyDays, testCutoff, it.capturedAt) })
             return
         }
         // Jen zvolený rozsah dnů; ostatní soubory se nechají na kartě a nehlásí se jako chyby.
@@ -207,12 +207,11 @@ class ImportService : Service() {
     }
 
     /**
-     * Zkouška importu: stejné čtení, kopírování i kontrola jako při ukládání, ale pořád dokola, dokud se nezastaví.
-     * Každá kopie se po kontrole hned smaže, do inboxu ani logu se nic nezapíše. Od druhého kola se obsah
-     * porovnává s prvním, takže se pozná, jestli po výpadku čtečky nepřišla jiná data. Slouží k ověření,
-     * že čtečka vydrží dlouhé čtení.
+     * Zkouška importu: čte kartu pořád dokola podle scénáře ([TestScenario]), dokud se nezastaví. Do inboxu ani logu se
+     * nic nezapíše; [TestScenario.FULL_COPY] navíc každý soubor zkopíruje jako při ukládání a hned smaže. Od druhého kola
+     * se obsah porovnává s prvním, takže se pozná, jestli po výpadku čtečky nepřišla jiná data.
      */
-    private fun repeatTest(job: ImportJob, planned: List<PlannedFile>) {
+    private fun repeatTest(job: ImportJob, scenario: TestScenario, planned: List<PlannedFile>) {
         fun note(text: String) = ReaderEvents.log(this, "import test: $text")
         val dir = java.io.File(cacheDir, "import-test")
         val expected = HashMap<String, Long>()
@@ -226,19 +225,52 @@ class ImportService : Service() {
         var consecutive = 0
         val total = ImportSpeed()
         var current = ImportSpeed()
+        val lossTimes = mutableListOf<LossTime>()
+        val breaks = if (scenario == TestScenario.WITH_BREAKS) BreakPlan() else null
+        val reader = if (scenario == TestScenario.FULL_COPY) null else ReadTwice()
         val deadline = if (job.testLimitMinutes > 0) started + job.testLimitMinutes * 60_000L else Long.MAX_VALUE
+        fun result() = TestSummary(round, copied, bytes, failed, different, mismatches, losses, scenario, lossTimes.toList())
         fun end(outcome: Outcome) = publish(ImportProgress(
             Phase.FINISHED, result = ImportResult(
                 outcome, null, copied, 0, 0, failed, copied + failed,
-                cardUuid = job.cardUuid, cardName = job.cardName,
-                test = TestSummary(round, copied, bytes, failed, different, mismatches, losses),
+                cardUuid = job.cardUuid, cardName = job.cardName, test = result(),
             ),
         ))
         fun over() = ImportState.stopRequested || ImportState.cancelRequested || cardGone || consecutive >= TEST_MAX_FAILURES ||
             System.currentTimeMillis() >= deadline
-        fun summary() = "round $round, $copied files, ${bytes / (1024 * 1024)} MB, $failed failed, $different differences, " +
-            "$mismatches bad reads, card lost and recovered $losses×, " + total.describe()
-        note("started, ${planned.size} files per round" +
+        fun summary() = "round $round, ${result().text()}, " + total.describe()
+        val timing = { size: Long, first: Long, second: Long? ->
+            total.add(size, first, second)
+            current.add(size, first, second)
+        }
+
+        /** Jeden soubor podle scénáře; vrací CRC, nebo vyhodí výjimku s důvodem. */
+        fun testFile(p: PlannedFile, recover: () -> Boolean): Long {
+            var counted = 0L
+            fun count(n: Long) { counted += n; bytes += n }
+            if (reader != null) return try {
+                ReadTwice.withRetries(rounds = WAIT_ROUNDS, recover = recover) {
+                    bytes -= counted   // nedokončený pokus se nepočítá
+                    counted = 0
+                    reader.crc(p.source.source, p.source.size, { ImportState.cancelRequested }, { mismatch("${p.source.relativePath}: $it") }, ::count)
+                        .also { timing(p.source.size, reader.firstMillis, reader.secondMillis) }
+                }
+            } catch (e: Exception) {
+                bytes -= counted
+                throw e
+            }
+            dir.deleteRecursively()
+            val log = MemoryImportLog()
+            val importer = Importer(dir, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = timing)
+            var candidate = importer.analyze(p)
+            var waits = 0
+            while (candidate.ioFailure && waits++ < WAIT_ROUNDS && recover()) candidate = importer.analyze(p)
+            val res = importer.copy(job.cardUuid, "batch", candidate, { ImportState.cancelRequested }, { recover() }, ::count)
+            if (res is ImportOutcome.Failed) throw java.io.IOException(res.reason)
+            return log.entries.last().crc ?: 0
+        }
+
+        note("started, ${scenario.title}, ${planned.size} files per round" +
             if (job.testLimitMinutes > 0) ", limit ${job.testLimitMinutes} min" else ", no time limit")
         try {
             while (!over()) {
@@ -247,35 +279,39 @@ class ImportService : Service() {
                 current = ImportSpeed()
                 for ((i, p) in planned.withIndex()) {
                     if (over()) break
-                    dir.deleteRecursively()
-                    val log = MemoryImportLog()
-                    val importer = Importer(dir, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = { size, copy, check ->
-                        total.add(size, copy, check)
-                        current.add(size, copy, check)
-                    })
+                    fun lost(time: LossTime): Boolean {
+                        if (cardGone) return false
+                        lossTimes += time
+                        val c = Candidate(p, null, false, null)
+                        val rest = planned.drop(i).map { Candidate(it, null, false, null) }
+                        return awaitCard(job.cardUuid, c, rest, i + 1, planned.size, bytes, 0, started, stage = "test of", scenario = scenario)
+                    }
+                    if (breaks != null && breaks.due(bytes)) {
+                        val held = testBreak(job.cardUuid, minOf(System.currentTimeMillis() + breaks.pauseMs, deadline)) { until ->
+                            ImportProgress(Phase.COPYING, i + 1, planned.size, bytesDone = bytes, copyStartedAt = started, scenario = scenario, breakUntil = until)
+                        }
+                        if (!held) { note("the card was lost during a break"); lost(LossTime.IN_BREAK) }
+                        breaks.ended(System.currentTimeMillis(), bytes)
+                        if (over()) break
+                    }
                     publish(ImportProgress(
                         Phase.COPYING, i + 1, planned.size, bytesDone = bytes, current = "Round $round · ${p.source.name}",
-                        copyStartedAt = started, test = true,
+                        copyStartedAt = started, scenario = scenario,
                     ))
-                    var candidate = importer.analyze(p)
-                    // Výpadek test neukončí: zkusí se stejná oprava jako při importu a výpadek se započítá.
-                    val rest = planned.drop(i).map { Candidate(it, null, false, null) }
-                    val recover = { awaitCard(job.cardUuid, candidate, rest, i + 1, planned.size, bytes, 0, started, stage = "test of", test = true) }
-                    var waits = 0
-                    while (candidate.ioFailure && waits++ < WAIT_ROUNDS && recover()) candidate = importer.analyze(p)
-                    val res = importer.copy(job.cardUuid, "batch", candidate, cancelled = { ImportState.cancelRequested }, recover = { recover() }) { n ->
-                        if (n > 0) bytes += n
-                    }
-                    if (res == ImportOutcome.Copied) {
+                    val fileFrom = System.currentTimeMillis()
+                    try {
+                        // Výpadek test neukončí: zkusí se stejná oprava jako při importu a výpadek se započítá.
+                        val crc = testFile(p) { lost(breaks?.lossTime(fileFrom) ?: LossTime.READING) }
                         copied++
                         consecutive = 0
-                        val crc = log.entries.last().crc ?: 0
                         val first = expected.getOrPut(p.source.relativePath) { crc }
                         if (first != crc) { different++; note("DIFFERENT data in ${p.source.relativePath}, round $round") }
-                    } else if (res is ImportOutcome.Failed) {
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
                         failed++
                         consecutive++
-                        note("FAILED ${p.source.relativePath}: ${res.reason}")
+                        note("FAILED ${p.source.relativePath}: ${CardProbe.causeChain(e)}")
                     }
                     if (System.currentTimeMillis() - reported >= 5 * 60_000L) {
                         reported = System.currentTimeMillis()
@@ -299,6 +335,21 @@ class ImportService : Service() {
         end(if (cardGone || consecutive >= TEST_MAX_FAILURES) Outcome.CARD_PROBLEM else Outcome.STOPPED)
     }
 
+    /**
+     * Pauza testu: test z karty nečte, jen zkušební čtení ([CardProbe]) dál jednou za čas přečte 4 KB. Vrací `false`,
+     * když karta v pauze vypadla; [ImportState.stopRequested] a zrušení pauzu ukončí.
+     */
+    private fun testBreak(uuid: String, until: Long, progress: (Long) -> ImportProgress): Boolean {
+        val from = android.os.SystemClock.elapsedRealtime()
+        publish(progress(until))
+        while (System.currentTimeMillis() < until && !ImportState.stopRequested && !ImportState.cancelRequested) {
+            if (VolumeFinder.removable(this).none { it.uuid == uuid }) return false
+            if (CardProbe.last?.let { !it.ok && it.at >= from } == true) return false
+            Thread.sleep(1_000)
+        }
+        return true
+    }
+
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
     private var cardGone = false
 
@@ -313,7 +364,7 @@ class ImportService : Service() {
      */
     private fun awaitCard(
         uuid: String, c: Candidate, unread: List<Candidate>, index: Int, total: Int, bytesDone: Long, bytesTotal: Long, startedAt: Long,
-        phase: Phase = Phase.COPYING, stage: String = "copy", test: Boolean = false,
+        phase: Phase = Phase.COPYING, stage: String = "copy", scenario: TestScenario? = null,
     ): Boolean {
         if (cardGone) return false
         FailureRecord.begin(this)
@@ -327,7 +378,7 @@ class ImportService : Service() {
                 if (ImportState.cancelRequested || ImportState.stopRequested) return false
                 publish(ImportProgress(
                     phase, index, total, bytesDone, bytesTotal, c.planned.source.name, startedAt,
-                    waitUntil = deadline, copied = copiedSoFar, advice = advice, test = test,
+                    waitUntil = deadline, copied = copiedSoFar, advice = advice, scenario = scenario,
                 ))
                 val readable = CardCheck.readable(unread.map { it.planned.source.source to it.planned.source.size })
                 if (readable) {
@@ -363,7 +414,7 @@ class ImportService : Service() {
     private fun publish(p: ImportProgress) {
         ImportState.progress = p
         if (!p.finished) {
-            val text = if (p.waiting) when (p.advice) {
+            val text = if (p.breakUntil > 0) "Test import: a break, the card is resting. Do not unplug the reader." else if (p.waiting) when (p.advice) {
                 RecoveryAdvice.RECONNECTING -> "Card lost, reconnecting the reader…"
                 RecoveryAdvice.UNLOCK -> "Paused, card lost. Unlock the phone."
                 RecoveryAdvice.ALLOW_ACCESS -> "Paused, card lost. Allow access to the reader or replug it."

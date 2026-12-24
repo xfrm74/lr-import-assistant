@@ -386,6 +386,13 @@ Bez adb pomáhají tři věci: (1) při první chybě čtení se do osy zapíše
 
 **Hlášení chyby**: v oznámení „Bug report captured“ (Vývojářské možnosti → Take bug report) dej Sdílet → LR Import Assistant. Appka hlášení projde ze sdíleného adresu (bez uložení do souboru), výpis zkopíruje do schránky a zobrazí v Reader diagnostics. Výpis je stručný: závěr (USB reset, disk offline, I/O chyby, události svazku s kernel časy), pár prvních a posledních řádků od každého druhu, poslední řádky `io_stats` a stav USB a baterie z `dumpsys`. Stejný řádek se počítá jednou, jeden souhrnný řádek jde i do časové osy (`bug report analysed`). Poslední rozbor zůstává v Reader diagnostics nahoře (řádek „Last bug report“: **Show** = stručný výpis, **Full** = všechny nalezené řádky, nejvýš 500 od každého druhu); nahradí ho až další hlášení, **Clear** ho nemaže. Dřívější výběr z Downloads je odstraněn (poslední verze s ním: tag `v0.2.117`).
 
+**Test import** (menu → **Diagnostics & tools** → **Test import…**): čte kartu pořád dokola a kontroluje každý soubor; do inboxu, logu ani na kartu nic nezapisuje. Scénáře:
+- **Read only** (výchozí): každý soubor se přečte z karty dvakrát a porovná v paměti. Do telefonu se nezapisuje, takže se neopotřebovává jeho úložiště.
+- **Read only with breaks**: totéž, ale po každých 10 GB jsou 2 minuty pauza. Hledá výpadky v klidu a při rozjezdu; výsledek je počítá zvlášť (při čtení / v pauze / do minuty po pauze). V pauze dál běží jen zkušební čtení 4 KB po 16 s.
+- **Full copy**: přesně jako import včetně zápisu do telefonu (zhruba 160 GB za hodinu), proto jen 15 nebo 30 minut.
+
+Testy do verze 0.2.165 byly vždy Full copy; rychlosti a odběr s Read only nejsou přímo srovnatelné. Statistika „Exposure“ je vede zvlášť (`import`, `read test`, `test with breaks`).
+
 **Upozornění na odpojení**: když čtečka nebo karta zmizí při běžícím importu nebo zkoušce Test import, appka vydá hlasité upozornění (kanál „Reader disconnected“, zvuk budíku, vibrace; zvuk jde změnit v nastavení kanálu). Mimo import se neupozorňuje, takže úmyslné vytažení čtečky neruší. Zvuk si zvolíš v Reader diagnostics (ozubené kolo → **Sound: Reader disconnected** / **Sound: Card stopped reading**): výběr ze systémových zvuků i vlastních souborů, tichý režim, nebo výchozí; po výběru se zvuk krátce přehraje. Změna zvuku vytvoří nový kanál oznámení a starý smaže.
 Každých 16 s appka zkusmo přečte 4 KB z náhodného místa největšího souboru na kartě a do osy zapíše, kdy čtení přestalo fungovat a s jakou
 chybou (čtečka může zůstat připojená, ale nereagovat; Android to jinak nehlásí). Když nepomůže automatické přepojení (viz Odolnost proti výpadkům), přijde upozornění se zvukem
