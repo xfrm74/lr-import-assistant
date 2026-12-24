@@ -111,6 +111,12 @@ Then back on **battery** (23:34-23:57, reader re-plugged, power saving on): 22 m
 **no `EIO` and 0 wrong reads**, about half an hour after several failures under the same nominal settings. The fault is intermittent,
 and short comparisons of about 20 minutes cannot separate battery from charger.
 
+## Control on a Galaxy Tab S10 Ultra, on battery (24 December)
+SM-X920, SoC Mediatek MT6989, Android 17 / One UI 9.0, security patch 2026-11-05, kernel 6.1.162-android14-11-abX920XXSBEZK3.
+Same Lexar reader and card on USB 3, tablet on battery (99 to 91 %), power saving off, same test app: 64 min of copy/verify,
+8 rounds, 3 219 files, 205 GB, **0 failed, 0 differences, 0 wrong reads**. The reader was plugged in once only, so this does not
+cover failures that appear shortly after plugging in.
+
 ## Second reader (USB 2.0, no-name): a different failure mode
 Generic USB 2.0 reader, VID:PID 14cd:1212, declares 100 mA, same card, plugged into the same phone. Unlike the Lexar, the **whole device
 disappears from the bus** and enumerates again, usually within 1–2 s. It is an inexpensive no-name reader, so take it as supporting data only.
