@@ -65,3 +65,4 @@ strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatí
 | 1 | A (logem nahoru) | 24. 12. 09:17:51 | chyba po 10 min 31 s (test běžel 8 min, 414 souborů, 26 GB, 0 vadných čtení), USB 3, baterie 63 %, 28,5 °C |
 | 2 | B (logem dolů) | 24. 12. | čisto po celých 30 min |
 | 3 | A (logem nahoru) | 24. 12. 10:36:45 | bez výpadku po 30 min (1 343 souborů, 86 GB), ale **2 vadná čtení** (10:55:13 a 10:57:12), baterie 53 → 47 % |
+| 4 | B (logem dolů) | 24. 12. | čisto, 0 bad reads |
