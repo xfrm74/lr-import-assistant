@@ -138,6 +138,19 @@ no `EIO`, but **2 reads returned wrong data with a successful status** (10:55:13
 Another logo-up plug-in at 11:52 (30 min, 1 307 files, 83 GB, battery 39 to 33 %) again had no `EIO` but 2 wrong reads
 (shifted by 1024 and 2048 bytes).
 
+**USB-C plug turned over** (logo down): two 30 min runs were clean, but the third failed. Plugged in at 12:24:22, copy/verify from 12:24:45,
+link reset at about 12:35:15, **10 min 53 s** after plugging in (464 files, 29 GB, 0 wrong reads; battery 30 %, 30.1 °C, power saving off, USB 3).
+The reader again answered `GET_STATUS` in 0 ms and the volume stayed mounted. Here the hot reset itself failed first:
+
+    [14964.551] usb usb2-port1: hot reset failed, warm reset
+    [14964.551] usb usb2-port1: not enabled, trying warm reset again...
+    [14964.802] usb 2-1: reset SuperSpeed USB device number 2 using xhci-hcd
+    [14964.816] I/O error, dev sdf, sector 4066016 op 0x0:(READ)
+    [14965.229] sd 1:0:0:0: [sdf] tag#0 ASC=0x28 ASCQ=0x0   then "device offline or changed"
+
+Link resets therefore occur in both plug orientations (1 of 3 plug-ins each on that day). Wrong reads were seen only with the logo up
+(2 of 3 plug-ins, against 0 of 3), which is too few to draw a conclusion.
+
 ## Control on a Galaxy Tab S10 Ultra, on battery (24 December)
 SM-X920, SoC Mediatek MT6989, Android 17 / One UI 9.0, security patch 2026-11-05, kernel 6.1.162-android14-11-abX920XXSBEZK3.
 Same Lexar reader and card on USB 3, tablet on battery (99 to 91 %), power saving off, same test app: 64 min of copy/verify,
@@ -183,4 +196,5 @@ disappears from the bus** and enumerates again, usually within 1–2 s. It is an
 - Different host: no error on a MacBook or a Galaxy Tab S10 with the same reader and card (limited testing, not conclusive)
 - Low battery (one clean run from 42 % to 0 %), battery optimisation (app is exempt). Temperature: no correlation seen within 22–33 °C; the one long run at 17–20 °C was clean. Power saving: failures seen both off and on
 - Charging the phone during the test: no failure in 6 h
-- Not yet tried: the USB-C plug turned over (as far as the user recalls, every run so far used the same orientation), powered USB-C hub, other USB 3 reader, the same reader and card in another phone
+- Turning the USB-C plug over: the link reset happens in both orientations
+- Not yet tried: powered USB-C hub, other USB 3 reader, the same reader and card in another phone

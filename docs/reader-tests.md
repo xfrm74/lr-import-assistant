@@ -47,7 +47,7 @@ Možné vysvětlení (neověřené): rozhoduje **jednotlivé zapojení**, třeba
 jiné vodiče, takže vadný kontakt nebo přepínač by mohl zlobit jen v jedné poloze.
 
 Dosud byla čtečka podle uživatele nejspíš vždy zapojená stejně, logem a LED nahoru (A). Výpadky i čisté běhy jsou tedy z téže
-strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatím vyzkoušená není.
+strany. Pokusy s opačnou polohou (B, logem dolů) jsou v tabulce níže.
 
 1. A = logo a LED nahoru, B = logo a LED dolů. Telefon nad 50 %, na baterii, celou dobu ve stejném teple.
 2. Střídej A, B, A, B… celkem 10 zapojení. Po každém potvrď přístup a spusť Test import na 15 minut (**30 minutes** a po 15 minutách Stop;
@@ -67,3 +67,7 @@ strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatí
 | 3 | A (logem nahoru) | 24. 12. 10:36:45 | bez výpadku po 30 min (1 343 souborů, 86 GB), ale **2 vadná čtení** (10:55:13 a 10:57:12), baterie 53 → 47 % |
 | 4 | B (logem dolů) | 24. 12. | čisto, 0 bad reads |
 | 5 | A (logem nahoru) | 24. 12. 11:52:19 | bez výpadku po 30 min (1 307 souborů, 83 GB), **2 vadná čtení** (11:58:28 posun 1024 B, 12:10:33 posun 2048 B), baterie 39 → 33 % |
+| 6 | B (logem dolů) | 24. 12. 12:24:22 | **výpadek (`EIO`)** po asi 10 min 53 s (test běžel 10 min, 464 souborů, 29 GB, 0 vadných čtení), USB 3, baterie 33 → 30 %, 30,1 °C, appka v0.2.157 |
+
+**Průběžný závěr po 6 zapojeních:** tvrdý výpadek přišel na obou stranách (A 1× ze 3, B 1× ze 3), takže otočení konektoru ho neodstraní.
+Vadná čtení byla zatím jen u A (2 ze 3, u B 0 ze 3); u takhle malého počtu to může být náhoda (asi 1 ku 5).
