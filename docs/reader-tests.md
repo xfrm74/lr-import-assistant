@@ -63,3 +63,4 @@ strany: strana sama je nevysvětluje, ale opačná poloha (B, logem dolů) zatí
 | # | Strana | Zapojeno | Výsledek |
 |---|---|---|---|
 | 1 | A (logem nahoru) | 24. 12. 09:17:51 | chyba po 10 min 31 s (test běžel 8 min, 414 souborů, 26 GB, 0 vadných čtení), USB 3, baterie 63 %, 28,5 °C |
+| 2 | B (logem dolů) | 24. 12. | čisto (délka testu neuvedena) |
