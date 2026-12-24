@@ -16,9 +16,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -60,6 +61,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
     var running by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var report by remember { mutableStateOf<BatchVerifier.Report?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
     val stop = remember { AtomicBoolean(false) }
 
     LaunchedEffect(cardUuid) {
@@ -70,22 +72,41 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     LaunchedEffect(Unit) { sheetState.expand() }
 
+    // Kontrola celé dávky trvá i desítky minut; displej se při ní nezhasíná.
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(running != null) {
+        view.keepScreenOn = running != null
+        onDispose { view.keepScreenOn = false }
+    }
+
     fun close() { stop.set(true); onClose() }
 
     fun start(what: String, check: (onProgress: (Long, Long) -> Unit) -> BatchVerifier.Report) {
-        stop.set(false); running = what; progress = 0f
+        stop.set(false); running = what; progress = 0f; failure = null
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                check { d, t -> progress = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 1f }
+            try {
+                report = withContext(Dispatchers.IO) {
+                    check { d, t -> progress = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 1f }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = "The check could not finish: ${CardProbe.causeChain(e)}"
+            } finally {
+                running = null
             }
-            running = null
-            report = res
         }
     }
 
     previewBatch?.let { BatchPreviewDialog(inbox, it) { previewBatch = null } }
 
-    ModalBottomSheet(onDismissRequest = { close() }, sheetState = sheetState) {
+    // Běžící kontrolu ukončí jen tlačítko Stop, ne klepnutí vedle nebo stažení okna.
+    ModalBottomSheet(
+        onDismissRequest = { close() }, sheetState = sheetState, sheetGesturesEnabled = running == null,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = running == null, shouldDismissOnClickOutside = running == null,
+        ),
+    ) {
         Column(
             Modifier.fillMaxHeight(0.92f).heightIn(max = 720.dp).padding(horizontal = 16.dp)
                 .windowInsetsPadding(WindowInsets.navigationBars),
@@ -136,9 +157,10 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 }
             }
             running?.let { what ->
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                ThickProgress(progress, "$what ${(progress * 100).toInt()} percent")
                 Text("$what ${(progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
             }
+            failure?.let { Banner(it, Tone.Error) }
             if (running == null && r == null && chosen != null && !cardReady && chosen.cardUuid != PhoneSource.UUID) {
                 Text(
                     "To compare with the card, insert ${sourceLabel(chosen.cardUuid)}.",
@@ -146,7 +168,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 )
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { close() }) { Text(if (running != null) "Stop" else "Close") }
+                TextButton(onClick = { if (running != null) stop.set(true) else close() }) { Text(if (running != null) "Stop" else "Close") }
                 if (r != null) {
                     Button(onClick = { report = null }, modifier = Modifier.weight(1f)) { Text("Verify another") }
                 } else {
@@ -198,14 +220,18 @@ private fun ReportView(r: BatchVerifier.Report, modifier: Modifier) {
     )
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item {
-            val head = when {
-                r.cancelled -> "Stopped. Result is incomplete."
-                r.clean -> "OK. ${Fmt.num(r.ok)} of ${Fmt.num(r.checked)} files match."
-                else -> "Differences found. ${Fmt.num(r.ok)} of ${Fmt.num(r.checked)} files match."
+            val counts = "${Fmt.num(r.ok)} of ${Fmt.num(r.checked)} checked files match."
+            val (tone, head) = when (r.verdict) {
+                BatchVerifier.Verdict.OK -> Tone.Success to "OK. $counts"
+                BatchVerifier.Verdict.STOPPED -> Tone.Info to "Stopped, the result is incomplete. $counts"
+                BatchVerifier.Verdict.INCOMPLETE ->
+                    Tone.Warning to if (r.checked == 0) "Nothing could be compared." else "Incomplete. $counts Some files were not there to compare."
+                BatchVerifier.Verdict.PROBLEMS -> Tone.Error to "Problems found. $counts"
             }
-            Text(
-                head, style = MaterialTheme.typography.titleMedium,
-                color = if (r.clean) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+            Banner(head, tone)
+            if (r.notChecked > 0) Text(
+                "The card stopped responding, ${Fmt.num(r.notChecked)} files were not checked. Unplug the reader, plug it in again and repeat.",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp),
             )
             if (r.noChecksum > 0) Text(
                 "${r.noChecksum} files have no checksum in the log; only their size was compared.",

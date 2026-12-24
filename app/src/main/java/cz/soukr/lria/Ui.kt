@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -62,9 +63,9 @@ enum class Tone { Neutral, Success, Warning, Info, Error }
 private fun toneColors(tone: Tone): Pair<Color, Color> {
     val c = MaterialTheme.colorScheme
     return when (tone) {
-        Tone.Neutral -> c.secondaryContainer to c.onSecondaryContainer
+        Tone.Neutral -> c.surfaceContainerHigh to c.onSurface
         Tone.Success -> LocalSuccess.current.let { it.container to it.onContainer }
-        Tone.Warning -> LocalAmber.current.let { it.container to it.onContainer }
+        Tone.Warning -> LocalWarning.current.let { it.container to it.onContainer }
         Tone.Info -> c.tertiaryContainer to c.onTertiaryContainer
         Tone.Error -> c.errorContainer to c.onErrorContainer
     }
@@ -92,7 +93,7 @@ fun Hero(
             ) { Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp)) }
             // Čtečka obrazovky oznamuje jen změnu nadpisu, ne každou změnu procent uvnitř karty.
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-            if (body != null) Text(body, style = MaterialTheme.typography.bodyMedium)
+            if (body != null) Text(body, style = MaterialTheme.typography.bodyLarge)
             content()
         }
     }
@@ -104,9 +105,12 @@ fun Banner(text: String, tone: Tone = Tone.Warning, action: (@Composable () -> U
     val (container, onContainer) = toneColors(tone)
     Surface(color = container, contentColor = onContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(if (tone == Tone.Neutral || tone == Tone.Info) Icons.Default.Info else Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(20.dp))
+            Icon(if (tone == Tone.Neutral || tone == Tone.Info) Icons.Default.Info else if (tone == Tone.Success) Icons.Default.Check else Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(20.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f, fill = action == null))
-            action?.invoke()
+            action?.let {
+                // Tlačítko v barvě textu pruhu; modrá na jantarové a červené není čitelná.
+                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = onContainer)) { it() }
+            }
         }
     }
 }
@@ -156,9 +160,11 @@ fun CardLabelRow(label: String, onEdit: (() -> Unit)?) {
 /** Tlustý zaoblený progress; [progress] `null` = neurčitý. */
 @Composable
 fun ThickProgress(progress: Float?, description: String, modifier: Modifier = Modifier) {
-    val m = modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).semantics { contentDescription = description }
-    if (progress == null) LinearProgressIndicator(modifier = m)
-    else LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = m)
+    val m = modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).semantics { contentDescription = description }
+    // Výchozí stopa splývala s panelem, na kterém ukazatel leží.
+    val track = MaterialTheme.colorScheme.outlineVariant
+    if (progress == null) LinearProgressIndicator(modifier = m, trackColor = track)
+    else LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = m, trackColor = track, drawStopIndicator = {})
 }
 
 /** Dlaždice s číslem a popiskem (výsledek importu); stejná výška všech tří. */
@@ -203,15 +209,15 @@ fun ActionBar(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun levelColor(level: StorageLevel): Color = when (level) {
     StorageLevel.NORMAL -> MaterialTheme.colorScheme.primary
-    StorageLevel.WARNING -> LocalWarningColor.current
+    StorageLevel.WARNING -> LocalWarning.current.strong
     StorageLevel.CRITICAL -> MaterialTheme.colorScheme.error
 }
 
-/** Barva TEXTU pro stupeň zaplněnosti (oranžová má pro text tmavší odstín než výplň grafu). */
+/** Barva TEXTU pro stupeň zaplněnosti. */
 @Composable
 private fun warningTextColor(level: StorageLevel): Color = when (level) {
     StorageLevel.NORMAL -> MaterialTheme.colorScheme.onSurface
-    StorageLevel.WARNING -> LocalWarningText.current
+    StorageLevel.WARNING -> LocalWarning.current.strong
     StorageLevel.CRITICAL -> MaterialTheme.colorScheme.error
 }
 
@@ -247,7 +253,7 @@ fun StorageBar(space: StorageSpace, adding: Long = 0, addingNote: String = "afte
         }
         Box(
             Modifier.fillMaxWidth().height(barHeight).clip(RoundedCornerShape(barHeight / 2))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .background(MaterialTheme.colorScheme.outlineVariant)
                 .semantics { contentDescription = "Phone storage $pct percent full, ${Bytes.format(space.free)} free" },
         ) {
             if (adding > 0) {

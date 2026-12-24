@@ -53,7 +53,7 @@ internal class Prepared(
 }
 
 internal fun CardScan.signature(): Int =
-    files.fold(files.size) { acc, f -> 31 * acc + f.relativePath.hashCode() + f.size.hashCode() }
+    files.fold(files.size + 31 * ignored.size) { acc, f -> 31 * acc + f.relativePath.hashCode() + f.size.hashCode() }
 
 /**
  * Stav obrazovky mimo Activity: přežije přepnutí do jiné appky, zámek obrazovky i znovuvytvoření
@@ -71,6 +71,8 @@ internal object Session {
     var remoteBackup by mutableStateOf(false)
     var cleanupInbox by mutableStateOf(false)
     var verifyBackup by mutableStateOf(false)
+    /** Zvýší se při každém návratu do appky, aby se přepočítalo, co z karty je ještě v telefonu. */
+    var returns by mutableStateOf(0)
     var readerDiag by mutableStateOf(false)
 
     /** Výpis analýzy hlášení chyby sdíleného do appky (Sdílet → LR Import Assistant); zobrazí ho Reader diagnostics. */

@@ -4,7 +4,6 @@ import android.content.Context
 import android.hardware.usb.UsbManager
 import android.os.SystemClock
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -146,20 +145,13 @@ data class ReaderInfo(
     }
 }
 
-/** Žlutá výstražného trojúhelníku; stejná ve světlém i tmavém režimu. */
-private val WarningYellow = Color(0xFFF9A825)
-
 /** USB přístup k čtečce: zelený otevřený zámek = povolený, červený zavřený = nepovolený (klepnutím se o něj požádá).
  * Po odpojené čtečce se neukazuje nic. Import na něm nezávisí, slouží diagnostice. */
 @Composable
 private fun AccessLock(info: ReaderInfo, context: Context) {
     if (info.goneMs != null) return
     val allowed = info.hasAccess
-    val color = when {
-        !allowed -> MaterialTheme.colorScheme.error
-        isSystemInDarkTheme() -> Color(0xFF81C784)
-        else -> Color(0xFF2E7D32)
-    }
+    val color = if (allowed) LocalSuccess.current.strong else MaterialTheme.colorScheme.error
     val tap = if (allowed) Modifier else Modifier.clickable(onClickLabel = "Allow reader access", role = Role.Button) {
         UsbPing.requestIfNeeded(context, force = true)
     }
@@ -198,7 +190,7 @@ fun ReaderTile(compact: Boolean = false, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (i.alert) Icon(Icons.Default.Warning, contentDescription = "Reader problem", modifier = Modifier.size(24.dp), tint = WarningYellow)
+                if (i.alert) Icon(Icons.Default.Warning, contentDescription = "Reader problem", modifier = Modifier.size(24.dp), tint = LocalWarning.current.strong)
                 Text(i.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 AccessLock(i, context)
             }

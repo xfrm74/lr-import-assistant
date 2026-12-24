@@ -121,4 +121,44 @@ class BatchVerifierTest {
         assertEquals(listOf("DCIM/A.ARW (matched on read 2)"), r.badReads)
         assertTrue(r.clean)
     }
+
+    @Test fun nothingComparedIsNotOk() {
+        val e = listOf(VerifyEntry("DCIM/A.ARW", "a.arw", 3000, 100, 1L))
+        val r = BatchVerifier.verify(e, emptyList(), setOf(BatchVerifier.key("DCIM/A.ARW", 3000)), null)
+        assertEquals(0, r.checked)
+        assertEquals(BatchVerifier.Verdict.INCOMPLETE, r.verdict)
+        assertEquals(BatchVerifier.Verdict.INCOMPLETE, BatchVerifier.verifyPhone(emptyList(), tmp.root).verdict)
+    }
+
+    @Test fun lostCardStopsAfterThreeFilesAndDoesNotThrow() {
+        // Zmizelý svazek hlásí Android i jinou výjimkou než IOException.
+        val gone = object : FileSource {
+            override fun openReader(): RandomReader = throw IllegalArgumentException("No root for 27C5")
+            override fun openStream(): java.io.InputStream = throw IllegalArgumentException("No root for 27C5")
+        }
+        val entries = (1..5).map { VerifyEntry("DCIM/$it.ARW", "$it.arw", 3000, 100, 1L) }
+        val r = BatchVerifier.verify(
+            entries, entries.map { SourceFile(it.sourcePath, 3000, 100, gone) },
+            entries.map { BatchVerifier.key(it.sourcePath, it.size) }.toSet(), null,
+        )
+        assertEquals(3, r.readErrors.size)
+        assertEquals(2, r.notChecked)
+        assertEquals(BatchVerifier.Verdict.PROBLEMS, r.verdict)
+    }
+
+    @Test fun unconfirmedDifferenceIsAReadError() {
+        val data = ByteArray(3000) { (it % 7 + 1).toByte() }
+        var reads = 0
+        val dying = object : FileSource {
+            override fun openReader(): RandomReader = throw UnsupportedOperationException()
+            override fun openStream(): java.io.InputStream =
+                if (reads++ == 0) data.copyOf().also { it[10] = 0 }.inputStream() else throw java.io.IOException("EIO")
+        }
+        val r = BatchVerifier.verify(
+            listOf(VerifyEntry("DCIM/A.ARW", "a.arw", 3000, 100, crc(data))),
+            listOf(SourceFile("DCIM/A.ARW", 3000, 100, dying)), setOf(BatchVerifier.key("DCIM/A.ARW", 3000)), null,
+        )
+        assertTrue(r.mismatch.isEmpty())
+        assertEquals(1, r.readErrors.size)
+    }
 }

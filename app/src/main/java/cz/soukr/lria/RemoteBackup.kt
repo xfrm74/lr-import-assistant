@@ -73,9 +73,17 @@ object RemoteBackup {
         data class Failed(val reason: String) : SaveResult
     }
 
-    fun load(inbox: File): Set<String> {
+    /** Vybrané dávky; `null` = výběr existuje, ale nejde přečíst (nesmí se pak přepsat prázdným). */
+    fun load(inbox: File): Set<String>? {
         val f = File(inbox, FILE_NAME)
-        return try { if (f.isFile) parseSelected(f.readText()) else emptySet() } catch (_: Exception) { emptySet() }
+        return try { if (f.exists()) parseSelected(f.readText()) else emptySet() } catch (_: Exception) { null }
+    }
+
+    /** Přidá a odebere dávky oproti výběru, který je v souboru právě teď, takže se neztratí mezitím zapsaná změna. */
+    @Synchronized
+    fun update(inbox: File, add: Collection<String> = emptyList(), remove: Collection<String> = emptyList()): SaveResult {
+        val current = load(inbox) ?: return SaveResult.Failed("the current selection in $FILE_NAME cannot be read, nothing was changed")
+        return save(inbox, current - remove.toSet() + add)
     }
 
     /**

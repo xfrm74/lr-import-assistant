@@ -59,7 +59,7 @@ fun InboxCleanupSheet(inbox: File, onClose: () -> Unit) {
     var failed by remember { mutableStateOf(false) }
 
     suspend fun load() {
-        val (list, pi) = withContext(Dispatchers.IO) { RemoteBackup.listBatches(inbox) to RemoteBackup.load(inbox) }
+        val (list, pi) = withContext(Dispatchers.IO) { RemoteBackup.listBatches(inbox) to RemoteBackup.load(inbox).orEmpty() }
         batches = list
         queuedForPi = pi
         checked.removeAll { c -> list.none { it.name == c } }
@@ -155,8 +155,7 @@ fun InboxCleanupSheet(inbox: File, onClose: () -> Unit) {
                             val res = RemoteBackup.deleteBatches(inbox, names)
                             logDeletion(SqliteImportLog.get(context), info, res)
                             // Smazané dávky se vyřadí i z výběru pro zálohu na Pi (jinak by v .stignore zůstaly navždy).
-                            val sel = RemoteBackup.load(inbox)
-                            if (sel.any { it in res.deleted }) RemoteBackup.save(inbox, sel - res.deleted.toSet())
+                            if (RemoteBackup.load(inbox).orEmpty().any { it in res.deleted }) RemoteBackup.update(inbox, remove = res.deleted)
                             res
                         }
                         failed = r.failed.isNotEmpty()

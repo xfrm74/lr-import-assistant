@@ -81,12 +81,12 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
  Save ──► kontrola duplicit ──► kontrola místa ──► kopírování (služba na popředí s notifikací)
           │
           ▼
- „Done. Safe to remove the card" + počty (copied / skipped / errors)
+ „Done. You can unplug the reader" + počty (copied / skipped / errors)
 ```
 
 Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings, Grant access, Refresh, Save, Stop, Done). **Done** appku nezavírá, jen se vrátí na úvodní stránku (aktuální stav karty); appku ukončí až **Quit** v menu. Po nedokončeném importu nebo chybě je hlavní **Save the rest**, **Retry** nebo **Try again** a rovnou spustí ukládání (už uložené soubory se přeskočí).
 
-Panel s kartou ukazuje počet a velikost **nových** souborů a kolik jich je na kartě celkem a už uložených. **Zelený je jen když je podle logu uložená celá karta**; když jsou uložené jen zvolené dny, napíše, kolik souborů mimo ně uložených není. Shoda se tu počítá podle názvu a velikosti, otisk obsahu porovná až **Save** (u hotové karty **Check again**). Čtečka je na hlavní obrazovce jeden řádek (vpravo je zámek: zelený **Access allowed**, červený **Access blocked**; klepnutím na červený se povolí USB přístup k čtečce, import na něm nezávisí), celá dlaždice se ukáže až při problému. Přepínač **Back up to Raspberry Pi** zařadí novou dávku rovnou do zálohy; volba se pamatuje, výchozí je vypnuto. Konec importu ohlásí oznámení se zvukem (kanál „Import finished“).
+Panel s kartou ukazuje počet a velikost **nových** souborů a kolik jich je na kartě celkem a už uložených. **Zelený je jen když je podle logu uložená celá karta a kopie pořád leží v `lria-inbox`**; když už v telefonu nejsou (smazané po importu do Lightroomu), je neutrální s textem „All copied before“ a znovu se nekopírují. Prázdná karta ani karta se soubory, které appka neumí uložit (HIF, CR3, MTS…), zelená není a takové soubory appka vypíše jantarově před importem i po něm; když jsou uložené jen zvolené dny, napíše, kolik souborů mimo ně uložených není. Shoda se tu počítá podle názvu a velikosti, otisk obsahu porovná až **Save** (u hotové karty **Check again**). Čtečka je na hlavní obrazovce jeden řádek (vpravo je zámek: zelený **Access allowed**, červený **Access blocked**; klepnutím na červený se povolí USB přístup k čtečce, import na něm nezávisí), celá dlaždice se ukáže až při problému. Přepínač **Back up to Raspberry Pi** zařadí novou dávku rovnou do zálohy; volba se pamatuje, výchozí je vypnuto. Konec importu ohlásí oznámení se zvukem (kanál „Import finished“).
 
 Menu: Refresh, Import from phone…, Verify backup…, Back up to Raspberry Pi…, Delete from inbox…, Logs, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Save all again… a Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává).
 
@@ -185,7 +185,7 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `FailureRecord.kt` | Samostatný záznam okolností první chyby čtení (řádek chyby, `power trail`, USB ping, 90 s po chybě); „Clear“ ho nemaže a přikládá se ke kopii diagnostiky. |
 | `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
 
-**Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **What to save** se dvěma tlačítky: **All days** a **Choose days…** (po výběru ukazuje počet dnů). Zvolené tlačítko je zelené se zaškrtnutím. **Choose days…** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **All days** ho vrátí na všechny dny. Ruční výběr zůstane označený i tehdy, když v okně potvrdíš všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
+**Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **What to save** se dvěma tlačítky: **All days** a **Choose days…** (po výběru ukazuje počet dnů). Zvolené tlačítko je modře vyplněné se zaškrtnutím. **Choose days…** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **All days** ho vrátí na všechny dny. Ruční výběr zůstane označený i tehdy, když v okně potvrdíš všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
 
 Náhledy se berou z **miniatury vložené přímo v souboru** (EXIF u JPG, RAW i RAF), takže se z karty čte jen hlavička a pár desítek KB na soubor, ne celé fotky. U videa se zkusí první snímek. Soubor bez miniatury má zástupný obrázek. Karta se jen čte, nic se na ni nezapisuje.
 
@@ -244,7 +244,7 @@ Aby se okno otevíralo rychle i u karty s mnoha dny, ukáže se u každého dne 
 | `MainActivity.kt` | **Jediná obrazovka** a řízení: z toho, co víme o kartě, přípravě a importu, odvodí aktuální stav a zobrazí ho. Obsahuje i hledání karty a spouštění importu. |
 | `Session.kt` | **Stav obrazovky mimo Activity** (přežije přepnutí do jiné appky i zámek displeje). |
 | `Ui.kt` | Opakovaně použité **komponenty**: velká stavová karta, progress, dlaždice výsledků, spodní lišta, **graf zaplněnosti**. |
-| `Theme.kt` | Barvy: **dynamické** podle systému, plus zelená (úspěch) a oranžová (zaplněnost). |
+| `Theme.kt` | **Pevná paleta** (petrolejová podle ikony, světlá i tmavá). Zelená = uloženo, jantarová = zkontrolovat, červená = selhalo; k ničemu jinému se nepoužívají. Barvy z tapety ne, mohly by vypadat jako stav importu. |
 
 ### Testy a build
 
@@ -332,9 +332,10 @@ V menu **Back up to Raspberry Pi…** zaškrtnete dávky, které se mají záloh
 
 USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání USB). Import s tím počítá:
 1. **Soubor se při chybě čtení zkopíruje znovu** (po 2 s a po 5 s). Za chybu karty se bere `IOException` (EIO), ale i `IllegalArgumentException`/`SecurityException` z Androidu, když telefon odpojí svazek karty („No root for …"). Nedokončená kopie (`.part`) se smaže a nezapočítá do průběhu.
-2. Když to nestačí, appka **počká až 5 minut, než se karta vrátí** (v průběhu je vidět „Card lost. Unplug the reader and plug it in again"; svazek se sám nevrací, pomůže fyzické vyjmutí a zapojení čtečky, Refresh ne), a pak soubor zkusí znovu (nejvýš dvě čekání na soubor).
+2. Když to nestačí, appka **počká až 5 minut, než se karta vrátí** (celá obrazovka je jantarová „Card lost, import paused“ s postupem, odpočtem a počtem už uložených souborů, a ozve se upozornění; svazek se sám nevrací, pomůže fyzické vyjmutí a zapojení čtečky, Refresh ne), a pak soubor zkusí znovu (nejvýš dvě čekání na soubor).
 3. Když se karta nevrátí, import skončí hláškou o problému s kartou a **zbytek se dokončí dalším Save** (už zkopírované soubory se přeskočí).
-4. Do logu se zapíše jen konečný výsledek souboru, ne každý neúspěšný pokus. Chybu `ENOSPC` (plný telefon) appka neopakuje.
+4. **Výsledek importu** ukáže i vadná čtení zachycená druhým čtením a příčinu první chyby. Výsledek, který si žádá pozornost, po odpojení čtečky nezmizí sám.
+5. Do logu se zapíše jen konečný výsledek souboru, ne každý neúspěšný pokus. Chybu `ENOSPC` (plný telefon) appka neopakuje.
 
 ## Import z telefonu (výběr v Galerii)
 
@@ -344,7 +345,7 @@ Menu **Import from phone…** otevře Samsung Galerii (jinak systémový výběr
 - **Typy:** jpg, jpeg, heic, heif, dng, mp4, mov; jiné vybrané položky se přeskočí a appka to hlásí. V logu je „karta" `phone`.
 - **Kopíruje se, nepřesouvá.** Originály zůstávají; smazat je může uživatel sám, až ověří zálohu.
 - **Slug:** všem souborům se přiřadí model telefonu (`Build.MODEL`), takže fotky i videa mají stejný slug; při prvním použití se appka zeptá.
-- **Záloha na Pi:** přepínač *Back up to Raspberry Pi* (výchozí zapnuto) po zkopírování zapíše novou dávku do `.stignore`, tedy do výběru pro Syncthing; přenos pak dělá Syncthing stejně jako u dávek z karty.
+- **Záloha na Pi:** přepínač *Back up to Raspberry Pi* (výchozí zapnuto, volba se pamatuje) po zkopírování zapíše novou dávku do `.stignore`, tedy do výběru pro Syncthing; přenos pak dělá Syncthing stejně jako u dávek z karty.
 
 ## Kontrola zálohy (Verify backup)
 
@@ -353,9 +354,10 @@ Menu → **Verify backup…**. Vyberete jednu dávku z logu (ze všech karet i z
 z logu (neukáže ale, jestli na kartě něco nezůstalo nezkopírované). **Compare with card** chce vloženou kartu, ze které
 dávka je: soubory se znovu přečtou z karty (jen čtení) a porovná se jejich CRC32C s hodnotou zapsanou při kopírování.
 Když se neshodují, čte se soubor ještě dvakrát; pokud další čtení sedí, hlásí se to jako vadné čtení, ne jako rozdíl. Výpis: **nesoulad obsahu**, **soubory na kartě
-ve stejném časovém rozsahu, které nemají záznam v záloze**, **soubory dávky, které už na kartě nejsou** (jen informace)
+ve stejném časovém rozsahu, které nemají záznam v záloze**, **soubory dávky, které už na kartě nejsou** (výsledek je pak „Incomplete“, ne „OK“)
 a kontrola, že soubory pořád leží v `lria-inbox` na telefonu a odpovídají logu. Zkopírované soubory se po kopii navíc
 kontrolují na nulový začátek (chyba čtení z karty), takový soubor se načte znovu a při opakování skončí chybou.
+Když karta přestane odpovídat, kontrola po třech nečitelných souborech za sebou skončí a napíše, na kolik souborů nedošlo. Během kontroly displej nezhasne a okno jde zavřít jen tlačítkem **Stop**.
 
 ## Logs
 

@@ -25,6 +25,9 @@ class ImportJob(
     val repeatTest: Boolean = false,
     /** Časový limit zkoušky v minutách; 0 = bez limitu. */
     val testLimitMinutes: Int = 0,
+    /** Kolik souborů na kartě appka neumí uložit a jakého jsou druhu (viz [CardScan.ignored]). */
+    val ignored: Int = 0,
+    val ignoredKinds: String = "",
 )
 
 enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }
@@ -59,7 +62,18 @@ data class ImportResult(
     /** Výsledek zkoušky (Test import), která nic neukládá; jinak `null`. */
     val test: TestSummary? = null,
     val finishedAt: Long = System.currentTimeMillis(),
+    /** Kolikrát čtečka vrátila při kopírování vadná data, která zachytilo druhé čtení. */
+    val badReads: Int = 0,
+    val ignored: Int = 0,
+    val ignoredKinds: String = "",
+    /** Proč se dávka nezařadila do zálohy na Raspberry Pi, i když měla; jinak `null`. */
+    val piProblem: String? = null,
 ) {
+    /** Je tu něco, co má uživatel vidět? Takový výsledek se po odpojení čtečky sám neodloží. */
+    val needsAttention: Boolean
+        get() = if (test != null) !test.ok && test.files + test.failed > 0
+        else outcome !in setOf(Outcome.DONE, Outcome.STOPPED) || errors > 0 || badReads > 0 || ignored > 0 || piProblem != null
+
     val isPhone: Boolean get() = cardUuid == PhoneSource.UUID
 
     val errors: Int get() = problems + failed
@@ -93,7 +107,12 @@ data class ImportProgress(
     val result: ImportResult? = null,
     /** Běží zkouška (Test import), ne ukládání. */
     val test: Boolean = false,
+    /** Karta vypadla a import čeká na její návrat do tohoto času; 0 = nečeká. */
+    val waitUntil: Long = 0,
+    /** Kolik souborů už je v tomto importu bezpečně zkopírovaných. */
+    val copied: Int = 0,
 ) {
+    val waiting: Boolean get() = waitUntil > 0
     val finished: Boolean get() = phase == Phase.FINISHED
 }
 

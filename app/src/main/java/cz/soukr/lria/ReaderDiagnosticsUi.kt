@@ -54,7 +54,7 @@ fun ReaderWarningLine(onClick: () -> Unit) {
     val context = LocalContext.current
     val warns by produceWarnings(context)
     if (warns > 0) TextButton(onClick = onClick) {
-        Text("⚠ $warns ${if (warns == 1) "thing" else "things"} may disconnect the reader · details", color = MaterialTheme.colorScheme.error)
+        Text("⚠ $warns ${if (warns == 1) "thing" else "things"} may disconnect the reader · details", color = LocalWarning.current.strong)
     }
 }
 
@@ -325,7 +325,7 @@ private val CopyIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
 @Composable
 private fun StateMark(ok: Boolean?) {
     when (ok) {
-        true -> Icon(Icons.Default.Check, contentDescription = "Set", tint = androidx.compose.ui.graphics.Color(0xFF43A047))
+        true -> Icon(Icons.Default.Check, contentDescription = "Set", tint = LocalSuccess.current.strong)
         false -> Icon(Icons.Default.Warning, contentDescription = "Not set", tint = MaterialTheme.colorScheme.error)
         null -> {}
     }

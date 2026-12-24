@@ -111,4 +111,20 @@ class RemoteBackupTest {
         assertTrue(r.deleted.isEmpty())
         assertTrue(File(target, "keep.txt").exists())
     }
+
+    @Test fun updateKeepsBatchesMarkedMeanwhile() {
+        val d = tmp()
+        RemoteBackup.save(d, listOf("a", "b"))
+        RemoteBackup.update(d, add = listOf("new"))                      // import, zatímco je výběr otevřený
+        RemoteBackup.update(d, add = listOf("c"), remove = listOf("a"))  // uložení okna s výběrem
+        assertEquals(setOf("b", "c", "new"), RemoteBackup.load(d))
+    }
+
+    @Test fun unreadableSelectionIsNotOverwritten() {
+        val d = tmp()
+        File(d, ".stignore").mkdirs()       // čtení selže
+        assertEquals(null, RemoteBackup.load(d))
+        assertTrue(RemoteBackup.update(d, add = listOf("x")) is RemoteBackup.SaveResult.Failed)
+        assertTrue(File(d, ".stignore").isDirectory)
+    }
 }

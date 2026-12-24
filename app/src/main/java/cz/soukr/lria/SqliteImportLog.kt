@@ -57,6 +57,14 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
             arrayOf(destName, size.toString()),
         ).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
 
+    /** Dávky, ve kterých je soubor s tímto novým názvem a velikostí zkopírovaný; `null` = v logu není. */
+    @Synchronized
+    fun copiedIn(destName: String, size: Long): List<String>? =
+        readableDatabase.rawQuery(
+            "SELECT batch FROM import_log WHERE dest_name=? AND size=? AND status='COPIED' AND fingerprint IS NOT NULL",
+            arrayOf(destName, size.toString()),
+        ).use { c -> if (c.count == 0) null else buildList { while (c.moveToNext()) c.getString(0)?.let { add(it) } } }
+
     @Synchronized
     override fun record(entry: ImportEntry) {
         writableDatabase.insert("import_log", null, ContentValues().apply {

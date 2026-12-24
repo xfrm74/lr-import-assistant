@@ -20,6 +20,9 @@ class DocumentSource(private val resolver: ContentResolver, private val uri: Uri
         resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
 }
 
+/** Android složku nevypsal, i když čtení samo neselhalo výjimkou. */
+class FolderNotListed(message: String) : java.io.IOException(message)
+
 class DocumentNode(
     private val resolver: ContentResolver,
     private val treeUri: Uri,
@@ -39,8 +42,10 @@ class DocumentNode(
             DocumentsContract.Document.COLUMN_SIZE,
             DocumentsContract.Document.COLUMN_LAST_MODIFIED,
         )
-        val cursor = resolver.query(uri, cols, null, null, null) ?: return emptyList()
+        // Nečitelná složka není prázdná: jinak by karta po výpadku čtečky vypadala bez souborů.
+        val cursor = resolver.query(uri, cols, null, null, null) ?: throw FolderNotListed("folder \"$name\" cannot be listed")
         return cursor.use { c ->
+            c.extras?.getString(DocumentsContract.EXTRA_ERROR)?.let { throw FolderNotListed("folder \"$name\" cannot be listed: $it") }
             buildList {
                 while (c.moveToNext()) {
                     add(

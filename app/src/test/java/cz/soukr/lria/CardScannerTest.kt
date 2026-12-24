@@ -71,4 +71,18 @@ class CardScannerTest {
         val files = CardScanner.scan(FileNode(tmp.root))!!.files
         assertEquals(listOf(true, false), files.map { it.sidecar != null })
     }
+
+    @Test fun unsupportedMediaIsReportedAndCompanionsAreNot() {
+        touch("DCIM/100MSDCF/DSC1.ARW")
+        touch("DCIM/100MSDCF/DSC1.HIF")
+        touch("DCIM/100MSDCF/DSC1.XMP")
+        touch("DCIM/Camera/IMG_1.jpg")
+        touch("DCIM/CANONMSC/M0100.CTG")
+        touch("PRIVATE/AVCHD/BDMV/STREAM/00001.MTS")
+        touch("PRIVATE/M4ROOT/CLIP/C0001M01.XML")
+        val scan = CardScanner.scan(FileNode(tmp.root))!!
+        assertEquals(1, scan.files.size)
+        assertEquals(listOf("DCIM/100MSDCF/DSC1.HIF", "DCIM/Camera/IMG_1.jpg", "PRIVATE/AVCHD/BDMV/STREAM/00001.MTS"), scan.ignored)
+        assertEquals("HIF, JPG, MTS", scan.ignoredKinds)
+    }
 }

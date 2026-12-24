@@ -24,14 +24,14 @@ object DisconnectAlert {
         val now = System.currentTimeMillis()
         if (now - last < MIN_GAP_MS) return   // čtečka i svazek zmizí skoro naráz: jedno upozornění stačí
         last = now
-        ReaderEvents.log(ctx, "ALERT: $what disappeared during import")
+        ReaderEvents.log(ctx, "ALERT: $what was lost during import")
         val nm = ctx.getSystemService(NotificationManager::class.java)
         val channel = AlertSound.channelId(ctx, AlertSound.DISCONNECT)
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val text = "$what disappeared while an import was running. The import waits for the card to return; unplug and replug the reader."
+        val text = "$what was lost while an import was running. Unlock the phone, unplug the reader and plug it in again; the import waits a few minutes and continues by itself."
         nm.notify(NOTIF_ID, Notification.Builder(ctx, channel)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("Reader disconnected")
+            .setContentTitle("Card lost, import paused")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)

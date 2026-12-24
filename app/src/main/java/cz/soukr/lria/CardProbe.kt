@@ -166,7 +166,9 @@ class CardProbe(private val ctx: Context) {
             var listed = 0
             var best: FsNode? = null
             while (queue.isNotEmpty() && listed++ < maxDirs) {
-                val (dirs, files) = queue.removeFirst().children().partition { it.isDirectory }
+                // Složka, kterou systém nevypíše (např. chráněná), nesmí zkušební čtení označit za chybu karty.
+                val nodes = try { queue.removeFirst().children() } catch (_: FolderNotListed) { continue }
+                val (dirs, files) = nodes.partition { it.isDirectory }
                 queue.addAll(dirs.sortedByDescending { it.name == "DCIM" })
                 for (f in files) if (f.size >= 4096 && f.size > (best?.size ?: 0)) best = f
             }

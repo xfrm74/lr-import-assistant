@@ -66,6 +66,8 @@ class ImportService : Service() {
         val importer = Importer(inbox, log, onMismatch = ::mismatch, onTiming = speed::add)
         mismatches = 0
         cardGone = false
+        waitedMs = 0
+        copiedSoFar = 0
 
         var files = job.files
         var metas = job.metas
@@ -112,17 +114,18 @@ class ImportService : Service() {
         }
         val toCopy = candidates.filter { it.copyable }
         val bytesTotal = toCopy.sumOf { it.planned.source.size }
-        val firstProblem = problems.firstOrNull()?.let { "${it.planned.source.name}: ${it.error}" }
+        var firstProblem = problems.firstOrNull()?.let { "${it.planned.source.name}: ${it.error}" }
 
         fun result(
             outcome: Outcome, batch: String?, copied: Int, failed: Int, free: Long = 0, message: String? = null,
-            markedForPi: Boolean = false,
+            markedForPi: Boolean = false, piProblem: String? = null,
         ) =
             ImportResult(
                 outcome, batch, copied, duplicates, problems.size, failed, toCopy.size,
                 bytesNeeded = bytesTotal, bytesFree = free, firstProblem = firstProblem,
                 message = message, force = job.force, outOfRange = outOfRange, cardUuid = job.cardUuid,
                 cardName = job.cardName, markedForPi = markedForPi,
+                badReads = mismatches, ignored = job.ignored, ignoredKinds = job.ignoredKinds, piProblem = piProblem,
             )
 
         // Hromadné selhání čtení souborů znamená výpadek čtečky nebo starou kartu, ne chybu v jednotlivých souborech.
@@ -142,6 +145,7 @@ class ImportService : Service() {
 
         val batch = BatchFolder.name(job.startedAt)
         val copyStarted = System.currentTimeMillis()
+        waitedMs = 0    // čekání při kontrole duplicit do doby kopírování nepatří
         var copied = 0
         var failed = 0
         var consecutive = 0
@@ -151,7 +155,7 @@ class ImportService : Service() {
             if (ImportState.cancelRequested) { outcome = Outcome.TIMEOUT; break }
             if (ImportState.stopRequested) { outcome = Outcome.STOPPED; break }
             val name = c.planned.destName ?: continue
-            publish(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted))
+            publish(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted + waitedMs))
             val before = bytesDone
             val res = try {
                 importer.copy(
@@ -159,16 +163,17 @@ class ImportService : Service() {
                     recover = { awaitCard(c, toCopy.subList(i, toCopy.size), i + 1, toCopy.size, bytesDone, bytesTotal, copyStarted) },
                 ) { n ->
                     bytesDone += n
-                    publishThrottled(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted))
+                    publishThrottled(ImportProgress(Phase.COPYING, i + 1, toCopy.size, bytesDone, bytesTotal, name, copyStarted + waitedMs))
                 }
             } catch (e: CancellationException) {
                 outcome = Outcome.TIMEOUT
                 break
             }
             when (res) {
-                ImportOutcome.Copied -> { copied++; consecutive = 0 }
+                ImportOutcome.Copied -> { copied++; copiedSoFar = copied; consecutive = 0 }
                 is ImportOutcome.Failed -> {
                     failed++; consecutive++
+                    if (firstProblem == null) firstProblem = "${c.planned.source.name}: ${res.reason}"
                     bytesDone = before + c.planned.source.size
                     if (cardGone || consecutive >= 5) { outcome = Outcome.CARD_PROBLEM; break }
                 }
@@ -180,10 +185,12 @@ class ImportService : Service() {
             ReaderEvents.log(this, "import: $copied files, ${speed.bytes / (1024 * 1024)} MB, $summary, $mismatches bad reads, $failed failed")
         }
         // Nová dávka se rovnou přidá k dávkám zálohovaným na Raspberry Pi (přenos dělá Syncthing).
-        val marked = job.markForPi && copied > 0 &&
-            RemoteBackup.save(inbox, RemoteBackup.load(inbox) + batch) is RemoteBackup.SaveResult.Saved
+        val pi = if (job.markForPi && copied > 0) RemoteBackup.update(inbox, add = listOf(batch)) else null
+        val piProblem = (pi as? RemoteBackup.SaveResult.Failed)?.reason
+        if (piProblem != null) ReaderEvents.log(this, "import: batch $batch was not marked for the Raspberry Pi: $piProblem")
         publish(ImportProgress(Phase.FINISHED, result = result(
-            outcome, if (copied > 0 || failed > 0) batch else null, copied, failed, markedForPi = marked,
+            outcome, if (copied > 0 || failed > 0) batch else null, copied, failed,
+            markedForPi = pi is RemoteBackup.SaveResult.Saved, piProblem = piProblem,
         ).copy(speed = summary)))
     }
 
@@ -286,6 +293,10 @@ class ImportService : Service() {
     /** Karta se nevrátila ani po čekání: další soubory se nezkoušejí a import skončí hláškou o problému s kartou. */
     private var cardGone = false
 
+    /** Celková doba čekání na kartu; do rychlosti a odhadu zbývajícího času se nepočítá. */
+    private var waitedMs = 0L
+    private var copiedSoFar = 0
+
     /**
      * Čeká (nejvýš [CARD_WAIT_MS]), až bude karta zase čitelná. USB čtečka na chvíli vypadne a vrátí se sama
      * nebo po přepojení. Vrací `true`, když karta odpovídá; `false`, když se import ruší/zastavuje nebo čas vypršel.
@@ -297,17 +308,28 @@ class ImportService : Service() {
         if (cardGone) return false
         FailureRecord.begin(this)
         ReaderEvents.log(this, "card lost during $stage ${c.planned.source.relativePath}, waiting for the reader")
-        val deadline = System.currentTimeMillis() + CARD_WAIT_MS
-        while (System.currentTimeMillis() < deadline) {
-            if (ImportState.cancelRequested || ImportState.stopRequested) return false
-            publish(ImportProgress(phase, index, total, bytesDone, bytesTotal, "Card lost. Unplug the reader and plug it in again", startedAt))
-            val readable = CardCheck.readable(unread.map { it.planned.source.source to it.planned.source.size })
-            if (readable) { ReaderEvents.log(this, "card readable again"); return true }
-            Thread.sleep(3_000)
+        val since = System.currentTimeMillis()
+        val deadline = since + CARD_WAIT_MS
+        // Čtečka často zůstane připojená a jen přestane číst; import čeká jen pár minut, proto se ozve i tady.
+        DisconnectAlert.maybe(this, "The card")
+        try {
+            while (System.currentTimeMillis() < deadline) {
+                if (ImportState.cancelRequested || ImportState.stopRequested) return false
+                publish(ImportProgress(
+                    phase, index, total, bytesDone, bytesTotal, c.planned.source.name, startedAt,
+                    waitUntil = deadline, copied = copiedSoFar,
+                ))
+                val readable = CardCheck.readable(unread.map { it.planned.source.source to it.planned.source.size })
+                if (readable) { ReaderEvents.log(this, "card readable again"); return true }
+                Thread.sleep(3_000)
+            }
+            ReaderEvents.log(this, "card did not return, giving up")
+            cardGone = true
+            return false
+        } finally {
+            waitedMs += System.currentTimeMillis() - since
+            DisconnectAlert.clear(this)
         }
-        ReaderEvents.log(this, "card did not return, giving up")
-        cardGone = true
-        return false
     }
 
     private var lastPublish = 0L
@@ -319,7 +341,7 @@ class ImportService : Service() {
     private fun publish(p: ImportProgress) {
         ImportState.progress = p
         if (!p.finished) {
-            val text = when (p.phase) {
+            val text = if (p.waiting) "Paused, card lost. Unplug the reader and plug it in again." else when (p.phase) {
                 Phase.CHECKING -> "Checking duplicates ${p.done}/${p.total}"
                 Phase.COPYING -> (if (p.test) "Test import: file ${p.done}/${p.total}, nothing is saved" else "Copying ${p.done}/${p.total}") + if (Session.importingPhone) "" else ". Do not unplug the cable."
                 else -> "Preparing…"
@@ -358,7 +380,7 @@ class ImportService : Service() {
         val title = when {
             r == null -> "Import finished"
             r.test != null -> "Test import finished"
-            r.outcome == Outcome.DONE && r.errors == 0 -> if (r.isPhone) "Import finished" else "Import finished, you can remove the card"
+            r.outcome == Outcome.DONE && r.errors == 0 -> if (r.isPhone) "Import finished" else "Import finished, you can unplug the reader"
             r.outcome == Outcome.DONE -> "Import finished with errors"
             else -> "Import did not finish"
         }

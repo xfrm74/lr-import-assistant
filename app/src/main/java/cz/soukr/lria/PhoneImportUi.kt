@@ -51,7 +51,8 @@ internal fun PhoneImportSheet(
 ) {
     val model = android.os.Build.MODEL
     var withCompanions by remember { mutableStateOf(true) }
-    var markForPi by remember { mutableStateOf(true) }
+    val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    var markForPi by remember { mutableStateOf(prefs.getBoolean("phone_to_pi", true)) }
     var slugText by remember { mutableStateOf("") }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     LaunchedEffect(Unit) { sheetState.expand() }
@@ -117,7 +118,7 @@ internal fun PhoneImportSheet(
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(checked = markForPi, onCheckedChange = { markForPi = it })
+                Switch(checked = markForPi, onCheckedChange = { markForPi = it; prefs.edit().putBoolean("phone_to_pi", it).apply() })
             }
             if (running) Text(
                 "Another import is running. Wait for it to finish.",

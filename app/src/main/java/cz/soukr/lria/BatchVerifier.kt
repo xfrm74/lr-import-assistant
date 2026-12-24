@@ -46,10 +46,26 @@ object BatchVerifier {
         val badReads: List<String> = emptyList(),
         /** Kontrolovaly se jen soubory v telefonu (bez karty). */
         val phoneOnly: Boolean = false,
+        /** Soubory, na které nedošlo, protože karta přestala odpovídat. */
+        val notChecked: Int = 0,
     ) {
-        val clean get() = !cancelled && mismatch.isEmpty() && missingInBackup.isEmpty() && inboxMismatch.isEmpty() &&
-            readErrors.isEmpty() && (!phoneOnly || missingInInbox.isEmpty())
+        private val problems get() = mismatch.isNotEmpty() || missingInBackup.isNotEmpty() || inboxMismatch.isNotEmpty() ||
+            readErrors.isNotEmpty() || (phoneOnly && missingInInbox.isNotEmpty())
+
+        val verdict get() = when {
+            cancelled -> Verdict.STOPPED
+            problems -> Verdict.PROBLEMS
+            // Bez jediného porovnaného souboru (vyčištěná karta) se nesmí tvrdit „OK".
+            checked == 0 || notChecked > 0 || missingOnCard.isNotEmpty() || missingInInbox.isNotEmpty() -> Verdict.INCOMPLETE
+            else -> Verdict.OK
+        }
+        val clean get() = verdict == Verdict.OK
     }
+
+    enum class Verdict { OK, INCOMPLETE, PROBLEMS, STOPPED }
+
+    /** Po tolika nečitelných souborech za sebou se další nezkoušejí: čtečka vypadla a každý pokus by jen čekal. */
+    private const val MAX_CARD_FAILURES = 3
 
     /** Statistika běhu: kolik se přečetlo z karty, jak dlouho a jak rychle, rozpad podle modelu a přípony. */
     class Stats(
@@ -113,9 +129,12 @@ object BatchVerifier {
         val missingInInbox = mutableListOf<String>()
         val inboxMismatch = mutableListOf<String>()
         val badReads = mutableListOf<String>()
+        var cardFailures = 0
+        var visited = 0
 
         for (e in entries) {
-            if (cancelled()) break
+            if (cancelled() || cardFailures >= MAX_CARD_FAILURES) break
+            visited++
             val file = onCard[e.sourcePath]
             if (file == null || file.size != e.size) {
                 if (file == null) missingOnCard += e.sourcePath
@@ -134,7 +153,8 @@ object BatchVerifier {
                             var read = 0L
                             crc = crcOf(file.source.openStream(), cancelled) { n -> read += n; onProgress(base + read, total) }
                             err = null; break
-                        } catch (ex: java.io.IOException) {
+                        } catch (ex: Exception) {
+                            // Zmizelá karta se hlásí i jako IllegalArgumentException nebo SecurityException.
                             err = ex
                             if (attempt < 3) { retries++; Thread.sleep(1_000) }
                         }
@@ -142,19 +162,23 @@ object BatchVerifier {
                     if (cancelled()) break
                     val ms = (System.currentTimeMillis() - t0).coerceAtLeast(1)
                     if (crc == null) {
+                        cardFailures++
                         readErrors += "${e.sourcePath}: ${CardProbe.causeChain(err!!)}"
                     } else {
+                        cardFailures = 0
                         cardBytes += e.size; cardMillis += ms
                         val speed = e.size / 1048576.0 / (ms / 1000.0)
                         if (e.size >= 1048576 && speed < slowest) { slowest = speed; slowestFile = e.sourcePath }
                         // Jiný obsah může být jen vadné čtení: než se řekne, že je záloha jiná, čte se znovu.
                         var again = 0
+                        var rereadError: Exception? = null
                         var matches = crc == e.crc
                         while (!matches && again < 2 && !cancelled()) {
                             again++
                             matches = try {
                                 crcOf(file.source.openStream(), cancelled) == e.crc
-                            } catch (_: java.io.IOException) {
+                            } catch (ex: Exception) {
+                                rereadError = ex
                                 false
                             }
                         }
@@ -162,6 +186,9 @@ object BatchVerifier {
                         if (matches) {
                             ok++
                             if (again > 0) badReads += "${e.sourcePath} (matched on read ${again + 1})"
+                        } else if (rereadError != null) {
+                            // Rozdíl se nepodařilo potvrdit druhým čtením, takže to není důkaz vadné zálohy.
+                            readErrors += "${e.sourcePath}: ${CardProbe.causeChain(rereadError)}"
                         } else {
                             mismatch += "${e.sourcePath} (content differs from the backed-up copy, read ${again + 1} times)"
                         }
@@ -176,8 +203,8 @@ object BatchVerifier {
                 when {
                     !f.isFile -> missingInInbox += "${inboxBatchDir.name}/${e.destName}"
                     f.length() != e.size -> inboxMismatch += "${inboxBatchDir.name}/${e.destName} (size ${f.length()}, expected ${e.size})"
-                    e.crc != null && crcOf(f.inputStream(), cancelled) != e.crc && !cancelled() ->
-                        inboxMismatch += "${inboxBatchDir.name}/${e.destName} (content differs from the log)"
+                    e.crc != null && phoneCrc(f, cancelled) != e.crc && !cancelled() ->
+                        inboxMismatch += "${inboxBatchDir.name}/${e.destName} (content differs from the log or cannot be read)"
                 }
             }
             done += e.size
@@ -195,12 +222,16 @@ object BatchVerifier {
             checked, ok, mismatch, missingOnCard.sorted(), missingInBackup, missingInInbox.sorted(), inboxMismatch,
             noCrc, cancelled(), readErrors,
             badReads = badReads,
+            notChecked = if (cancelled()) 0 else entries.size - visited,
             stats = Stats(
                 cardBytes, cardMillis, System.currentTimeMillis() - startedAt, retries, byModel, byExt,
                 if (slowestFile != null) slowest else 0.0, slowestFile,
             ),
         )
     }
+
+    private fun phoneCrc(f: File, cancelled: () -> Boolean): Long? =
+        try { crcOf(f.inputStream(), cancelled) } catch (_: java.io.IOException) { null }
 
     /**
      * Kontrola bez karty: soubory dávky v `lria-inbox` proti velikosti a CRC32C z logu. Ukáže, že se od importu

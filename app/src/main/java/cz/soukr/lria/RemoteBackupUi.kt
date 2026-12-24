@@ -53,12 +53,15 @@ fun RemoteBackupSheet(inbox: File, onClose: () -> Unit) {
     val checked = remember { mutableSetOf<String>().toMutableStateList() }
     var saved by remember { mutableStateOf<RemoteBackup.SaveResult?>(null) }
     var dirty by remember { mutableStateOf(false) }
+    /** Výběr, jak byl v souboru při otevření; `null` = nešel přečíst. Ukládají se jen rozdíly proti němu. */
+    var initial by remember { mutableStateOf<Set<String>?>(emptySet()) }
 
     LaunchedEffect(inbox) {
         val (list, sel) = withContext(Dispatchers.IO) { RemoteBackup.listBatches(inbox) to RemoteBackup.load(inbox) }
         batches = list
+        initial = sel
         checked.clear()
-        checked.addAll(sel.filter { s -> list.any { it.name == s } })
+        checked.addAll(sel.orEmpty().filter { s -> list.any { it.name == s } })
     }
 
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
@@ -111,11 +114,12 @@ fun RemoteBackupSheet(inbox: File, onClose: () -> Unit) {
                     }
                 }
             }
+            if (initial == null) Banner("The current selection could not be read, so it cannot be changed. Close this window and try again.", Tone.Error)
             when (val r = saved) {
                 is RemoteBackup.SaveResult.Saved -> Text(
                     "Saved: ${r.count} batch(es) will be sent by Syncthing." +
                         if (r.keptForeign) " Your earlier .stignore rules were kept in ${RemoteBackup.BACKUP_NAME}." else "",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodyMedium, color = LocalSuccess.current.strong,
                 )
                 is RemoteBackup.SaveResult.Failed -> Text(r.reason, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
                 null -> {}
@@ -123,12 +127,13 @@ fun RemoteBackupSheet(inbox: File, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Close") }
                 Button(
-                    enabled = batches != null && dirty,
+                    enabled = batches != null && dirty && initial != null,
                     onClick = {
-                        val sel = checked.toList()
+                        val sel = checked.toSet()
+                        val before = initial ?: return@Button
                         scope.launch {
-                            saved = withContext(Dispatchers.IO) { RemoteBackup.save(inbox, sel) }
-                            if (saved is RemoteBackup.SaveResult.Saved) dirty = false
+                            saved = withContext(Dispatchers.IO) { RemoteBackup.update(inbox, add = sel - before, remove = before - sel) }
+                            if (saved is RemoteBackup.SaveResult.Saved) { dirty = false; initial = sel }
                         }
                     },
                     modifier = Modifier.weight(1f),

@@ -392,7 +392,7 @@ private fun Thumb(group: PhotoGroup, dimmed: Boolean, onClick: (() -> Unit)?) {
         }
         // Přípony souboru či dvojice (RAF+JPG), ať je vidět, co se skutečně ukládá.
         Text(
-            group.kinds.uppercase(Locale.ROOT), color = Color.White, fontSize = 9.sp, maxLines = 1,
+            group.kinds.uppercase(Locale.ROOT), color = Color.White, fontSize = 11.sp, maxLines = 1,
             modifier = Modifier.align(Alignment.BottomStart).background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 4.dp, vertical = 1.dp),
         )
     }
