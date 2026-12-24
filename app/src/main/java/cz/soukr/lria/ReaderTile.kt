@@ -77,6 +77,9 @@ data class ReaderInfo(
     /** Aspoň jeden řádek hlásí problém: dlaždice dostane žlutý trojúhelník. */
     val alert get() = rows().any { it.alert }
 
+    /** Čtečka je připojená, ale appka k ní nemá USB přístup. */
+    val needsAccess get() = !hasAccess && goneMs == null
+
     /** Jeden řádek na hlavní obrazovku; při problému ([alert]) se místo něj ukáže celá dlaždice. */
     fun shortLine(): String = listOfNotNull(
         if (readOk == true) "Reader OK" else "Reader connected",
@@ -144,6 +147,11 @@ data class ReaderInfo(
 /** Žlutá výstražného trojúhelníku; stejná ve světlém i tmavém režimu. */
 private val WarningYellow = Color(0xFFF9A825)
 
+@Composable
+private fun AllowReaderButton(context: Context) {
+    TextButton(onClick = { UsbPing.requestIfNeeded(context, force = true) }) { Text("Allow reader access") }
+}
+
 /** Dlaždice s technickým stavem čtečky; obnovuje se po 2 s, klepnutí otevře Reader diagnostics. Bez čtečky se neukáže (kromě chvíle po odpojení).
  * [compact]: dokud je čtečka v pořádku, stačí jeden řádek. */
 @Composable
@@ -157,9 +165,13 @@ fun ReaderTile(compact: Boolean = false, onClick: () -> Unit) {
     }
     val i = info ?: return
     if (compact && !i.alert) {
-        TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-            Text(i.shortLine(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Details", style = MaterialTheme.typography.labelLarge)
+        Column {
+            TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+                Text(i.shortLine(), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Details", style = MaterialTheme.typography.labelLarge)
+            }
+            // Po odmítnutí systémového dotazu musí jít o přístup požádat znovu přímo z hlavní obrazovky.
+            if (i.needsAccess) AllowReaderButton(context)
         }
         return
     }
@@ -176,7 +188,7 @@ fun ReaderTile(compact: Boolean = false, onClick: () -> Unit) {
                     Text(r.value, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = color)
                 }
             }
-            if (!i.hasAccess && i.goneMs == null) TextButton(onClick = { UsbPing.requestIfNeeded(context, force = true) }) { Text("Allow reader access") }
+            if (i.needsAccess) AllowReaderButton(context)
         }
     }
 }
