@@ -31,7 +31,7 @@ class BatchVerifierTest {
         val keys = entries.map { BatchVerifier.key(it.sourcePath, it.size) }.toSet()
         val r = BatchVerifier.verify(entries, files, keys, null)
         assertEquals(1, r.ok)
-        assertEquals(listOf("DCIM/B.ARW (content differs from the backed-up copy)"), r.mismatch)
+        assertEquals(listOf("DCIM/B.ARW (content differs from the backed-up copy, read 3 times)"), r.mismatch)
         assertEquals(listOf("DCIM/C.ARW"), r.missingOnCard)
         assertEquals(listOf("DCIM/D.ARW"), r.missingInBackup)
         assertTrue(!r.clean)
@@ -87,5 +87,38 @@ class BatchVerifierTest {
         assertEquals(2, r.stats.retries)
         assertEquals(0, r.ok)
         assertTrue(!r.clean)
+    }
+
+    @Test fun phoneOnlyCheckNeedsNoCard() {
+        val data = ByteArray(3000) { (it % 7 + 1).toByte() }
+        val dir = File(tmp.root, "batch").also { it.mkdirs() }
+        File(dir, "a.arw").writeBytes(data)
+        File(dir, "b.arw").writeBytes(data.copyOf().also { it[10] = 0 })
+        val entries = listOf("a.arw", "b.arw", "gone.arw").map { VerifyEntry("DCIM/$it", it, 3000, 100, crc(data)) }
+        val r = BatchVerifier.verifyPhone(entries, dir)
+        assertEquals(1, r.ok)
+        assertEquals(3, r.checked)
+        assertEquals(listOf("batch/b.arw (content differs from the log)"), r.inboxMismatch)
+        assertEquals(listOf("batch/gone.arw"), r.missingInInbox)
+        assertTrue(!r.clean)
+        assertTrue(BatchVerifier.verifyPhone(entries.take(1), dir).clean)
+        assertTrue(!BatchVerifier.verifyPhone(entries.takeLast(1), dir).clean)
+    }
+
+    @Test fun oneBadCardReadIsNotADifference() {
+        val data = ByteArray(3000) { (it % 7 + 1).toByte() }
+        var reads = 0
+        val flaky = object : FileSource {
+            override fun openReader(): RandomReader = throw UnsupportedOperationException()
+            override fun openStream(): java.io.InputStream =
+                (if (reads++ == 0) data.copyOf().also { it[10] = 0 } else data).inputStream()
+        }
+        val r = BatchVerifier.verify(
+            listOf(VerifyEntry("DCIM/A.ARW", "a.arw", 3000, 100, crc(data))),
+            listOf(SourceFile("DCIM/A.ARW", 3000, 100, flaky)), setOf(BatchVerifier.key("DCIM/A.ARW", 3000)), null,
+        )
+        assertEquals(1, r.ok)
+        assertEquals(listOf("DCIM/A.ARW (matched on read 2)"), r.badReads)
+        assertTrue(r.clean)
     }
 }

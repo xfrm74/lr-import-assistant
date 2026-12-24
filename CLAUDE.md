@@ -4,7 +4,7 @@ Android appka (Kotlin, Compose, minSdk 34, balíček `cz.soukr.lria`) pro telefo
 
 ## Pravidla, která se nemění bez dotazu
 - **Na kartu se nikdy nezapisuje** (ani přezdívka karty; ta je jen v appce podle UUID).
-- **Formát názvů** `YYYYMMDD_HHMMSS_NNNN_slug.ext` (slug podle modelu z EXIF) a **deduplikace** (nový název + velikost + otisk) se nemění. Falešná shoda = ztracená fotka, proto se přeskakuje jen při shodě všech tří. Log v SQLite nikdy nemazat; „Clear" v Activity logu záznamy jen skrývá (`hidden`).
+- **Formát názvů** `YYYYMMDD_HHMMSS_NNNN_slug.ext` (slug podle modelu z EXIF) a **deduplikace** (nový název + velikost + otisk) se nemění. Falešná shoda = ztracená fotka, proto se přeskakuje jen při shodě všech tří. Log v SQLite nikdy nemazat; „Clear all" v Logs záznamy jen skrývá (`hidden`).
 - Appka sama nemaže fotky; jen ručně menu „Delete from inbox…".
 - Karta se čte přes SAF/Android (ne přes USB přímo). Vlastní parsery metadat (`ExifReader`, `VideoReader`), ne `ExifInterface`.
 

@@ -19,6 +19,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
@@ -43,30 +44,44 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Kontrola jedné hotové dávky zálohy proti kartě: vybere se dávka, soubory se znovu přečtou z karty
- * a porovná se jejich CRC32C s logem. Na kartu se nezapisuje.
+ * Kontrola hotové dávky zálohy. S vloženou kartou se soubory znovu přečtou z karty a porovná se jejich CRC32C
+ * s logem; bez karty jde projít dávky, prohlédnout je a zkontrolovat soubory v telefonu. Na kartu se nezapisuje.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: () -> Unit) {
+fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLabel: (String) -> String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val log = remember { SqliteImportLog.get(context) }
     var batches by remember { mutableStateOf<List<VerifyBatch>?>(null) }
-    var picked by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<VerifyBatch?>(null) }
     var previewBatch by remember { mutableStateOf<String?>(null) }
-    var running by remember { mutableStateOf(false) }
+    /** Popis běžící kontroly; `null` = nic neběží. */
+    var running by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var report by remember { mutableStateOf<BatchVerifier.Report?>(null) }
     val stop = remember { AtomicBoolean(false) }
 
     LaunchedEffect(cardUuid) {
-        batches = if (cardUuid == null) emptyList() else withContext(Dispatchers.IO) { log.verifyBatches(cardUuid) }
+        val all = withContext(Dispatchers.IO) { log.verifyBatches() }
+        // Dávky vložené karty nahoře.
+        batches = all.sortedBy { it.cardUuid != cardUuid }
     }
     val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     LaunchedEffect(Unit) { sheetState.expand() }
 
     fun close() { stop.set(true); onClose() }
+
+    fun start(what: String, check: (onProgress: (Long, Long) -> Unit) -> BatchVerifier.Report) {
+        stop.set(false); running = what; progress = 0f
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                check { d, t -> progress = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 1f }
+            }
+            running = null
+            report = res
+        }
+    }
 
     previewBatch?.let { BatchPreviewDialog(inbox, it) { previewBatch = null } }
 
@@ -76,27 +91,30 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
                 .windowInsetsPadding(WindowInsets.navigationBars),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val chosen = picked
+            val cardReady = chosen != null && scan != null && chosen.cardUuid == cardUuid
+            val folderThere = chosen != null && File(inbox, chosen.batch).isDirectory
             Text("Verify backup", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Pick an import batch. Its files are read again from the card and compared with the checksums " +
-                    "saved at copy time. Nothing is written to the card.",
+                "Pick an import batch. Compare with card reads its files again from the card and compares them with " +
+                    "the checksums saved at copy time. Check phone files only tests that the copies on the phone have " +
+                    "not changed since. Nothing is written to the card.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val list = batches
             val r = report
             when {
-                cardUuid == null || scan == null ->
-                    Text("Insert the card the batch came from.", style = MaterialTheme.typography.bodyMedium)
                 list == null -> Text("Reading the log…", style = MaterialTheme.typography.bodyMedium)
-                list.isEmpty() -> Text("The log has no batches from this card.", style = MaterialTheme.typography.bodyMedium)
+                list.isEmpty() -> Text("The log has no batches yet.", style = MaterialTheme.typography.bodyMedium)
                 r != null -> ReportView(r, Modifier.weight(1f))
                 else -> LazyColumn(Modifier.weight(1f)) {
-                    items(list, key = { it.batch }) { b ->
+                    items(list, key = { "${it.cardUuid}/${it.batch}" }) { b ->
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = !running) { picked = b.batch }.padding(vertical = 4.dp),
+                            Modifier.fillMaxWidth().clickable(enabled = running == null) { picked = b }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            RadioButton(selected = picked == b.batch, onClick = null)
+                            val there = File(inbox, b.batch).isDirectory
+                            RadioButton(selected = chosen == b, onClick = null)
                             Column(Modifier.padding(start = 12.dp).weight(1f)) {
                                 Text(RemoteBackup.prettyName(b.batch), style = MaterialTheme.typography.bodyLarge)
                                 Text(
@@ -104,48 +122,63 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
                                     style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                Text(
+                                    sourceLabel(b.cardUuid) + if (there) "" else " · no longer in lria-inbox",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             // Náhled celé zálohované složky z telefonu (bez čtení karty).
-                            TextButton(
-                                onClick = { previewBatch = b.batch },
-                                enabled = !running && File(inbox, b.batch).isDirectory,
-                            ) { Text("Preview") }
+                            TextButton(onClick = { previewBatch = b.batch }, enabled = running == null && there) { Text("Preview") }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
-            if (running) {
+            running?.let { what ->
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                Text("Reading the card… ${(progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+                Text("$what ${(progress * 100).toInt()} %", style = MaterialTheme.typography.bodySmall)
+            }
+            if (running == null && r == null && chosen != null && !cardReady && chosen.cardUuid != PhoneSource.UUID) {
+                Text(
+                    "To compare with the card, insert ${sourceLabel(chosen.cardUuid)}.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { close() }, modifier = Modifier.weight(1f)) { Text(if (running) "Stop" else "Close") }
-                if (report != null) {
+                TextButton(onClick = { close() }) { Text(if (running != null) "Stop" else "Close") }
+                if (r != null) {
                     Button(onClick = { report = null }, modifier = Modifier.weight(1f)) { Text("Verify another") }
                 } else {
-                    Button(
-                        enabled = !running && picked != null && cardUuid != null && scan != null,
+                    OutlinedButton(
+                        enabled = running == null && folderThere,
                         onClick = {
-                            val batch = picked ?: return@Button
-                            val uuid = cardUuid ?: return@Button
-                            val files = scan?.files ?: return@Button
-                            stop.set(false); running = true; progress = 0f
-                            scope.launch {
-                                val res = withContext(Dispatchers.IO) {
-                                    val entries = log.verifyEntries(uuid, batch)
-                                    val keys = log.copiedKeys(uuid)
-                                    val dir = File(inbox, batch).takeIf { it.isDirectory }
-                                    BatchVerifier.verify(entries, files, keys, dir, cancelled = { stop.get() }) { d, t ->
-                                        progress = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 1f
-                                    }
-                                }
-                                running = false
-                                report = res
+                            val b = picked ?: return@OutlinedButton
+                            start("Checking phone files…") { onProgress ->
+                                BatchVerifier.verifyPhone(
+                                    log.verifyEntries(b.cardUuid, b.batch), File(inbox, b.batch),
+                                    cancelled = { stop.get() }, onProgress = onProgress,
+                                )
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Verify") }
+                    ) { Text("Check phone files") }
+                    Button(
+                        enabled = running == null && cardReady,
+                        onClick = {
+                            val b = picked ?: return@Button
+                            // Jako při importu: před každým čtením se soubor vyhodí z mezipaměti, ať jde z karty.
+                            val files = scan?.files?.map { it.copy(source = UncachedSource(it.source)) } ?: return@Button
+                            start("Reading the card…") { onProgress ->
+                                BatchVerifier.verify(
+                                    log.verifyEntries(b.cardUuid, b.batch), files, log.copiedKeys(b.cardUuid),
+                                    File(inbox, b.batch).takeIf { it.isDirectory },
+                                    cancelled = { stop.get() }, onProgress = onProgress,
+                                )
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Compare with card") }
                 }
             }
         }
@@ -156,6 +189,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, onClose: 
 private fun ReportView(r: BatchVerifier.Report, modifier: Modifier) {
     val sections = listOf(
         "Could not be read from the card (reader dropped out)" to r.readErrors,
+        "Card returned wrong data, a re-read matched the backup" to r.badReads,
         "Checksum mismatch (backup differs from the card)" to r.mismatch,
         "On the card but not in the backup (same time range)" to r.missingInBackup,
         "Backup file differs from the log (lria-inbox)" to r.inboxMismatch,

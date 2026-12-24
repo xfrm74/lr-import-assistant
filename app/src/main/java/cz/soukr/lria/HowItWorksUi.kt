@@ -49,15 +49,15 @@ private val sections: List<Pair<String, List<String>>> = listOf(
             "Files already copied stay.",
     ),
     "At the end" to listOf(
-        "A summary goes to the activity log: files, MB, copy and check speed, bad reads, failures. " +
+        "A summary goes to the Reader diagnostics timeline: files, MB, copy and check speed, bad reads, failures. " +
             "Nothing is ever written to the card.",
     ),
     "What it does not catch" to listOf(
         "A reader that returns the same wrong data on every read. The app also does not check that a file is a valid JPG or RAW.",
     ),
     "Logs" to listOf(
-        "Clear in the activity log hides the list but the app still remembers which files it copied, so nothing is imported twice. " +
-            "Clear in View errors and in Reader diagnostics empties those lists.",
+        "Menu → Logs lists imported files, errors and deleted batches, with filters. Clear all hides the list but the app still " +
+            "remembers which files it copied, so nothing is imported twice. Clear errors and Clear in Reader diagnostics empty those lists.",
     ),
 )
 

@@ -58,7 +58,7 @@ Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní 
 - **Nikdy nezapisuje na kartu ani z ní nemaže.** Karta se jen čte. Žádné „přesunout" ani „vyčistit kartu". Přezdívku karty (tužka u názvu, jde přejmenovat každá karta) drží appka **jen v telefonu** podle UUID karty, nic se na kartu nezapisuje.
 - **Nepřepisuje existující soubory.** Při kolizi názvu soubor nezkopíruje a nahlásí chybu.
 - **Neupravuje obsah souborů** (nemění EXIF, nekonvertuje RAW, nemění pixely).
-- **Nic z `lria-inbox` nemaže sama.** Smazat dávky jde jen ručně v menu **Delete from inbox…** (výběr dávek, potvrzení s počtem souborů a velikostí, nevratné). Mazání nemění kartu ani dedup log, takže smazané soubory se znovu kopírovat nebudou; každé smazání se zapíše do Activity logu (stav DELETED, počet souborů a velikost). Smazané dávky se vyřadí i z výběru pro zálohu na Pi. Na Pi se nic nesmaže (příjmová složka ignoruje mazání).
+- **Nic z `lria-inbox` nemaže sama.** Smazat dávky jde jen ručně v menu **Delete from inbox…** (výběr dávek, potvrzení s počtem souborů a velikostí, nevratné). Mazání nemění kartu ani dedup log, takže smazané soubory se znovu kopírovat nebudou; každé smazání se zapíše do seznamu v **Logs** (stav DELETED, počet souborů a velikost). Smazané dávky se vyřadí i z výběru pro zálohu na Pi. Na Pi se nic nesmaže (příjmová složka ignoruje mazání).
 - **Nepracuje s cloudem ani s internetem.** Appka nemá oprávnění k síti.
 - **Nepodporuje víc uživatelů, jiné platformy ani Google Play** (instaluje se jako APK).
 - **Neodpojí kartu za vás** (Android to běžným aplikacím neumožňuje). Řekne ale, kdy se nic nezapisuje a odpojit lze.
@@ -344,11 +344,22 @@ Menu **Import from phone…** otevře Samsung Galerii (jinak systémový výběr
 
 ## Kontrola zálohy (Verify backup)
 
-Menu → **Verify backup…** (karta musí být vložená). Vyberete jednu dávku z logu, soubory se znovu přečtou z karty
-(jen čtení) a porovná se jejich CRC32C s hodnotou zapsanou při kopírování. Výpis: **nesoulad obsahu**, **soubory na kartě
+Menu → **Verify backup…**. Vyberete jednu dávku z logu (ze všech karet i z telefonu; u každé je tlačítko **Preview**).
+**Check phone files** funguje i bez karty: zkontroluje, že soubory dávky v `lria-inbox` mají pořád velikost a CRC32C
+z logu (neukáže ale, jestli na kartě něco nezůstalo nezkopírované). **Compare with card** chce vloženou kartu, ze které
+dávka je: soubory se znovu přečtou z karty (jen čtení) a porovná se jejich CRC32C s hodnotou zapsanou při kopírování.
+Když se neshodují, čte se soubor ještě dvakrát; pokud další čtení sedí, hlásí se to jako vadné čtení, ne jako rozdíl. Výpis: **nesoulad obsahu**, **soubory na kartě
 ve stejném časovém rozsahu, které nemají záznam v záloze**, **soubory dávky, které už na kartě nejsou** (jen informace)
 a kontrola, že soubory pořád leží v `lria-inbox` na telefonu a odpovídají logu. Zkopírované soubory se po kopii navíc
 kontrolují na nulový začátek (chyba čtení z karty), takový soubor se načte znovu a při opakování skončí chybou.
+
+## Logs
+
+Menu → **Logs**: jeden seznam zkopírovaných souborů, chyb a smazaných dávek. Nahoře filtr podle stavu (**All**,
+**Errors**, **Imported**, **Deleted**, s počty), období (**Any time**, **Today**, **7 days**, **30 days**), zdroje
+(karta podle přezdívky nebo telefon, když je jich víc) a hledání v názvu souboru, dávce nebo hlášce. **Copy** zkopíruje
+vybrané záznamy (nejvýš 2000), v seznamu je nejnovějších 200. **Clear all** (seznam se jen skryje, dedup zůstává) a
+**Clear errors** se nabízejí jen bez zúžení obdobím, zdrojem nebo hledáním.
 
 ## Diagnostika čtečky (Reader diagnostics)
 

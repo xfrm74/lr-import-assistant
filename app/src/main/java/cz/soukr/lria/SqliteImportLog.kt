@@ -4,9 +4,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** Log importů v SQLite: UUID karty, zdroj → cíl (dávka/název), velikost, kontrolní součty a stav. */
 class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.db", null, 3), ImportLog {
@@ -94,14 +91,14 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
             arrayOf(cardUuid, sourcePath, size.toString(), message.orEmpty()),
         ).use { it.moveToFirst() }
 
-    /** Posledních [limit] záznamů jako data (nejnovější první), pro přehledné zobrazení. */
+    /** Nejnovější záznamy odpovídající filtru (nejvýš [limit]). */
     @Synchronized
-    fun rows(limit: Int, errorsOnly: Boolean = false): List<LogRow> {
-        val where = if (errorsOnly) "WHERE hidden=0 AND status='ERROR' " else "WHERE hidden=0 "
+    fun query(filter: LogFilter, limit: Int): List<LogRow> {
+        val (where, args) = filter.where(System.currentTimeMillis())
         return readableDatabase.rawQuery(
             "SELECT imported_at, card_uuid, source_path, batch, dest_name, status, message " +
-                "FROM import_log ${where}ORDER BY id DESC LIMIT ?",
-            arrayOf(limit.toString()),
+                "FROM import_log WHERE $where ORDER BY id DESC LIMIT $limit",
+            args,
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
@@ -111,27 +108,19 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         }
     }
 
-    /** Posledních [limit] záznamů jako čitelný text (nejnovější první). */
+    /** Počty záznamů podle stavu při ostatních filtrech (pro čísla na čipech). */
     @Synchronized
-    fun recent(limit: Int, errorsOnly: Boolean = false): List<String> {
-        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
-        val where = if (errorsOnly) "WHERE hidden=0 AND status='ERROR' " else "WHERE hidden=0 "
-        return readableDatabase.rawQuery(
-            "SELECT imported_at, card_uuid, source_path, batch, dest_name, status, message " +
-                "FROM import_log ${where}ORDER BY id DESC LIMIT ?",
-            arrayOf(limit.toString()),
-        ).use { c ->
-            buildList {
-                while (c.moveToNext()) {
-                    // Názvy souborů z karty mohou obsahovat zalomení řádku; v textu k zkopírování by padělaly řádky logu.
-                    fun one(s: String?) = s?.replace(Regex("[\\r\\n]+"), " ")
-                    val dest = if (c.isNull(4)) "-" else "${one(c.getString(3)) ?: "?"}/${one(c.getString(4))}"
-                    val msg = one(c.getString(6))?.let { " ($it)" } ?: ""
-                    add("${fmt.format(Date(c.getLong(0)))} ${c.getString(5)} [${c.getString(1)}] ${one(c.getString(2))} → $dest$msg")
-                }
-            }
-        }
+    fun counts(filter: LogFilter): Map<String, Int> {
+        val (where, args) = filter.where(System.currentTimeMillis(), withStatus = false)
+        return readableDatabase.rawQuery("SELECT status, COUNT(*) FROM import_log WHERE $where GROUP BY status", args)
+            .use { c -> buildMap { while (c.moveToNext()) put(c.getString(0), c.getInt(1)) } }
     }
+
+    /** Karty (a telefon), které mají v seznamu nějaký záznam; naposledy použité první. */
+    @Synchronized
+    fun sources(): List<String> =
+        readableDatabase.rawQuery("SELECT card_uuid FROM import_log WHERE hidden=0 GROUP BY card_uuid ORDER BY MAX(id) DESC", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
     /** Poslední aktivita v logu: čas, zdroj a souhrn dávky (nebo chyb, když se nic nezkopírovalo). */
     data class Activity(
@@ -163,14 +152,14 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
         ).use { c -> c.moveToFirst(); Activity(time, uuid, batch, c.getInt(0), c.getInt(1), c.getLong(2)) }
     }
 
-    /** Dávky z logu (nejnovější první) pro kontrolu zálohy; jen úspěšně zkopírované soubory z karet. */
+    /** Dávky z logu (nejnovější první) pro kontrolu zálohy, ze všech karet i z telefonu. */
     @Synchronized
-    fun verifyBatches(cardUuid: String): List<VerifyBatch> =
+    fun verifyBatches(): List<VerifyBatch> =
         readableDatabase.rawQuery(
-            "SELECT batch, COUNT(*), IFNULL(SUM(size),0) FROM import_log " +
-                "WHERE card_uuid=? AND status='COPIED' AND batch IS NOT NULL GROUP BY batch ORDER BY batch DESC",
-            arrayOf(cardUuid),
-        ).use { c -> buildList { while (c.moveToNext()) add(VerifyBatch(c.getString(0), cardUuid, c.getInt(1), c.getLong(2))) } }
+            "SELECT batch, card_uuid, COUNT(*), IFNULL(SUM(size),0) FROM import_log " +
+                "WHERE status='COPIED' AND batch IS NOT NULL GROUP BY batch, card_uuid ORDER BY batch DESC",
+            null,
+        ).use { c -> buildList { while (c.moveToNext()) add(VerifyBatch(c.getString(0), c.getString(1), c.getInt(2), c.getLong(3))) } }
 
     @Synchronized
     fun verifyEntries(cardUuid: String, batch: String): List<VerifyEntry> =
@@ -194,7 +183,7 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
     fun clearErrors(): Int = writableDatabase.delete("import_log", "status='ERROR'", null)
 
     /**
-     * Vyprázdní Activity log: chyby se smažou, ostatní záznamy se jen skryjí, protože podle nich se pozná
+     * Vyprázdní seznam v Logs: chyby se smažou, ostatní záznamy se jen skryjí, protože podle nich se pozná
      * už zkopírovaný soubor (deduplikace) a kontroluje záloha.
      */
     @Synchronized

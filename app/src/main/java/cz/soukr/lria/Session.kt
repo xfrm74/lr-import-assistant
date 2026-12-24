@@ -55,9 +55,6 @@ internal class Prepared(
 internal fun CardScan.signature(): Int =
     files.fold(files.size) { acc, f -> 31 * acc + f.relativePath.hashCode() + f.size.hashCode() }
 
-/** Obsah spodního listu s logem: strukturované řádky plus celý text ke zkopírování. */
-internal data class SheetContent(val title: String, val rows: List<LogRow>, val copyText: String, val errorsOnly: Boolean = false)
-
 /**
  * Stav obrazovky mimo Activity: přežije přepnutí do jiné appky, zámek obrazovky i znovuvytvoření
  * Activity (otočení). Ztratí se až se zabije proces.
@@ -69,7 +66,8 @@ internal object Session {
     var prepared by mutableStateOf<Prepared?>(null)
     var busy by mutableStateOf<Busy?>(null)
     var cacheInfo by mutableStateOf("")
-    var sheet by mutableStateOf<SheetContent?>(null)
+    /** Otevřené okno Logs a filtr, se kterým se otevřelo. */
+    var logs by mutableStateOf<LogStatus?>(null)
     var remoteBackup by mutableStateOf(false)
     var cleanupInbox by mutableStateOf(false)
     var verifyBackup by mutableStateOf(false)

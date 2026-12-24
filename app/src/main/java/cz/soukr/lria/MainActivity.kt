@@ -14,12 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -60,7 +55,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -112,7 +106,7 @@ class MainActivity : ComponentActivity() {
     private var prepared by Session::prepared
     private var busy by Session::busy
     private var cacheInfo by Session::cacheInfo
-    private var sheet by Session::sheet
+    private var logs by Session::logs
     private var confirmForce by Session::confirmForce
     private var confirmForgetCard by Session::confirmForgetCard
     private var quitAfterStop by Session::quitAfterStop
@@ -249,7 +243,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        sheet?.let { SheetView(it) }
+        logs?.let { initial ->
+            LogsSheet(
+                initial,
+                sourceLabel = { if (it == PhoneSource.UUID) PhoneSource.LABEL else cardDisplayName(it, null) ?: it },
+                onClose = { logs = null },
+            )
+        }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
         if (Session.howItWorks) HowItWorksSheet { Session.howItWorks = false }
@@ -263,7 +263,10 @@ class MainActivity : ComponentActivity() {
             }, onClose = { Session.pickDays = false })
         }
         if (Session.readerDiag) ReaderDiagnosticsSheet { Session.readerDiag = false }
-        if (Session.verifyBackup) VerifyBackupSheet(Session.lastScanUuid, Session.lastScan, InboxLocation.dir()) { Session.verifyBackup = false }
+        if (Session.verifyBackup) VerifyBackupSheet(
+            Session.lastScanUuid, Session.lastScan, InboxLocation.dir(),
+            sourceLabel = { if (it == PhoneSource.UUID) PhoneSource.LABEL else cardDisplayName(it, null) ?: it },
+        ) { Session.verifyBackup = false }
         Session.phoneSelection?.let { sel ->
             PhoneImportSheet(sel, slugStore, onStart = { plan, slug ->
                 Session.phoneSelection = null
@@ -310,8 +313,7 @@ class MainActivity : ComponentActivity() {
                     if (!importing) DropdownMenuItem(text = { Text("Delete from inbox…") }, onClick = { menu = false; Session.cleanupInbox = true })
                     if (!importing) DropdownMenuItem(text = { Text("Verify backup…") }, onClick = { menu = false; Session.verifyBackup = true })
                     DropdownMenuItem(text = { Text("Reader diagnostics") }, onClick = { menu = false; Session.readerDiag = true })
-                    DropdownMenuItem(text = { Text("Activity log") }, onClick = { menu = false; showLog(errorsOnly = false) })
-                    DropdownMenuItem(text = { Text("View errors") }, onClick = { menu = false; showLog(errorsOnly = true) })
+                    DropdownMenuItem(text = { Text("Logs") }, onClick = { menu = false; logs = LogStatus.ALL })
                     if (!importing) {
                         DropdownMenuItem(text = { Text("Save all again") }, enabled = ready, onClick = { menu = false; confirmForce = true })
                         DropdownMenuItem(
@@ -379,13 +381,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Poslední aktivita z logu (přežije i zavření appky); klepnutím se otevře Activity log. */
+    /** Poslední aktivita z logu (přežije i zavření appky); klepnutím se otevřou Logs. */
     @Composable
     private fun LastActivityTile() {
         val result = ImportState.progress?.result
         var last by remember { mutableStateOf<SqliteImportLog.Activity?>(null) }
         // Znovu se načte i po zavření oken, která mění log (mazání dávek).
-        androidx.compose.runtime.LaunchedEffect(result?.finishedAt, Session.cleanupInbox, Session.phoneSelection, Session.sheet == null) {
+        androidx.compose.runtime.LaunchedEffect(result?.finishedAt, Session.cleanupInbox, Session.phoneSelection, Session.logs == null) {
             last = withContext(Dispatchers.IO) { SqliteImportLog.get(this@MainActivity).lastActivity() }
         }
         val a = last ?: return
@@ -400,7 +402,7 @@ class MainActivity : ComponentActivity() {
             append("Copied ${a.copied} (${Bytes.format(a.bytes)})")
             if (a.errors > 0) append(", ${a.errors} errors")
         }
-        Card(onClick = { showLog(errorsOnly = false) }, modifier = Modifier.fillMaxWidth()) {
+        Card(onClick = { logs = LogStatus.ALL }, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Last activity", style = MaterialTheme.typography.titleSmall)
                 Text(source, style = MaterialTheme.typography.titleMedium)
@@ -411,7 +413,7 @@ class MainActivity : ComponentActivity() {
                     fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("Tap to open the activity log", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                Text("Tap to open the logs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -700,13 +702,13 @@ class MainActivity : ComponentActivity() {
                 StatTile(r.duplicates, "Skipped", Tone.Neutral, Modifier.weight(1f).fillMaxHeight())
                 StatTile(
                     r.errors, "Errors", if (r.errors > 0) Tone.Error else Tone.Neutral, Modifier.weight(1f).fillMaxHeight(),
-                    onClick = if (r.errors > 0) ({ showLog(errorsOnly = true) }) else null,
+                    onClick = if (r.errors > 0) ({ logs = LogStatus.ERRORS }) else null,
                 )
             }
         }
         r.firstProblem?.let { problem ->
             Banner(problem.replace("reading from the card failed: ", ""), Tone.Error, action = {
-                TextButton(onClick = { showLog(errorsOnly = true) }) { Text("View errors") }
+                TextButton(onClick = { logs = LogStatus.ERRORS }) { Text("View errors") }
             })
         }
         // Místo v telefonu se ukáže jen tam, kde je to příčina problému.
@@ -915,119 +917,11 @@ class MainActivity : ComponentActivity() {
         )
     }
 
-    /** Log a chyby: záznamy po blocích (soubor + důvod), s upozorněním na hromadnou příčinu a Copy nahoře. */
-    @Composable
-    private fun SheetView(content: SheetContent) {
-        val clipboard = androidx.compose.ui.platform.LocalClipboard.current
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
-        val rows = content.rows
-        // Seznam se otevře rovnou na celou výšku (bez mezistupně v polovině).
-        val sheetState = androidx.compose.material3.rememberBottomSheetState(
-            initialValue = androidx.compose.material3.SheetValue.Hidden,
-        )
-        androidx.compose.runtime.LaunchedEffect(Unit) { sheetState.expand() }
-        var confirmClear by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-        if (confirmClear) {
-            AlertDialog(
-                onDismissRequest = { confirmClear = false },
-                title = { Text(if (content.errorsOnly) "Clear errors?" else "Clear activity log?") },
-                text = {
-                    Text(
-                        if (content.errorsOnly) "The list of errors will be emptied. Copied files are not affected."
-                        else "The list will be emptied. The app still remembers which files it has copied, so nothing is imported twice.",
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        confirmClear = false
-                        val errorsOnly = content.errorsOnly
-                        thread {
-                            val log = SqliteImportLog.get(this@MainActivity)
-                            if (errorsOnly) log.clearErrors() else log.clearActivity()
-                            runOnUiThread { sheet = null }
-                        }
-                    }) { Text("Clear") }
-                },
-                dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
-            )
-        }
-        val errorMessages = rows.filter { it.status == "ERROR" }.mapNotNull { it.message }
-        val top = errorMessages.groupingBy { it }.eachCount().maxByOrNull { it.value }
-        ModalBottomSheet(
-            onDismissRequest = { sheet = null },
-            sheetState = sheetState,
-        ) {
-            Column(
-                Modifier.fillMaxHeight(0.92f).heightIn(max = 720.dp).padding(horizontal = 16.dp)
-                    .windowInsetsPadding(WindowInsets.navigationBars),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("${content.title} · ${rows.size}", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    TextButton(onClick = {
-                        scope.launch {
-                            clipboard.setClipEntry(
-                                androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("log", content.copyText)),
-                            )
-                        }
-                        Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
-                    }) { Text("Copy") }
-                    TextButton(onClick = { confirmClear = true }, enabled = rows.isNotEmpty()) { Text("Clear") }
-                }
-                if (top != null && top.value >= 5) {
-                    Banner("${Fmt.num(top.value)} files: ${top.key}", Tone.Error)
-                }
-                if (rows.isEmpty()) {
-                    Text("Nothing here yet.", style = MaterialTheme.typography.bodyMedium)
-                }
-                LazyColumn(Modifier.weight(1f)) {
-                    items(rows) { row ->
-                        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Row {
-                                Text(
-                                    row.sourcePath, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                                )
-                                Text(logTime(row.time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Text(
-                                if (row.status == "ERROR") (row.message ?: "Error")
-                                else if (row.status == "DELETED") "Deleted · ${row.message.orEmpty()}"
-                                else "${row.status.lowercase().replaceFirstChar { it.uppercase() }} → ${row.batch ?: "?"}/${row.destName ?: "?"}",
-                                style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                color = if (row.status == "ERROR") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-                }
-            }
-        }
-    }
-
-    /** Čas záznamu: jen hodiny, pokud je to dnes, jinak i datum. */
-    private fun logTime(epoch: Long): String {
-        val d = java.util.Date(epoch)
-        val sameDay = java.text.SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(d) ==
-            java.text.SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(java.util.Date())
-        return java.text.SimpleDateFormat(if (sameDay) "HH:mm:ss" else "MM-dd HH:mm", Locale.ROOT).format(d)
-    }
-
     private fun unresolvedModels(prep: Prepared): List<String> =
         selected(prep).mapNotNull { it.value.model }.distinct().sorted()
             .filter { slugStore.slugFor(it) == null && Slug.normalize(slugInputs[it].orEmpty(), Slug.MAX_LENGTH) == null }
 
     // ================================================================ logika
-
-    private fun showLog(errorsOnly: Boolean) {
-        val title = if (errorsOnly) "Errors" else "Activity log"
-        thread {
-            val log = SqliteImportLog.get(this)
-            val rows = log.rows(100, errorsOnly)
-            val text = log.recent(500, errorsOnly).joinToString("\n")
-            runOnUiThread { sheet = SheetContent(title, rows, text, errorsOnly) }
-        }
-    }
 
     /** Zapomene kartu: smaže její log i uložená metadata a načte ji od začátku. */
     private fun forgetCard(uuid: String) {
