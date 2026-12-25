@@ -77,7 +77,15 @@ class DamageCheckTest {
     @Test fun reportNeverCallsAFileOk() {
         val good = arw("g.arw", pixels())
         val bad = arw("z.arw", pixels().also { it.fill(0, 400_000, 402_048) })
-        val text = DamageReport.check(listOf(good, bad))
+        val originals = originalNames(listOf(VerifyEntry("DCIM/100MSDCF/DSC00443.ARW", "z.arw", 1, 0, null)))
+        val result = DamageReport.check(listOf(good, bad), originals = originals)
+        val text = result.text
+        val suspect = result.suspects.single()
+        for (picture in listOf(suspect.overview!!, suspect.detail!!)) {
+            assertEquals(picture.width * picture.height, picture.argb.size)
+            assertTrue("no red box", 0xFFFF2020.toInt() in picture.argb)
+        }
+        assertTrue(text, "z.arw (was DSC00443.ARW)" in text)
         assertTrue(text, text.startsWith("Suspicious: 1 · No damage found: 1 · Cannot check: 0"))
         assertTrue(text, "z.arw" in text && "zero pixels" in text)
         assertTrue(text, "OK" !in text)

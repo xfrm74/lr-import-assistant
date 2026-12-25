@@ -29,10 +29,21 @@ object DamageReport {
         null to CardProbe.causeChain(e)
     }
 
-    fun check(files: List<File>, progress: (Int) -> Unit = {}, tick: () -> Unit = {}): String {
-        val suspicious = StringBuilder()
+    /** Podezřelý soubor s náhledy; [title] má i původní název z karty. */
+    class Suspect(val title: String, val lines: List<String>, val overview: DamagePicture?, val detail: DamagePicture?)
+
+    class CheckResult(val text: String, val suspects: List<Suspect>)
+
+    /** Kolik podezřelých souborů dostane obrázek (kvůli paměti). */
+    private const val PICTURES = 30
+
+    fun check(
+        files: List<File>, progress: (Int) -> Unit = {}, tick: () -> Unit = {},
+        /** Nový název → původní název z karty, aby šlo snímek dohledat. */
+        originals: Map<String, String> = emptyMap(),
+    ): CheckResult {
+        val suspects = mutableListOf<Suspect>()
         val unchecked = StringBuilder()
-        var bad = 0
         var clean = 0
         var skipped = 0
         files.forEachIndexed { i, file ->
@@ -46,18 +57,26 @@ object DamageReport {
             }
             val found = DamageCheck.analyse(raw, tick = tick).findings
             if (found.isEmpty()) clean++ else {
-                bad++
-                suspicious.appendLine(file.name)
-                found.take(SHOWN).forEach { suspicious.appendLine("  " + it.describe(raw.width)) }
-                if (found.size > SHOWN) suspicious.appendLine("  … ${found.size - SHOWN} more")
+                val lines = found.take(SHOWN).map { it.describe(raw.width) } +
+                    listOfNotNull(if (found.size > SHOWN) "… ${found.size - SHOWN} more" else null)
+                val draw = suspects.size < PICTURES
+                suspects += Suspect(
+                    file.name + originals[file.name]?.let { " (was $it)" }.orEmpty(), lines,
+                    if (draw) DamagePicture.overview(raw, found) else null,
+                    if (draw) DamagePicture.detail(raw, found) else null,
+                )
             }
         }
-        return buildString {
-            appendLine("Suspicious: $bad · No damage found: $clean · Cannot check: $skipped")
+        val text = buildString {
+            appendLine("Suspicious: ${suspects.size} · No damage found: $clean · Cannot check: $skipped")
             appendLine("“No damage found” does not prove a file is good: damage in smooth areas cannot be seen.")
-            if (bad > 0) { appendLine(); appendLine("Suspicious:"); append(suspicious) }
+            if (suspects.isNotEmpty()) {
+                appendLine(); appendLine("Suspicious:")
+                suspects.forEach { s -> appendLine(s.title); s.lines.forEach { appendLine("  $it") } }
+            }
             if (skipped > 0) { appendLine(); appendLine("Cannot check:"); append(unchecked) }
         }
+        return CheckResult(text, suspects)
     }
 
     /** Zkouška kontroly: kolik zdravých souborů hlásí a kolik umělých poškození (jen v paměti) zachytí. */

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +59,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
     var batches by remember { mutableStateOf<List<VerifyBatch>?>(null) }
     var picked by remember { mutableStateOf<VerifyBatch?>(null) }
     var previewBatch by remember { mutableStateOf<String?>(null) }
+    var filesOf by remember { mutableStateOf<VerifyBatch?>(null) }
     /** Popis běžící kontroly; `null` = nic neběží. */
     var running by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -99,6 +102,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
     }
 
     previewBatch?.let { BatchPreviewDialog(inbox, it) { previewBatch = null } }
+    filesOf?.let { BatchFilesDialog(log, it) { filesOf = null } }
 
     // Běžící kontrolu ukončí jen tlačítko Stop, ne klepnutí vedle nebo stažení okna.
     ModalBottomSheet(
@@ -150,7 +154,11 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                                 )
                             }
                             // Náhled celé zálohované složky z telefonu (bez čtení karty).
-                            TextButton(onClick = { previewBatch = b.batch }, enabled = running == null && there) { Text("Preview") }
+                            Column(horizontalAlignment = Alignment.End) {
+                                TextButton(onClick = { previewBatch = b.batch }, enabled = running == null && there) { Text("Preview") }
+                                // Seznam je z logu, takže funguje i po smazání dávky z telefonu.
+                                TextButton(onClick = { filesOf = b }, enabled = running == null) { Text("Files") }
+                            }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                     }
@@ -207,6 +215,36 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
             }
         }
     }
+}
+
+/** Soubory dávky: původní název (s pořadovým číslem z foťáku) a nový název v `lria-inbox`. */
+@Composable
+private fun BatchFilesDialog(log: SqliteImportLog, batch: VerifyBatch, onClose: () -> Unit) {
+    var entries by remember { mutableStateOf<List<VerifyEntry>?>(null) }
+    LaunchedEffect(batch) {
+        entries = withContext(Dispatchers.IO) { log.verifyEntries(batch.cardUuid, batch.batch).sortedBy { it.destName } }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(RemoteBackup.prettyName(batch.batch)) },
+        text = {
+            val list = entries
+            if (list == null) Text("Reading the log…") else SelectionContainer {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(list) { e ->
+                        Column {
+                            Text(e.sourcePath.substringAfterLast('/'), style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace)
+                            Text(
+                                e.destName ?: "?", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+    )
 }
 
 /** Čtečku při kontrole opravuje zkušební čtení na pozadí ([CardProbe]); tady se jen čeká, až karta zase čte. */

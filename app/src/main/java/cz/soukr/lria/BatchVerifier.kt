@@ -5,6 +5,10 @@ import java.io.InputStream
 import java.util.zip.CRC32C
 
 /** Záznam z logu o jednom souboru zkopírovaném v dávce. */
+/** Nový název → původní název souboru na kartě (nebo v telefonu), podle logu. */
+fun originalNames(entries: List<VerifyEntry>): Map<String, String> =
+    entries.mapNotNull { e -> e.destName?.let { it to e.sourcePath.substringAfterLast('/') } }.toMap()
+
 data class VerifyEntry(
     val sourcePath: String,
     val destName: String?,

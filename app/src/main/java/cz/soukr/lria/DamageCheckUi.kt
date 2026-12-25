@@ -1,5 +1,12 @@
 package cz.soukr.lria
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -56,6 +63,7 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
     var done by remember { mutableIntStateOf(0) }
     var total by remember { mutableIntStateOf(0) }
     var report by remember { mutableStateOf<String?>(null) }
+    var suspects by remember { mutableStateOf<List<DamageReport.Suspect>>(emptyList()) }
     val running = job != null
 
     LaunchedEffect(inbox) { batches = withContext(Dispatchers.IO) { RemoteBackup.listBatches(inbox) } }
@@ -70,6 +78,7 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
     fun run(test: Boolean) {
         val dir = File(inbox, picked ?: return)
         report = null
+        suspects = emptyList()
         done = 0
         total = 0
         job = scope.launch {
@@ -77,13 +86,19 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
                 val all = DamageReport.candidates(dir)
                 val files = if (test) DamageReport.sample(all) else all
                 total = files.size
-                if (files.isEmpty()) "No Sony ARW files in this batch. Other formats cannot be checked yet."
+                if (files.isEmpty()) DamageReport.CheckResult("No Sony ARW files in this batch. Other formats cannot be checked yet.", emptyList())
                 else {
                     val tick = { ensureActive() }
-                    if (test) DamageReport.test(files, { done = it }, tick) else DamageReport.check(files, { done = it }, tick)
+                    if (test) DamageReport.CheckResult(DamageReport.test(files, { done = it }, tick), emptyList()) else {
+                        val log = SqliteImportLog.get(context)
+                        val originals = log.verifyBatches().filter { it.batch == dir.name }
+                            .flatMap { log.verifyEntries(it.cardUuid, it.batch) }.let(::originalNames)
+                        DamageReport.check(files, { done = it }, tick, originals)
+                    }
                 }
             }
-            report = "${dir.name}\n$text"
+            suspects = text.suspects
+            report = "${dir.name}\n${text.text}"
             ReaderEvents.log(context.applicationContext, "damage check: ${report!!.lineSequence().take(8).joinToString(" | ")}")
             job = null
         }
@@ -100,7 +115,8 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
                     "“Test the check” damages copies in memory to show how reliable the check is on your photos.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (!running && suspects.isNotEmpty() && report != null) SuspectList(report!!, suspects, Modifier.weight(1f))
+            else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val text = report
                 when {
                     running -> Text("File ${done + 1} of $total… Closing this sheet stops the check.", style = MaterialTheme.typography.bodyLarge)
@@ -141,4 +157,33 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** Nálezy rovnou s obrázky: celý snímek s rámečkem a pod ním zvětšené okolí prvního nálezu. */
+@Composable
+private fun SuspectList(report: String, suspects: List<DamageReport.Suspect>, modifier: Modifier) {
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            // Souhrn (prvé řádky zprávy); podrobnosti jsou u jednotlivých souborů a v Copy.
+            Text(report.lineSequence().take(3).joinToString("\n"), style = MaterialTheme.typography.bodyMedium)
+        }
+        items(suspects) { s ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                HorizontalDivider()
+                Text(s.title, style = MaterialTheme.typography.titleSmall)
+                s.overview?.let { Picture(it, "Whole photo, the suspicious place in a red box") }
+                s.detail?.let { Picture(it, "Close-up of the suspicious place") }
+                SelectionContainer {
+                    Text(s.lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Picture(p: DamagePicture, label: String) {
+    val image = remember(p) { Bitmap.createBitmap(p.argb, p.width, p.height, Bitmap.Config.ARGB_8888).asImageBitmap() }
+    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Image(image, contentDescription = label, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
 }

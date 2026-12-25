@@ -32,7 +32,8 @@ object DamageCheck {
     /** Senzorová data: [pixels] po řádcích šířky [width]; [start] = první pixel na hranici 512 B v souboru. */
     class Raw(val pixels: ShortArray, val width: Int, val start: Int)
 
-    data class Finding(val pixel: Int, val text: String) {
+    /** [length] = kolik pixelů od [pixel] nález zabírá (kvůli rámečku v náhledu). */
+    data class Finding(val pixel: Int, val text: String, val length: Int = SEG) {
         fun describe(width: Int) = "row ${pixel / width}, column ${pixel % width}: $text"
     }
 
@@ -106,11 +107,11 @@ object DamageCheck {
             val v = p[i].toInt() and 0xFFFF
             if (v > 16383) { if (firstOver < 0) firstOver = i; over++ }
             if (v == 0) zeros++ else {
-                if (zeros >= ZERO_RUN) findings += Finding(i - zeros, "$zeros zero pixels in a row")
+                if (zeros >= ZERO_RUN) findings += Finding(i - zeros, "$zeros zero pixels in a row", zeros)
                 zeros = 0
             }
         }
-        if (zeros >= ZERO_RUN) findings += Finding(p.size - zeros, "$zeros zero pixels in a row")
+        if (zeros >= ZERO_RUN) findings += Finding(p.size - zeros, "$zeros zero pixels in a row", zeros)
         if (over > 0) findings += Finding(firstOver, "$over values above 14 bits")
 
         val segments = ((p.size - raw.start) / SEG).coerceAtLeast(0)
@@ -155,7 +156,7 @@ object DamageCheck {
                     val score = sum / count
                     val head = sorted[first]
                     if (score < (shifts[head]?.first ?: Float.MAX_VALUE)) {
-                        shifts[head] = score to Finding(raw.start + head * SEG, "${count * SEG * 2} B look shifted by ${"%+d".format(k * 2)} B")
+                        shifts[head] = score to Finding(raw.start + head * SEG, "${count * SEG * 2} B look shifted by ${"%+d".format(k * 2)} B", count * SEG)
                     }
                 }
                 first = i
