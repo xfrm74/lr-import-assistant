@@ -23,6 +23,8 @@ RATIO = 0.55                                # po posunu musí rozdíl klesnout a
 FLOOR = 3.0                                 # a původní rozdíl musí být aspoň tolikrát nad běžným šumem
 ZERO_RUN = 64
 MIN_RUN = 4
+PROBE = 96                                  # o kolik pixelů vedle se zkouší, jestli posun sedí jen přesně
+SHARP = 0.15                                # a o kolik násobků šumu tam musí sedět hůř
 
 
 class Unsupported(Exception):
@@ -109,6 +111,8 @@ def analyse(raw, width, start, noise=None):
             continue
         index = start + suspect[:, None] * SEG + np.arange(SEG)
         for k in SHIFTS:
+            if k + ref == 0:                    # u úzkého obrazu by se úsek porovnával sám se sebou
+                continue
             other = index + k + ref
             inside = (other >= 0).all(axis=1) & (other < size).all(axis=1)
             if not inside.any():
@@ -116,6 +120,12 @@ def analyse(raw, width, start, noise=None):
             shifted = np.abs(v[index[inside]] - v[other[inside]]).mean(axis=1)
             before = here[suspect[inside]]
             good = (shifted < RATIO * before) & (before - shifted > (FLOOR - 1) * noise)
+            # Skutečný posun sedí jen přesně; hrana nebo linka (futra, dveře) sedí i o kousek vedle.
+            gi = np.flatnonzero(good)
+            if len(gi):
+                iv = index[inside][gi]
+                near = [np.abs(v[iv] - v[np.clip(iv + k + ref + d, 0, size - 1)]).mean(axis=1) for d in (-PROBE, PROBE)]
+                good[gi] = np.minimum(*near) - shifted[gi] > SHARP * noise
             for seg, s, b in zip(suspect[inside][good], shifted[good], before[good]):
                 best = matches.setdefault(k, {}).get(seg)
                 if best is None or s / b < best:

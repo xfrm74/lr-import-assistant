@@ -23,6 +23,8 @@ object DamageCheck {
     private const val FLOOR = 3f                 // a původní rozdíl musí být aspoň tolikrát nad běžným šumem
     private const val ZERO_RUN = 64
     private const val MIN_RUN = 4                // na stejný posun musí sedět tolik úseků za sebou (ostrá hrana se netrefí)
+    private const val PROBE = 96                 // o kolik pixelů vedle se zkouší, jestli posun sedí jen přesně
+    private const val SHARP = 0.15f              // a o kolik násobků šumu tam musí sedět hůř
     private const val MAX_PIXELS = 150_000_000L
 
     private val LUT = FloatArray(65536) { sqrt(it.toFloat()) }   // po odmocnině je šum světel a stínů zhruba stejný
@@ -135,10 +137,14 @@ object DamageCheck {
             val suspects = (0 until segments).filter { here[it] > FLOOR * level }
             for (k in SHIFTS) {
                 tick()
+                if (k + ref == 0) continue    // u úzkého obrazu by se úsek porovnával sám se sebou
                 for (s in suspects) {
                     val shifted = mismatch(s, k + ref)
                     val before = here[s]
                     if (!(shifted < RATIO * before && before - shifted > (FLOOR - 1) * level)) continue
+                    // Skutečný posun sedí jen přesně; hrana nebo linka (futra, dveře) sedí i o kousek vedle.
+                    fun near(delta: Int) = mismatch(s, delta).let { if (it.isNaN()) Float.MAX_VALUE else it }
+                    if (minOf(near(k + ref - PROBE), near(k + ref + PROBE)) - shifted <= SHARP * level) continue
                     matches.getOrPut(k) { HashMap() }.merge(s, shifted / before) { a, b -> minOf(a, b) }
                 }
             }

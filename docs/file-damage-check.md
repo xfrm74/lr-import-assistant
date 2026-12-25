@@ -56,3 +56,10 @@ Hledá hodnoty nad 14 bitů, aspoň 64 nul za sebou a aspoň 4 úseky po 512 B z
 Na 12 umělých obrázcích (skript `tools/damage-check.py`, ne fotky z foťáku): 0 falešných poplachů, posun 64 KB zachycen
 ve 100 %, 2 KB v 99 %, cizí a nulová data ve 100 %, převrácený bit v 6–8 %. **Na skutečných souborech neověřeno**; od
 toho je v appce „Test the check". Kritérium k ponechání: aspoň 80 % posunů 64 KB a méně než 1 falešný poplach ze 100.
+
+**Na fotkách z A7C II (25. 12. 2026):** první verze měla záchyt 95,5 % (64 KB) a 29,5 % (2 KB), ale označila 5 z 51
+zdravých souborů; vždy šlo o hranu futer a dveří. Proto se shoda po posunu počítá, jen když o 96 pixelů vedle sedí
+zřetelně hůř (hrana nebo linka sedí i vedle). Na umělých obrázcích s tenkými šikmými linkami klesly falešné poplachy
+ze 4 z 8 na 0, záchyt 64 KB je tam ale nižší (81 %, dřív 97 %). U posunu 2 KB záchyt v obtížných scénách (linky na
+plynulém přechodu) klesl ze 78 % na 56 %, na hladkých sadách zůstal nízký. Na fotkách po úpravě
+zatím neověřeno.

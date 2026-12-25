@@ -63,6 +63,23 @@ class DamageCheckTest {
         }
     }
 
+    /** Tenké šikmé linky (spára u dveří): řádek nesedí na sousední, ale po posunu ano. */
+    @Test fun tiltedThinLinesAreNotDamage() {
+        for (slope in listOf(0.001, 0.0035, 0.01, 0.025)) {
+            val r = Random(3)
+            val p = ShortArray(w * h) {
+                val x = it % w
+                val y = it / w
+                val gain = if (y % 2 == 0) (if (x % 2 == 0) 0.5 else 1.0) else (if (x % 2 == 0) 1.0 else 0.7)
+                var scene = 4000 + 800 * sin(x / 311.0 + y / 173.0)
+                for (r0 in listOf(100, 300, 450)) if (y > r0 + slope * x && y < r0 + 6 + slope * x) scene -= 2800
+                (512 + gain * scene + r.nextInt(-40, 41)).toInt().toShort()
+            }
+            val found = DamageCheck.analyse(DamageCheck.Raw(p, w, 157)).findings
+            assertEquals("slope $slope", emptyList<DamageCheck.Finding>(), found)
+        }
+    }
+
     @Test fun catchesArtificialDamage() {
         val raw = DamageCheck.load(arw("d.arw", pixels()))
         val noise = DamageCheck.analyse(raw).noise
