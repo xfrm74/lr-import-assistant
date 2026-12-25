@@ -56,6 +56,15 @@ class DamageCheckTest {
         assertThrows(DamageCheck.Unsupported::class.java) { DamageCheck.load(cut) }
     }
 
+    /** ARW bez hlavičky je poškozený, ne „nelze zkontrolovat“. */
+    @Test fun missingHeaderIsSuspicious() {
+        val good = arw("s.arw", pixels()).readBytes()
+        val shifted = tmp.newFile("shifted.arw").apply { writeBytes(ByteArray(1024) { 7 } + good) }
+        val result = DamageReport.check(listOf(shifted))
+        assertTrue(result.text, result.text.startsWith("Suspicious: 1 · No damage found: 0 · Cannot check: 0"))
+        assertTrue(result.text, "a TIFF header found at byte 1024" in result.text)
+    }
+
     @Test fun healthyImagesHaveNoFindings() {
         for (seed in 1..3) {
             val found = DamageCheck.analyse(DamageCheck.load(arw("h$seed.arw", pixels(seed)))).findings

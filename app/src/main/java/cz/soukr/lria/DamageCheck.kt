@@ -29,7 +29,23 @@ object DamageCheck {
 
     private val LUT = FloatArray(65536) { sqrt(it.toFloat()) }   // po odmocnině je šum světel a stínů zhruba stejný
 
-    class Unsupported(message: String) : Exception(message)
+    open class Unsupported(message: String) : Exception(message)
+
+    /** Soubor je vidět poškozený (ARW bez hlavičky TIFF); [message] popisuje jeho začátek. */
+    class Damaged(message: String) : Unsupported(message)
+
+    private const val HEADER = 0x002A4949        // „II*\0“
+
+    /** Co je na začátku souboru a jestli hlavička neleží o kus dál (posun dat po 1 KB). */
+    private fun describeStart(data: ByteBuffer): String {
+        val head = minOf(data.limit(), 4096)
+        val bytes = (0 until minOf(head, 16)).joinToString(" ") { "%02X".format(data.get(it).toInt() and 0xFF) }
+        val zeros = (0 until head).count { data.get(it) == 0.toByte() }
+        val at = (1024 until minOf(data.limit() - 8, 1 shl 20) step 512)
+            .firstOrNull { data.getInt(it) == HEADER && data.getInt(it + 4) == 8 }
+        return "starts with $bytes; ${if (head > 0) zeros * 100 / head else 0} % zeros in the first $head B; " +
+            (at?.let { "a TIFF header found at byte $it (data shifted?)" } ?: "no TIFF header in the first 1 MB")
+    }
 
     /** Senzorová data: [pixels] po řádcích šířky [width]; [start] = první pixel na hranici 512 B v souboru. */
     class Raw(val pixels: ShortArray, val width: Int, val start: Int)
@@ -42,14 +58,15 @@ object DamageCheck {
     class Analysis(val findings: List<Finding>, val noise: Float)
 
     fun load(file: File): Raw = RandomAccessFile(file, "r").use { f ->
-        if (f.length() < 16 || f.length() > Int.MAX_VALUE) throw Unsupported("not a RAW file")
+        if (f.length() > Int.MAX_VALUE) throw Unsupported("not a RAW file")
+        if (f.length() < 16) throw Damaged("only ${f.length()} B long")
         val data = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, f.length()).order(ByteOrder.LITTLE_ENDIAN)
         parse(data)
     }
 
     private fun parse(data: ByteBuffer): Raw {
         val size = data.limit().toLong()
-        if (data.getInt(0) != 0x002A4949) throw Unsupported("not a TIFF-based file")
+        if (data.getInt(0) != HEADER) throw Damaged("no ARW header, ${Bytes.format(size)}; ${describeStart(data)}")
         val queue = ArrayDeque<Long>()
         queue.add(data.getInt(4).toLong() and 0xFFFFFFFFL)
         val seen = HashSet<Long>()

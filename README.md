@@ -347,7 +347,7 @@ USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání 
 
 ## Kontrola poškozených souborů (pokusná)
 
-Menu **Check files for damage…** projde ARW soubory vybrané dávky a hledá poškozená data, když už není originál na porovnání. Zatím umí jen **nekomprimovaný Sony ARW**. Soubory jen čte. Výsledek je **Suspicious**, **No damage found** nebo **Cannot check**; „No damage found“ neznamená, že je soubor v pořádku (v hladké ploše poškození vidět není). U nálezu je rovnou obrázek (celý snímek s červeným rámečkem a zvětšené místo, kreslené ze senzorových dat, barvy jen přibližné) a původní název z karty (seznam obou názvů je ve **Verify backup** → **Files**). **Test the check** na vašich fotkách ukáže, kolik zdravých souborů hlásí a kolik umělých poškození (jen v paměti) zachytí.
+Menu **Check files for damage…** projde ARW soubory vybrané dávky a hledá poškozená data, když už není originál na porovnání. Zatím umí jen **nekomprimovaný Sony ARW**. Soubory jen čte. Výsledek je **Suspicious**, **No damage found** nebo **Cannot check**; „No damage found“ neznamená, že je soubor v pořádku (v hladké ploše poškození vidět není). Soubor ARW bez správné hlavičky se hlásí jako podezřelý s popisem svého začátku. U nálezu je rovnou obrázek (celý snímek s červeným rámečkem a zvětšené místo, kreslené ze senzorových dat, barvy jen přibližné) a původní název z karty (seznam obou názvů je ve **Verify backup** → **Files**). **Test the check** na vašich fotkách ukáže, kolik zdravých souborů hlásí a kolik umělých poškození (jen v paměti) zachytí.
 
 ## Import z telefonu (výběr v Galerii)
 

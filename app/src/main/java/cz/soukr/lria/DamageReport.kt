@@ -49,8 +49,15 @@ object DamageReport {
         files.forEachIndexed { i, file ->
             tick()
             progress(i)
-            val (raw, why) = load(file)
-            if (raw == null) {
+            val title = file.name + originals[file.name]?.let { " (was $it)" }.orEmpty()
+            val raw: DamageCheck.Raw
+            try {
+                raw = DamageCheck.load(file)
+            } catch (e: DamageCheck.Damaged) {
+                suspects += Suspect(title, listOf(e.message.orEmpty()), null, null)
+                return@forEachIndexed
+            } catch (e: Exception) {
+                val why = if (e is DamageCheck.Unsupported) e.message else "cannot be read (${e.javaClass.simpleName})"
                 skipped++
                 unchecked.appendLine("${file.name}: $why")
                 return@forEachIndexed
@@ -59,9 +66,9 @@ object DamageReport {
             if (found.isEmpty()) clean++ else {
                 val lines = found.take(SHOWN).map { it.describe(raw.width) } +
                     listOfNotNull(if (found.size > SHOWN) "… ${found.size - SHOWN} more" else null)
-                val draw = suspects.size < PICTURES
+                val draw = suspects.count { it.overview != null } < PICTURES
                 suspects += Suspect(
-                    file.name + originals[file.name]?.let { " (was $it)" }.orEmpty(), lines,
+                    title, lines,
                     if (draw) DamagePicture.overview(raw, found) else null,
                     if (draw) DamagePicture.detail(raw, found) else null,
                 )
