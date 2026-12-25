@@ -64,3 +64,8 @@ ze 4 z 8 na 0, záchyt 64 KB je tam ale nižší (81 %, dřív 97 %). U posunu 2
 plynulém přechodu) klesl ze 78 % na 56 %, na hladkých sadách zůstal nízký. Na fotkách po úpravě (v0.2.173, stejná dávka)
 0 z 51 označených; zkouška na 10 souborech: 64 KB 94 %, 2 KB 24 %, cizí a nulová data 100 %, 0,1 s na soubor. Na závěr
 o falešných poplaších je to málo souborů (pro „méně než 1 ze 100“ jich je potřeba zhruba 300).
+
+**Skutečný vzorek (25. 12. 2026):** v dávce `20261209-001449` (208 souborů) čtyři ARW (DSC01796, 01804, 01811, 01825)
+začínají nulami (ověřeny první 4 KB) a hlavička TIFF leží až na bajtu 65536, tedy data jsou nejspíš posunutá o 64 KB
+(konec souboru pak chybí; neověřeno). Dávka vznikla před kontrolou nulového začátku při importu (15. 12. 2026), ta by
+takový soubor dnes odmítla a četla znovu. Zbylých 204 souborů bez nálezu. Příčina není známá.
