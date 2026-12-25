@@ -66,7 +66,9 @@ class ImportService : Service() {
         val log = SqliteImportLog.get(this)
         val inbox = InboxLocation.dir()
         val speed = ImportSpeed()
-        val importer = Importer(inbox, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = speed::add)
+        val importer = Importer(
+            inbox, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = speed::add, dropCache = { PageCache.drop(it) },
+        )
         mismatches = 0
         losses = 0
         cardGone = false
@@ -91,22 +93,28 @@ class ImportService : Service() {
         val planned = allPlanned.filter { RangeFilter.keep(job.onlyDays, cutoff, it.capturedAt) }
         val outOfRange = allPlanned.size - planned.size
 
+        // Nedokončené kopie po dřívějším ukončení appky; na Raspberry Pi nepatří.
+        val leftovers = PartFiles.clean(inbox)
+        if (leftovers > 0) ReaderEvents.log(this, "removed $leftovers unfinished .part file(s) from an earlier import")
+        RemoteBackup.refresh(inbox)
+
         publish(ImportProgress(Phase.CHECKING, 0, planned.size))
         var candidates = importer.analyzeAll(planned, ignoreLog = job.force) { done, total ->
             publish(ImportProgress(Phase.CHECKING, done, total))
         }
-        // Hromadné selhání čtení = výpadek čtečky: počká se na návrat karty (výzva k přepojení) a nečitelné soubory se zkusí znovu.
-        var waits = 0
-        while (waits++ < 3) {
-            val bad = candidates.filter { it.ioFailure }
-            if (bad.size < minOf(3, candidates.size) || bad.size * 2 < candidates.size) break
-            ReaderEvents.log(this, "duplicate check: ${bad.size} of ${candidates.size} files unreadable (${bad.first().error}), waiting for the reader")
-            if (!awaitCard(job.cardUuid, bad.first(), bad, 0, planned.size, 0, 0, System.currentTimeMillis(), Phase.CHECKING, "duplicate check")) break
-            val redo = importer.analyzeAll(bad.map { it.planned }, ignoreLog = job.force) { done, total ->
-                publish(ImportProgress(Phase.CHECKING, done, total))
-            }
-            val replacement = bad.indices.associate { bad[it].planned to redo[it] }
-            candidates = candidates.map { if (it.ioFailure) replacement[it.planned] ?: it else it }
+        // Nepřečtené soubory (i jen pár po krátkém výpadku) se zkusí znovu; když karta nečte, počká se na ni.
+        candidates = retryUnreadable(
+            candidates,
+            stop = { ImportState.cancelRequested || ImportState.stopRequested },
+            cardReady = { all ->
+                val bad = all.filter { it.ioFailure }
+                val others = all.filter { !it.ioFailure }.ifEmpty { bad }
+                ReaderEvents.log(this, "duplicate check: ${bad.size} of ${all.size} files unreadable (${bad.first().error}), reading them again")
+                CardCheck.readable(others.map { it.planned.source.source to it.planned.source.size }) ||
+                    awaitCard(job.cardUuid, bad.first(), others, 0, planned.size, 0, 0, System.currentTimeMillis(), Phase.CHECKING, "duplicate check")
+            },
+        ) { again ->
+            importer.analyzeAll(again, ignoreLog = job.force) { done, total -> publish(ImportProgress(Phase.CHECKING, done, total)) }
         }
         val duplicates = candidates.count { it.duplicate }
         val problems = candidates.filter { it.error != null }
@@ -140,6 +148,7 @@ class ImportService : Service() {
 
         if (toCopy.isNotEmpty()) {
             inbox.mkdirs()
+            InboxVisibility.apply(this)
             val free = inbox.usableSpace
             if (bytesTotal + MARGIN > free) {
                 publish(ImportProgress(Phase.FINISHED, result = result(Outcome.NO_SPACE, null, 0, 0, free)))
@@ -264,7 +273,9 @@ class ImportService : Service() {
             }
             dir.deleteRecursively()
             val log = MemoryImportLog()
-            val importer = Importer(dir, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = timing)
+            val importer = Importer(
+                dir, log, waitRounds = WAIT_ROUNDS, onMismatch = ::mismatch, onTiming = timing, dropCache = { PageCache.drop(it) },
+            )
             var candidate = importer.analyze(p)
             var waits = 0
             while (candidate.ioFailure && waits++ < WAIT_ROUNDS && recover()) candidate = importer.analyze(p)

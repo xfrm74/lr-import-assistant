@@ -43,6 +43,7 @@ object RemoteBackup {
      */
     fun buildIgnore(selected: Collection<String>): String = buildString {
         appendLine(MARKER)
+        appendLine("*.part")    // nedokončené kopie se neposílají ani z vybraných dávek
         for (name in selected.toSortedSet()) {
             require(name.isNotEmpty() && '/' !in name && name != "." && name != "..") { "Bad batch name" }
             appendLine("!/${escape(name)}")
@@ -77,6 +78,12 @@ object RemoteBackup {
     fun load(inbox: File): Set<String>? {
         val f = File(inbox, FILE_NAME)
         return try { if (f.exists()) parseSelected(f.readText()) else emptySet() } catch (_: Exception) { null }
+    }
+
+    /** Přepíše vlastní `.stignore` podle současných pravidel; cizí nebo chybějící soubor nechá být. */
+    fun refresh(inbox: File) {
+        val f = File(inbox, FILE_NAME)
+        if (runCatching { f.isFile && f.readText().lineSequence().any { it == MARKER } }.getOrDefault(false)) update(inbox)
     }
 
     /** Přidá a odebere dávky oproti výběru, který je v souboru právě teď, takže se neztratí mezitím zapsaná změna. */

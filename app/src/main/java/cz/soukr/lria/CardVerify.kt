@@ -11,7 +11,11 @@ interface RereadSource : FileSource
 
 /** Soubor na kartě čtený přes Android: před každým otevřením proudu se zahodí jeho stránky v mezipaměti. */
 class UncachedSource(private val original: FileSource) : RereadSource {
-    override fun openReader(): RandomReader = original.openReader()
+    override fun openReader(): RandomReader {
+        // Mezipaměť patří souboru, ne popisovači, takže stačí ji zahodit přes proud.
+        runCatching { original.openStream().use { if (it is java.io.FileInputStream) PageCache.drop(it.fd) } }
+        return original.openReader()
+    }
 
     override fun openStream(): java.io.InputStream = original.openStream().also { stream ->
         if (stream is java.io.FileInputStream) runCatching { PageCache.drop(stream.fd) }

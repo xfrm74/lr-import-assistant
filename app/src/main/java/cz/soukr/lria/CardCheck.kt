@@ -18,7 +18,8 @@ object CardCheck {
                 // Prostřední polovina souboru: začátek a konec už četl otisk pro kontrolu duplicit.
                 val from = size / 4
                 val span = (size / 2 - BLOCK).coerceAtLeast(0)
-                source.openReader().use { r ->
+                // Bez mezipaměti: jinak by mrtvá karta mohla vypadat, že čte.
+                UncachedSource(source).openReader().use { r ->
                     r.seek(if (span > 0) from + random.nextLong(span) else 0)
                     r.readFully(ByteArray(minOf(BLOCK.toLong(), size).toInt()))
                 }

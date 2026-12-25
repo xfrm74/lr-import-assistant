@@ -56,6 +56,8 @@ class Importer(
     /** Po zkopírovaném souboru: velikost, doba kopírování a doba druhého čtení (`null` = neověřovalo se). */
     private val onTiming: (bytes: Long, copyMillis: Long, checkMillis: Long?) -> Unit = { _, _, _ -> },
     private val now: () -> Long = System::currentTimeMillis,
+    /** Zahodí mezipaměť souboru, aby se hotová kopie četla pokud možno z úložiště (viz [PageCache]). */
+    private val dropCache: (java.io.FileDescriptor) -> Unit = {},
 ) {
     /** Při [ignoreLog] se duplicity neberou v úvahu, takže se zkopíruje všechno znovu (nový úplný backup). */
     fun analyze(planned: PlannedFile, ignoreLog: Boolean = false): Candidate {
@@ -173,6 +175,11 @@ class Importer(
                     part.delete()
                     return fail(cardUuid, c, batch, "verification failed: the copy on the phone differs from the data read from the card")
                 }
+                // Do logu jde otisk ověřené kopie; ten z kontroly duplicit pochází z jediného čtení karty.
+                val fingerprint = Fingerprint.compute(LocalFileSource(part))
+                if (c.fingerprint != null && fingerprint != c.fingerprint) {
+                    onMismatch("${p.source.relativePath}: the first read for the duplicate check differed from the verified copy")
+                }
                 // Přesun bez přepsání: když cíl mezitím vznikl, selže místo tichého přepsání.
                 try {
                     Files.move(part.toPath(), dest.toPath())
@@ -180,7 +187,7 @@ class Importer(
                     part.delete()
                     return fail(cardUuid, c, batch, "target appeared during the copy, not overwriting")
                 }
-                record(cardUuid, p, name, batch, crc, c.fingerprint, ImportStatus.COPIED, null)
+                record(cardUuid, p, name, batch, crc, fingerprint, ImportStatus.COPIED, null)
                 onTiming(p.source.size, copyMillis, checkMillis)
                 return ImportOutcome.Copied
             } catch (e: CancellationException) {
@@ -249,6 +256,7 @@ class Importer(
         val crc = CRC32C()
         val buf = ByteArray(1 shl 20)
         file.inputStream().use { i ->
+            runCatching { dropCache(i.fd) }
             while (true) {
                 val n = i.read(buf)
                 if (n < 0) break

@@ -283,7 +283,7 @@ Tohle jsou věci, které nejsou z kódu vidět a které se při vývoji ukázaly
 - **Foťák s chybně nastavenými hodinami** dá souborům špatný čas (appka věří foťáku). Výběr dnů se pak řídí tímto časem.
 - **Soubory bez času v metadatech** dostanou čas ze souboru na kartě (a v souhrnu na to appka upozorní).
 - Pokud proces zemře přesně po přejmenování souboru a před zápisem do logu, příští import soubor zkopíruje do nové dávky znovu (nic se neztratí).
-- **Galerie Samsung** uvidí soubory v `Pictures/lria-inbox` (složka nemá `.nomedia`).
+- **Galerie Samsung** soubory v `Pictures/lria-inbox` nezobrazuje: appka do složky dává `.nomedia`. Tím ji nevidí ani jiné appky, které berou fotky ze seznamu médií telefonu (může se to týkat i importu v Lightroomu). Menu **Show inbox in Gallery** ji zase zobrazí; soubory zůstávají na místě.
 - Texty v appce jsou **jen anglicky** a napevno v kódu.
 
 ## 11. Sestavení, testy, instalace

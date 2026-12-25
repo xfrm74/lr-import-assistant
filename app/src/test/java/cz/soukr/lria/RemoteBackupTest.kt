@@ -20,7 +20,7 @@ class RemoteBackupTest {
         val t = RemoteBackup.buildIgnore(listOf("20261208-143000", "20261208-101500"))
         val lines = t.trim().lines().filter { !it.startsWith("#") }
         assertEquals(
-            listOf("!/20261208-101500", "!/20261208-101500/**", "!/20261208-143000", "!/20261208-143000/**", "*"),
+            listOf("*.part", "!/20261208-101500", "!/20261208-101500/**", "!/20261208-143000", "!/20261208-143000/**", "*"),
             lines,
         )
         assertEquals(setOf("20261208-101500", "20261208-143000"), RemoteBackup.parseSelected(t))

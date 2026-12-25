@@ -303,12 +303,15 @@ class MainActivity : ComponentActivity() {
     private fun cardDisplayName(uuid: String, systemName: String?): String? =
         Session.cardNames[uuid]?.takeIf { it.isNotBlank() } ?: systemName
 
+    private fun keepCard(r: ImportResult) = if (r.isPhone) "" else "Do not erase the card yet. "
+
     // ---------------------------------------------------------------- horní lišta a menu
 
     @Composable
     private fun TopBar(screen: Screen) {
         var menu by remember { mutableStateOf(false) }
         var tools by remember { mutableStateOf(false) }
+        var inboxHidden by remember { mutableStateOf(InboxVisibility.hidden(this)) }
         val importing = screen is Screen.Importing
         val ready = screen is Screen.Ready
         TopAppBar(
@@ -339,6 +342,10 @@ class MainActivity : ComponentActivity() {
                         }
                         item("Back up to Raspberry Pi…") { Session.remoteBackup = true }
                         if (!importing) item("Delete from inbox…") { Session.cleanupInbox = true }
+                        item(if (inboxHidden) "Show inbox in Gallery" else "Hide inbox from Gallery") {
+                            inboxHidden = !inboxHidden
+                            InboxVisibility.setHidden(applicationContext, inboxHidden)
+                        }
                         item("Logs") { logs = LogStatus.ALL }
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text("Diagnostics & tools ›") }, onClick = { tools = true })
@@ -799,11 +806,11 @@ class MainActivity : ComponentActivity() {
                         "Erase the card only when the photos are also in Lightroom or on the Raspberry Pi.", Tone.Success)
             r.outcome == Outcome.DONE && r.copied > 0 ->
                 Hero(Icons.Default.Warning, "Done with ${r.errors} errors",
-                    "Nothing was written to the card, so you can remove it. Review the errors below.", Tone.Warning)
+                    "Nothing was written to the card, so you can remove it. " + keepCard(r) + "Review the errors below.", Tone.Warning)
             r.outcome == Outcome.DONE ->
                 Hero(Icons.Default.Warning, "Nothing was saved",
                     "${Fmt.num(r.errors)} files could not be saved. Nothing was written to the card, so you can remove it. " +
-                        "Review the errors below.", Tone.Error)
+                        keepCard(r) + "Review the errors below.", Tone.Error)
             r.outcome == Outcome.STOPPED ->
                 Hero(Icons.Default.Info, "Stopped · ${Fmt.num(r.copied)} of ${Fmt.num(r.toCopy)} copied",
                     "Tap Save the rest to continue. Nothing was written to the card, so you can also remove it.", Tone.Info)
@@ -816,7 +823,7 @@ class MainActivity : ComponentActivity() {
                     (if (r.copied == 0) "The app could not read the files from the card. "
                     else "Import stopped after ${Fmt.num(r.copied)} files. ") +
                         "The card may have been removed or the reader lost contact. Unplug the reader from the phone, " +
-                        "reconnect it and tap Refresh; files already copied are skipped.", Tone.Error)
+                        "reconnect it and tap Refresh; files already copied are skipped. " + keepCard(r), Tone.Error)
             r.outcome == Outcome.TIMEOUT ->
                 Hero(Icons.Default.Info, "Stopped by the system",
                     "Android limits long background transfers. ${Fmt.num(r.copied)} files were copied. " +
@@ -1209,6 +1216,7 @@ class MainActivity : ComponentActivity() {
             is InboxFolder.Status.Failed -> "Cannot use ${r.dir}: ${r.reason}"
             else -> null
         }
+        InboxVisibility.apply(applicationContext)
         return listOfNotNull(moved, ensured).joinToString("\n").ifEmpty { null }
     }
 

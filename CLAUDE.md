@@ -5,7 +5,8 @@ Android appka (Kotlin, Compose, minSdk 34, balíček `cz.soukr.lria`) pro telefo
 ## Pravidla, která se nemění bez dotazu
 - **Na kartu se nikdy nezapisuje** (ani přezdívka karty; ta je jen v appce podle UUID).
 - **Formát názvů** `YYYYMMDD_HHMMSS_NNNN_slug.ext` (slug podle modelu z EXIF) a **deduplikace** (nový název + velikost + otisk) se nemění. Falešná shoda = ztracená fotka, proto se přeskakuje jen při shodě všech tří. Log v SQLite nikdy nemazat; „Clear all" i „Clear errors" v Logs záznamy jen skrývají (`hidden`).
-- Appka sama nemaže fotky; jen ručně menu „Delete from inbox…".
+- Appka sama nemaže fotky; jen ručně menu „Delete from inbox…". Na začátku importu maže jen vlastní nedokončené `.part`.
+- `lria-inbox` je před Galerií skrytá souborem `.nomedia` (`InboxVisibility`, v menu jde zobrazit).
 - **Zelená = uloženo, jantarová = zkontrolovat, červená = selhalo** (pevná paleta v `Theme.kt`, ne barvy z tapety). „Uloženo“/„OK“ se nesmí ukázat bez důkazu (0 souborů, ignorované typy, kopie už není v telefonu). Výjimka na přání: zámek přístupu k čtečce je červený/zelený.
 - Karta se čte přes SAF/Android (ne přes USB přímo). Vlastní parsery metadat (`ExifReader`, `VideoReader`), ne `ExifInterface`.
 
