@@ -337,20 +337,23 @@ class MainActivity : ComponentActivity() {
                             item("Test damage check…") { Session.damageCheck = true }
                         }
                     } else {
+                        // Pořadí: karta a import → zálohy v telefonu → ostatní.
                         if (!importing) {
                             item("Refresh") { refresh(manual = true) }
                             item("Import from phone…") { pickFromGallery() }
+                            HorizontalDivider()
                             item("Verify backup…") { Session.verifyBackup = true }
                         }
-                        item("Back up to Raspberry Pi…") { Session.remoteBackup = true }
-                        if (!importing) item("Delete from inbox…") { Session.cleanupInbox = true }
                         item(if (inboxHidden) "Show inbox in Gallery" else "Hide inbox from Gallery") {
                             inboxHidden = !inboxHidden
                             InboxVisibility.setHidden(applicationContext, inboxHidden)
                         }
-                        item("Logs") { logs = LogStatus.ALL }
+                        if (!importing) item("Delete from inbox…") { Session.cleanupInbox = true }
                         HorizontalDivider()
+                        item("Logs") { logs = LogStatus.ALL }
+                        item("Back up to Raspberry Pi…") { Session.remoteBackup = true }
                         DropdownMenuItem(text = { Text("Diagnostics & tools ›") }, onClick = { tools = true })
+                        HorizontalDivider()
                         item("Quit") { onQuitClicked() }
                         DropdownMenuItem(
                             text = { Text("Version ${BuildConfig.VERSION_NAME} · ${BuildConfig.GIT_SHA} · ${BuildConfig.BUILD_TIME}", style = MaterialTheme.typography.labelSmall) },
@@ -446,7 +449,8 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun ScanningBody(card: CardStatus.Found?) {
         val b = busy
-        Hero(Icons.Default.Refresh, "Reading card…", "Reading photo metadata. Nothing is written to the card.") {
+        val step = if (b != null && b.total > 0) "Step 2 of 2: reading photo details" else "Step 1 of 2: looking for files"
+        Hero(Icons.Default.Refresh, "Reading card…", "$step. Nothing is written to the card.") {
             if (card != null) {
                 CardLabelRow(
                     Fmt.cardLabel(cardDisplayName(card.uuid, card.name), card.uuid),
@@ -498,6 +502,7 @@ class MainActivity : ComponentActivity() {
             (status?.details() ?: listOf("Checking what is already saved…")).forEach {
                 Text(it, style = MaterialTheme.typography.bodyMedium)
             }
+            if (status == null) ThickProgress(null, "Checking what is already saved")
             if (tight) Text("Not enough free space for the new files.", style = MaterialTheme.typography.bodyMedium)
             ReaderWarningLine { Session.readerDiag = true }
         }
@@ -688,6 +693,7 @@ class MainActivity : ComponentActivity() {
                     )
                     Text("${Bytes.format(p.bytesDone)} of ${Bytes.format(p.bytesTotal)}", style = MaterialTheme.typography.bodyLarge)
                     Text("File ${Fmt.num(p.done)} of ${Fmt.num(p.total)}${transferRate(p)}", style = MaterialTheme.typography.bodyMedium)
+                    Text("Each file is copied, then read again to verify it.", style = MaterialTheme.typography.bodySmall)
                     Text(
                         p.current, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -891,6 +897,11 @@ class MainActivity : ComponentActivity() {
         val short = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 480
         val big = Modifier.fillMaxWidth().height(if (short) 56.dp else 64.dp)
         ActionBar {
+            // Mimo čtení karty by jinak nebylo vidět, že appka pracuje („Checking the card…“, soubory z telefonu).
+            busy?.takeIf { screen !is Screen.Scanning }?.let {
+                Text(it.text, style = MaterialTheme.typography.labelMedium)
+                ThickProgress(null, it.text)
+            }
             when (screen) {
                 Screen.NoPermission -> Button(onClick = ::openPermissionSettings, modifier = big) { Text("Open settings") }
                 Screen.NoCard -> {

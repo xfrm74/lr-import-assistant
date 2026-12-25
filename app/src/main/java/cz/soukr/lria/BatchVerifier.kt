@@ -26,6 +26,9 @@ data class VerifyBatch(val batch: String, val cardUuid: String, val files: Int, 
  * s hodnotou zapsanou v logu při kopírování. Na kartu se nic nezapisuje.
  */
 object BatchVerifier {
+    /** Co se právě děje: [number]. soubor z [count], co se s ním dělá a kolik problémů už se našlo. */
+    data class Step(val number: Int, val count: Int, val name: String, val action: String, val problems: Int)
+
 
     class Report(
         val checked: Int,
@@ -119,6 +122,7 @@ object BatchVerifier {
         /** Volá se, když soubor nejde přečíst; počká na návrat karty a vrátí `true` (zkusit znovu), nebo `false`. */
         recover: () -> Boolean = { false },
         onProgress: (doneBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+        onStep: (Step) -> Unit = {},
     ): Report {
         val onCard = cardFiles.associateBy { it.relativePath }
         val total = entries.sumOf { it.size }
@@ -141,6 +145,10 @@ object BatchVerifier {
         for (e in entries) {
             if (cancelled() || cardFailures >= MAX_CARD_FAILURES) break
             visited++
+            fun step(action: String) = onStep(
+                Step(visited, entries.size, e.sourcePath.substringAfterLast('/'), action,
+                    readErrors.size + mismatch.size + missingInInbox.size + inboxMismatch.size),
+            )
             val file = onCard[e.sourcePath]
             if (file == null || file.size != e.size) {
                 if (file == null) missingOnCard += e.sourcePath
@@ -159,13 +167,17 @@ object BatchVerifier {
                     while (attempt++ < 3) {
                         try {
                             var read = 0L
+                            step("Reading from the card")
                             crc = crcOf(file.source.openStream(), cancelled) { n -> read += n; onProgress(base + read, total) }
                             err = null; break
                         } catch (ex: Exception) {
                             // Zmizelá karta se hlásí i jako IllegalArgumentException nebo SecurityException.
                             err = ex
                             if (attempt < 3) { retries++; Thread.sleep(1_000) }
-                            else if (!cancelled() && recoveries++ < 2 && recover()) { retries++; attempt = 0 }
+                            else if (!cancelled() && recoveries++ < 2) {
+                                step("Waiting for the card to come back")
+                                if (recover()) { retries++; attempt = 0 }
+                            }
                         }
                     }
                     if (cancelled()) break
@@ -184,6 +196,7 @@ object BatchVerifier {
                         var matches = crc == e.crc
                         while (!matches && again < 2 && !cancelled()) {
                             again++
+                            step("Data differs, reading from the card again")
                             matches = try {
                                 crcOf(file.source.openStream(), cancelled) == e.crc
                             } catch (ex: Exception) {
@@ -209,6 +222,7 @@ object BatchVerifier {
             }
             if (inboxBatchDir != null && e.destName != null) {
                 val f = File(inboxBatchDir, e.destName)
+                step("Checking the copy on the phone")
                 when {
                     !f.isFile -> missingInInbox += "${inboxBatchDir.name}/${e.destName}"
                     f.length() != e.size -> inboxMismatch += "${inboxBatchDir.name}/${e.destName} (size ${f.length()}, expected ${e.size})"
@@ -251,6 +265,7 @@ object BatchVerifier {
         inboxBatchDir: File,
         cancelled: () -> Boolean = { false },
         onProgress: (doneBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
+        onStep: (Step) -> Unit = {},
     ): Report {
         val total = entries.sumOf { it.size }
         var done = 0L
@@ -263,6 +278,7 @@ object BatchVerifier {
             val f = File(inboxBatchDir, name)
             val shown = "${inboxBatchDir.name}/$name"
             checked++
+            onStep(Step(checked, entries.size, name, "Checking the copy on the phone", missing.size + differs.size))
             val base = done
             if (!f.isFile) {
                 missing += shown

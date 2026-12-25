@@ -88,7 +88,7 @@ Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings
 
 Panel s kartou ukazuje počet a velikost **nových** souborů a kolik jich je na kartě celkem a už uložených. **Zelený je jen když je podle logu uložená celá karta a kopie pořád leží v `lria-inbox`**; když už v telefonu nejsou (smazané po importu do Lightroomu), je neutrální s textem „All copied before“ a znovu se nekopírují. Prázdná karta ani karta se soubory, které appka neumí uložit (HIF, CR3, MTS…), zelená není a takové soubory appka vypíše jantarově před importem i po něm; když jsou uložené jen zvolené dny, napíše, kolik souborů mimo ně uložených není. Shoda se tu počítá podle názvu a velikosti, otisk obsahu porovná až **Save** (u hotové karty **Check again**). Čtečka je na hlavní obrazovce jeden řádek (vpravo je zámek: zelený **Access allowed**, červený **Access blocked**; klepnutím na červený se povolí USB přístup k čtečce, import na něm nezávisí), celá dlaždice se ukáže až při problému. Přepínač **Back up to Raspberry Pi** zařadí novou dávku rovnou do zálohy; volba se pamatuje, výchozí je vypnuto. Konec importu ohlásí oznámení se zvukem (kanál „Import finished“).
 
-Menu: Refresh, Import from phone…, Verify backup…, Back up to Raspberry Pi…, Delete from inbox…, Logs, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Save all again…, Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává) a Test damage check….
+Menu: Refresh, Import from phone…, Verify backup…, Show/Hide inbox in Gallery, Delete from inbox…, Logs, Back up to Raspberry Pi…, Diagnostics & tools, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Save all again…, Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává) a Test damage check….
 
 **Poznámka ke čtečce:** po výměně karty ve čtečce je potřeba čtečku **odpojit od telefonu a zapojit znovu**. Jinak si Android pamatuje starou kartu (viz [kapitolu 9](#9-věci-které-nás-překvapily)).
 
@@ -360,6 +360,8 @@ Menu **Import from phone…** otevře Samsung Galerii (jinak systémový výběr
 - **Záloha na Pi:** přepínač *Back up to Raspberry Pi* (výchozí zapnuto, volba se pamatuje) po zkopírování zapíše novou dávku do `.stignore`, tedy do výběru pro Syncthing; přenos pak dělá Syncthing stejně jako u dávek z karty.
 
 ## Kontrola zálohy (Verify backup)
+
+Při běhu se místo seznamu dávek ukáže průběh ve dvou krocích (porovnání a hledání poškozených dat v ARW): ukazatel, číslo a název souboru, co se s ním právě dělá, rychlost a odhad zbývajícího času.
 
 Menu → **Verify backup…**. Vyberete jednu dávku z logu (ze všech karet i z telefonu; u každé je tlačítko **Preview**).
 **Check phone files** funguje i bez karty: zkontroluje, že soubory dávky v `lria-inbox` mají pořád velikost a CRC32C

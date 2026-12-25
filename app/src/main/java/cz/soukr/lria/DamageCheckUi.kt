@@ -104,7 +104,13 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val text = report
                 when {
-                    running -> Text("File ${done + 1} of $total… Closing this sheet stops the check.", style = MaterialTheme.typography.bodyLarge)
+                    running -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Testing the check on copies damaged in memory", style = MaterialTheme.typography.titleMedium)
+                        ThickProgress(if (total > 0) done.toFloat() / total else null, "Test progress")
+                        Text(
+                            (if (total == 0) "Finding ARW files…" else "File ${done + 1} of $total.") + " Closing this sheet stops the test.",
+                             style = MaterialTheme.typography.bodyMedium)
+                    }
                     text != null -> SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace) }
                     batches == null -> Text("Reading lria-inbox…")
                     batches!!.isEmpty() -> Text("No batches in lria-inbox.")
