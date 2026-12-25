@@ -61,5 +61,6 @@ toho je v appce „Test the check". Kritérium k ponechání: aspoň 80 % posun�
 zdravých souborů; vždy šlo o hranu futer a dveří. Proto se shoda po posunu počítá, jen když o 96 pixelů vedle sedí
 zřetelně hůř (hrana nebo linka sedí i vedle). Na umělých obrázcích s tenkými šikmými linkami klesly falešné poplachy
 ze 4 z 8 na 0, záchyt 64 KB je tam ale nižší (81 %, dřív 97 %). U posunu 2 KB záchyt v obtížných scénách (linky na
-plynulém přechodu) klesl ze 78 % na 56 %, na hladkých sadách zůstal nízký. Na fotkách po úpravě
-zatím neověřeno.
+plynulém přechodu) klesl ze 78 % na 56 %, na hladkých sadách zůstal nízký. Na fotkách po úpravě (v0.2.173, stejná dávka)
+0 z 51 označených; zkouška na 10 souborech: 64 KB 94 %, 2 KB 24 %, cizí a nulová data 100 %, 0,1 s na soubor. Na závěr
+o falešných poplaších je to málo souborů (pro „méně než 1 ze 100“ jich je potřeba zhruba 300).
