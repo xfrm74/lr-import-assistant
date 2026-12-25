@@ -345,6 +345,10 @@ USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání 
 
 **Automatický přístup k čtečce.** V dialogu systému po zapojení čtečky (nebo po klepnutí na zámek) stačí jednou zaškrtnout „vždy“. Android pak přístup uděluje při každém zapojení sám a jen potichu spustí `UsbAttachActivity`, která nic neukáže. Pro každý typ čtečky se potvrzuje zvlášť; po přeinstalování appky znovu.
 
+## Kontrola poškozených souborů (pokusná)
+
+Menu **Check files for damage…** projde ARW soubory vybrané dávky a hledá poškozená data, když už není originál na porovnání. Zatím umí jen **nekomprimovaný Sony ARW**. Soubory jen čte. Výsledek je **Suspicious**, **No damage found** nebo **Cannot check**; „No damage found“ neznamená, že je soubor v pořádku (v hladké ploše poškození vidět není). **Test the check** na vašich fotkách ukáže, kolik zdravých souborů hlásí a kolik umělých poškození (jen v paměti) zachytí.
+
 ## Import z telefonu (výběr v Galerii)
 
 Menu **Import from phone…** otevře Samsung Galerii (jinak systémový výběr) s výběrem více fotek a videí. Totéž udělá **Sdílet → LR Import Assistant** přímo z Galerie. Vybrané soubory appka uloží stejnou cestou jako z karty: nová dávka `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`, názvy `YYYYMMDD_HHMMSS_NNNN_slug.ext`, kontrola duplicit přes log, kopie se ověřuje CRC. Rozdíly:

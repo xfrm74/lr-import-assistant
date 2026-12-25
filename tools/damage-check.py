@@ -22,6 +22,7 @@ SHIFTS = [s * 512 for n in range(1, 9) for s in (n, -n)]   # posuny o 1 až 8 KB
 RATIO = 0.55                                # po posunu musí rozdíl klesnout aspoň na tenhle podíl
 FLOOR = 3.0                                 # a původní rozdíl musí být aspoň tolikrát nad běžným šumem
 ZERO_RUN = 64
+MIN_RUN = 4
 
 
 class Unsupported(Exception):
@@ -100,7 +101,8 @@ def analyse(raw, width, start, noise=None):
     if noise is None:
         noise = float(np.nanmedian(local["above"][1]))
 
-    hits = {}
+    # Posun se uzná, jen když na stejný posun sedí aspoň MIN_RUN úseků za sebou; ostrá hrana se trefí jen jednou dvakrát.
+    matches = {}
     for name, (ref, here) in local.items():
         suspect = np.flatnonzero(here > FLOOR * noise)
         if not len(suspect):
@@ -115,11 +117,21 @@ def analyse(raw, width, start, noise=None):
             before = here[suspect[inside]]
             good = (shifted < RATIO * before) & (before - shifted > (FLOOR - 1) * noise)
             for seg, s, b in zip(suspect[inside][good], shifted[good], before[good]):
-                best = hits.get(seg)
-                if best is None or s / b < best[0]:
-                    hits[seg] = (s / b, k)
-    for seg, (ratio, k) in sorted(hits.items()):
-        findings.append((int(start + seg * SEG), "looks shifted by %+d B (difference %.0f %%)" % (k * 2, ratio * 100)))
+                best = matches.setdefault(k, {}).get(seg)
+                if best is None or s / b < best:
+                    matches[k][int(seg)] = float(s / b)
+    hits = {}
+    for k, segments in matches.items():
+        run = []
+        for seg in sorted(segments) + [None]:
+            if run and seg != run[-1] + 1:
+                if len(run) >= MIN_RUN:
+                    hits.setdefault(run[0], (sum(segments[r] for r in run) / len(run), k, len(run)))
+                run = []
+            if seg is not None:
+                run.append(seg)
+    for seg, (ratio, k, n) in sorted(hits.items()):
+        findings.append((int(start + seg * SEG), "%d B look shifted by %+d B" % (n * SEG * 2, k * 2)))
     return findings, noise
 
 
@@ -147,14 +159,16 @@ DAMAGE = (
     ("64 KB shifted by 1 KB", "shift", 32768),
     ("2 KB shifted by 1 KB", "shift", 1024),
     ("1023 B of foreign data", "foreign", 512),
+    ("8 KB from elsewhere", "moved", 4096),
     ("4 KB of zeros", "zeros", 2048),
     ("1 flipped bit", "bit", 1),
 )
 
 
-def damage(raw, width, kind, length, rng):
+def damage(raw, width, kind, length, rng, start):
     """Poškozená kopie okolí náhodného místa: (výřez, poloha poškození ve výřezu, začátek výřezu)."""
-    at = int(rng.integers(0, (len(raw) - length - 8192) // 256)) * 256 + 4096   # hranice 512 B
+    # Vadný blok z čtečky začíná na hranici 512 B v souboru.
+    at = start + int(rng.integers(16, (len(raw) - length - 8192) // SEG)) * SEG
     first = max(0, at // width - 8) // 2 * 2
     last = min(len(raw) // width, (at + length) // width + 10)
     part = raw[first * width:last * width].copy()
@@ -165,6 +179,9 @@ def damage(raw, width, kind, length, rng):
         part[a:a + length] = raw[source:source + length]
     elif kind == "foreign":
         part[a:a + length] = rng.integers(0, 65536, length, np.uint16)
+    elif kind == "moved":
+        source = int(rng.integers(0, len(raw) - length))
+        part[a:a + length] = raw[source:source + length]
     elif kind == "zeros":
         part[a:a + length] = 0
     else:
@@ -190,7 +207,7 @@ def measure(paths, trials=20, seed=1):
             print("         row %d, column %d: %s" % (at // width, at % width, text))
         for name, kind, length in DAMAGE:
             for _ in range(trials):
-                part, a, origin = damage(raw, width, kind, length, rng)
+                part, a, origin = damage(raw, width, kind, length, rng, start)
                 first = (start - origin) % SEG
                 found, _ = analyse(part, width, first, noise)
                 near = any(a - 4 * width <= pos < a + length + 4 * width for pos, _ in found)

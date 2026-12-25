@@ -1,6 +1,6 @@
 # Kontrola poškozených souborů („File looks damaged“): co jde zjistit
 
-Návrh z 24. 12. 2026, v appce zatím není. Týká se souborů, ke kterým už není originál na porovnání (např. import
+Návrh z 24. 12. 2026. Od 25. 12. 2026 je v appce pokusně **nekomprimovaný Sony ARW** (menu „Check files for damage…", `DamageCheck`); ostatní formáty zatím ne. Týká se souborů, ke kterým už není originál na porovnání (např. import
 přímo v Lightroomu). U importu přes LRIA je spolehlivější druhé čtení a **Compare with card**.
 
 ## Princip
@@ -47,3 +47,12 @@ Umělá data, ne soubory z foťáků; na skutečných RAW se musí čísla změ�
 2. Výsledky: „Looks damaged“, „No damage found“ a „Cannot check image data (uncompressed)“. Nikdy ne „OK“.
 3. Spouštět ručně nad dávkou nebo výběrem z telefonu, nic nemazat ani neblokovat import.
 4. Nejdřív ověřit na skutečných souborech z každého foťáku, že zdravé soubory projdou.
+
+## Nekomprimovaný ARW: jak to dělá appka
+
+Hledá hodnoty nad 14 bitů, aspoň 64 nul za sebou a aspoň 4 úseky po 512 B za sebou, které nesedí na řádek stejné barvy
+(o dva výš nebo níž), ale sedí po posunu o stejný násobek 1 KB. Kratší série dávaly falešné poplachy na ostrých hranách.
+
+Na 12 umělých obrázcích (skript `tools/damage-check.py`, ne fotky z foťáku): 0 falešných poplachů, posun 64 KB zachycen
+ve 100 %, 2 KB v 99 %, cizí a nulová data ve 100 %, převrácený bit v 6–8 %. **Na skutečných souborech neověřeno**; od
+toho je v appce „Test the check". Kritérium k ponechání: aspoň 80 % posunů 64 KB a méně než 1 falešný poplach ze 100.

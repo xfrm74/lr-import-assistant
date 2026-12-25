@@ -264,6 +264,7 @@ class MainActivity : ComponentActivity() {
         }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
+        if (Session.damageCheck) DamageCheckSheet(InboxLocation.dir()) { Session.damageCheck = false }
         if (Session.howItWorks) HowItWorksSheet { Session.howItWorks = false }
         if (Session.pickDays) {
             val prep = prepared
@@ -339,6 +340,7 @@ class MainActivity : ComponentActivity() {
                             item("Refresh") { refresh(manual = true) }
                             item("Import from phone…") { pickFromGallery() }
                             item("Verify backup…") { Session.verifyBackup = true }
+                            item("Check files for damage…") { Session.damageCheck = true }
                         }
                         item("Back up to Raspberry Pi…") { Session.remoteBackup = true }
                         if (!importing) item("Delete from inbox…") { Session.cleanupInbox = true }
