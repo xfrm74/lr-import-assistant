@@ -234,6 +234,8 @@ class MainActivity : ComponentActivity() {
 
         // Displej se při čtení a importu nezhasíná (služba na popředí drží jen proces, ne displej).
         KeepScreenOn(importRunning || busy != null)
+        // Při čtení karty se po minutě bez dotyku displej ztmaví na černou; diagnostiku otevřenou uživatelem nezakrývá.
+        ScreenSaverOverlay(progress, enabled = importRunning && !Session.importingPhone && !Session.readerDiag)
 
         Scaffold(
             topBar = { TopBar(screen) },
@@ -665,6 +667,7 @@ class MainActivity : ComponentActivity() {
                     p.current, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                KeepUnlocked()
             }
             p.phase == Phase.COPYING -> {
                 val pct = if (p.bytesTotal > 0) (p.bytesDone * 100 / p.bytesTotal).toInt() else 0
@@ -681,8 +684,7 @@ class MainActivity : ComponentActivity() {
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // Jantarová je vyhrazená pro ztracenou kartu; připomínka, která tu je vždycky, je neutrální.
-                if (!Session.importingPhone) Banner("Keep the reader plugged in until it says finished.", Tone.Neutral)
+                if (!Session.importingPhone) KeepUnlocked()
                 StorageCard(space, adding = (p.bytesTotal - p.bytesDone).coerceAtLeast(0), addingNote = "when finished")
             }
             else -> Hero(Icons.Default.Refresh, if (p.phase == Phase.CHECKING) "Checking duplicates…" else "Preparing…") {
@@ -690,8 +692,19 @@ class MainActivity : ComponentActivity() {
                     Text("${Fmt.num(p.done)} / ${Fmt.num(p.total)}", style = MaterialTheme.typography.titleMedium)
                     ThickProgress(p.done.toFloat() / p.total, "Checking duplicates")
                 } else ThickProgress(null, "Preparing")
+                if (!Session.importingPhone) KeepUnlocked()
             }
         }
+    }
+
+    /** Proč nezamykat a jak šetřit displej. Jantarová je vyhrazená pro ztracenou kartu, tahle připomínka je neutrální. */
+    @Composable
+    private fun KeepUnlocked() {
+        Banner(
+            "Keep the reader plugged in, stay in this app and do not lock the phone: a locked phone cannot reconnect the card. " +
+                "The screen turns black by itself after 1 minute to save power.",
+            Tone.Neutral, action = { TextButton(onClick = { ScreenSaver.dimNow() }) { Text("Dim now") } },
+        )
     }
 
     /** Pauza mezi dávkami testu. */
@@ -704,6 +717,7 @@ class MainActivity : ComponentActivity() {
         Hero(Icons.Default.Refresh, "Break, the card is resting", "Keep the reader plugged in. Nothing is saved to the phone.") {
             Text("Reading continues in ${Fmt.duration(((p.breakUntil - now) / 1000).coerceAtLeast(0))}.", style = MaterialTheme.typography.bodyLarge)
             Text("${Bytes.format(p.bytesDone)} read so far", style = MaterialTheme.typography.bodyMedium)
+            KeepUnlocked()
         }
     }
 
@@ -1094,8 +1108,14 @@ class MainActivity : ComponentActivity() {
 
     // Při návratu do appky (jiná appka, zámek obrazovky) se karta znovu nečte, pokud se nic nezměnilo;
     // jinak by se zahodila už přečtená metadata.
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        ScreenSaver.touched()
+    }
+
     override fun onResume() {
         super.onResume()
+        ScreenSaver.touched()
         // Dialog USB přístupu se zobrazí jen v popředí; ze služby na pozadí by se neukázal. Ptá se se jednou za připojení čtečky.
         UsbPing.requestIfNeeded(this)
         if (needsRefresh()) refresh()

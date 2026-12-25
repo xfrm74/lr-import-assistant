@@ -46,7 +46,8 @@ private val sections: List<Pair<String, List<String>>> = listOf(
     "When the card fails" to listOf(
         "The unfinished .part file is deleted and the file is tried again after 2 s and 5 s, then the app tries to " +
             "reconnect the reader by software: it takes the reader from Android and gives it back, like a replug. " +
-            "Nothing is written to the card. It needs access to the reader (green lock) and an unlocked phone. " +
+            "Nothing is written to the card. Do not lock the phone or leave the app while the card is read: the screen " +
+            "stays on and turns black after 1 minute. The reconnect needs access to the reader (green lock) and an unlocked phone. " +
             "If that does not help, the app asks you to replug the reader. If the card does not come back, that file is logged as an error and the rest continues. " +
             "Files already copied stay.",
     ),
