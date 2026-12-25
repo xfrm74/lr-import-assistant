@@ -64,6 +64,8 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
     var running by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
     var report by remember { mutableStateOf<BatchVerifier.Report?>(null) }
+    /** Kontrola obsahu ARW v telefonu; `null` = neproběhla (dávka v telefonu není, nebo ji uživatel zastavil). */
+    var damage by remember { mutableStateOf<DamageReport.CheckResult?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     val stop = remember { AtomicBoolean(false) }
 
@@ -84,12 +86,32 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
 
     fun close() { stop.set(true); onClose() }
 
-    fun start(what: String, check: (onProgress: (Long, Long) -> Unit) -> BatchVerifier.Report) {
-        stop.set(false); running = what; progress = 0f; failure = null
+    fun start(b: VerifyBatch, what: String, check: (onProgress: (Long, Long) -> Unit) -> BatchVerifier.Report) {
+        stop.set(false); running = what; progress = 0f; failure = null; damage = null
         scope.launch {
             try {
+                // Výsledek se ukáže až po obou krocích, aby se „OK“ neobjevilo před kontrolou obsahu.
                 report = withContext(Dispatchers.IO) {
-                    check { d, t -> progress = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 1f }
+                    val result = check { d, t -> progress = if (t > 0) (d.toFloat() / t).coerceIn(0f, 1f) else 1f }
+                    val dir = File(inbox, b.batch)
+                    if (result.verdict != BatchVerifier.Verdict.STOPPED && dir.isDirectory) {
+                        running = "Checking file contents…"
+                        progress = 0f
+                        val files = DamageReport.candidates(dir)
+                        damage = try {
+                            DamageReport.check(
+                                files, progress = { progress = it.toFloat() / files.size },
+                                tick = { if (stop.get()) throw ContentCheckStopped() },
+                                originals = originalNames(log.verifyEntries(b.cardUuid, b.batch)),
+                            )
+                        } catch (e: ContentCheckStopped) {
+                            null
+                        }
+                        damage?.let {
+                            ReaderEvents.log(context.applicationContext, "damage check: ${b.batch} ${it.text.lineSequence().take(8).joinToString(" | ")}")
+                        }
+                    }
+                    result
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -122,8 +144,9 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
             Text("Verify backup", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Pick an import batch. Compare with card reads its files again from the card and compares them with " +
-                    "the checksums saved at copy time. Check phone files only tests that the copies on the phone have " +
-                    "not changed since. Nothing is written to the card.",
+                    "the checksums saved at copy time. Check phone files tests that the copies on the phone have not " +
+                    "changed since. Both also look for damaged data inside uncompressed Sony ARW files. " +
+                    "Nothing is written to the card.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val list = batches
@@ -131,7 +154,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
             when {
                 list == null -> Text("Reading the log…", style = MaterialTheme.typography.bodyMedium)
                 list.isEmpty() -> Text("The log has no batches yet.", style = MaterialTheme.typography.bodyMedium)
-                r != null -> ReportView(r, Modifier.weight(1f))
+                r != null -> ReportView(r, damage, stop.get(), Modifier.weight(1f))
                 else -> LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { "${it.cardUuid}/${it.batch}" }) { b ->
                         Row(
@@ -178,13 +201,19 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { if (running != null) stop.set(true) else close() }) { Text(if (running != null) "Stop" else "Close") }
                 if (r != null) {
+                    damage?.let { d ->
+                        TextButton(onClick = {
+                            context.getSystemService(android.content.ClipboardManager::class.java)
+                                .setPrimaryClip(android.content.ClipData.newPlainText("verify", "${picked?.batch}\n${d.text}"))
+                        }) { Text("Copy") }
+                    }
                     Button(onClick = { report = null }, modifier = Modifier.weight(1f)) { Text("Verify another") }
                 } else {
                     OutlinedButton(
                         enabled = running == null && folderThere,
                         onClick = {
                             val b = picked ?: return@OutlinedButton
-                            start("Checking phone files…") { onProgress ->
+                            start(b, "Checking phone files…") { onProgress ->
                                 BatchVerifier.verifyPhone(
                                     log.verifyEntries(b.cardUuid, b.batch), File(inbox, b.batch),
                                     cancelled = { stop.get() }, onProgress = onProgress,
@@ -199,7 +228,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                             val b = picked ?: return@Button
                             // Jako při importu: před každým čtením se soubor vyhodí z mezipaměti, ať jde z karty.
                             val files = scan?.files?.map { it.copy(source = UncachedSource(it.source)) } ?: return@Button
-                            start("Reading the card…") { onProgress ->
+                            start(b, "Reading the card…") { onProgress ->
                                 BatchVerifier.verify(
                                     log.verifyEntries(b.cardUuid, b.batch), files, log.copiedKeys(b.cardUuid),
                                     File(inbox, b.batch).takeIf { it.isDirectory },
@@ -216,6 +245,8 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
         }
     }
 }
+
+private class ContentCheckStopped : RuntimeException()
 
 /** Soubory dávky: původní název (s pořadovým číslem z foťáku) a nový název v `lria-inbox`. */
 @Composable
@@ -259,7 +290,7 @@ private fun waitForCard(context: android.content.Context, files: List<SourceFile
 }
 
 @Composable
-private fun ReportView(r: BatchVerifier.Report, modifier: Modifier) {
+private fun ReportView(r: BatchVerifier.Report, damage: DamageReport.CheckResult?, stopped: Boolean, modifier: Modifier) {
     val sections = listOf(
         "Could not be read from the card (reader dropped out)" to r.readErrors,
         "Card returned wrong data, a re-read matched the backup" to r.badReads,
@@ -279,7 +310,23 @@ private fun ReportView(r: BatchVerifier.Report, modifier: Modifier) {
                     Tone.Warning to if (r.checked == 0) "Nothing could be compared." else "Incomplete. $counts Some files were not there to compare."
                 BatchVerifier.Verdict.PROBLEMS -> Tone.Error to "Problems found. $counts"
             }
-            Banner(head, tone)
+            val bad = damage?.suspects?.size ?: 0
+            when {
+                // Shoda s logem neznamená, že je soubor v pořádku: mohl být vadný už při kopírování.
+                bad > 0 && r.verdict != BatchVerifier.Verdict.PROBLEMS ->
+                    Banner("Check needed. $counts ${Fmt.num(bad)} files look damaged.", Tone.Warning)
+                damage == null && stopped && r.verdict == BatchVerifier.Verdict.OK ->
+                    Banner("Stopped, file contents were not checked. $counts", Tone.Info)
+                else -> Banner(head, tone)
+            }
+            damage?.let { d ->
+                if (d.clean + d.suspects.size + d.skipped > 0) Text(
+                    "Contents of uncompressed ARW: ${Fmt.num(d.clean)} with no damage found" +
+                        (if (d.skipped > 0) ", ${Fmt.num(d.skipped)} could not be checked" else "") +
+                        ". Other formats are not checked, and damage in smooth areas cannot be seen.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (r.notChecked > 0) Text(
                 "The card stopped responding, ${Fmt.num(r.notChecked)} files were not checked. Unplug the reader, plug it in again and repeat.",
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp),
@@ -288,6 +335,10 @@ private fun ReportView(r: BatchVerifier.Report, modifier: Modifier) {
                 "${r.noChecksum} files have no checksum in the log; only their size was compared.",
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+        damage?.suspects?.takeIf { it.isNotEmpty() }?.let { suspects ->
+            item { Text("Look damaged: ${suspects.size}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp)) }
+            items(suspects) { SuspectItem(it) }
         }
         item { StatsView(r.stats) }
         for ((title, lines) in sections) {

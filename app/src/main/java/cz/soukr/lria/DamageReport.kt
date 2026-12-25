@@ -32,7 +32,7 @@ object DamageReport {
     /** Podezřelý soubor s náhledy; [title] má i původní název z karty. */
     class Suspect(val title: String, val lines: List<String>, val overview: DamagePicture?, val detail: DamagePicture?)
 
-    class CheckResult(val text: String, val suspects: List<Suspect>)
+    class CheckResult(val text: String, val suspects: List<Suspect>, val clean: Int = 0, val skipped: Int = 0)
 
     /** Kolik podezřelých souborů dostane obrázek (kvůli paměti). */
     private const val PICTURES = 30
@@ -83,7 +83,7 @@ object DamageReport {
             }
             if (skipped > 0) { appendLine(); appendLine("Cannot check:"); append(unchecked) }
         }
-        return CheckResult(text, suspects)
+        return CheckResult(text, suspects, clean, skipped)
     }
 
     /** Zkouška kontroly: kolik zdravých souborů hlásí a kolik umělých poškození (jen v paměti) zachytí. */

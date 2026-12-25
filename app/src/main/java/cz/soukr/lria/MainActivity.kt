@@ -334,13 +334,13 @@ class MainActivity : ComponentActivity() {
                             item("Test import…", ready) { Session.repeatTestDialog = true }
                             item("Save all again…", ready) { confirmForce = true }
                             item("Re-read card", ready) { rereadCard() }
+                            item("Test damage check…") { Session.damageCheck = true }
                         }
                     } else {
                         if (!importing) {
                             item("Refresh") { refresh(manual = true) }
                             item("Import from phone…") { pickFromGallery() }
                             item("Verify backup…") { Session.verifyBackup = true }
-                            item("Check files for damage…") { Session.damageCheck = true }
                         }
                         item("Back up to Raspberry Pi…") { Session.remoteBackup = true }
                         if (!importing) item("Delete from inbox…") { Session.cleanupInbox = true }

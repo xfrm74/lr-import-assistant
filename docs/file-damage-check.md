@@ -1,6 +1,6 @@
 # Kontrola poškozených souborů („File looks damaged“): co jde zjistit
 
-Návrh z 24. 12. 2026. Od 25. 12. 2026 je v appce pokusně **nekomprimovaný Sony ARW** (menu „Check files for damage…", `DamageCheck`); ostatní formáty zatím ne. Týká se souborů, ke kterým už není originál na porovnání (např. import
+Návrh z 24. 12. 2026. Od 25. 12. 2026 je v appce pokusně **nekomprimovaný Sony ARW** (součást **Verify backup**, `DamageCheck`); ostatní formáty zatím ne. Týká se souborů, ke kterým už není originál na porovnání (např. import
 přímo v Lightroomu). U importu přes LRIA je spolehlivější druhé čtení a **Compare with card**.
 
 ## Princip
