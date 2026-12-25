@@ -1153,6 +1153,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        ScreenHold.appVisible = true
+        if (DisconnectAlert.shouldAlert(ImportState.progress)) ReaderEvents.log(this, "app is in front again")
         getSystemService(android.os.storage.StorageManager::class.java)
             .registerStorageVolumeCallback(mainExecutor, storageCallback)
         handler.removeCallbacks(spaceTick)
@@ -1162,6 +1164,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        ScreenHold.appVisible = false
+        if (DisconnectAlert.shouldAlert(ImportState.progress)) ReaderEvents.log(this, "app is no longer in front")
         handler.removeCallbacks(spaceTick)
         handler.removeCallbacks(delayedRefresh)
         getSystemService(android.os.storage.StorageManager::class.java).unregisterStorageVolumeCallback(storageCallback)

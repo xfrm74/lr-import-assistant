@@ -39,6 +39,8 @@ class ImportService : Service() {
         thread(name = "import") {
             val wake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lria:import").apply { acquire(6 * 60 * 60 * 1000L) }
+            // Zamčený telefon by kartu po přepojení čtečky nepřipojil.
+            val screen = if (job.cardUuid != PhoneSource.UUID) ScreenHold(this) else null
             try {
                 run(job)
             } catch (e: Throwable) {
@@ -48,6 +50,7 @@ class ImportService : Service() {
                     cardName = job.cardName,
                 )))
             } finally {
+                screen?.close()
                 wake.release()
                 running = false
                 stopForeground(STOP_FOREGROUND_DETACH)
