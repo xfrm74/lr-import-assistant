@@ -79,7 +79,7 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
         total = 0
         job = scope.launch {
             val text = withContext(Dispatchers.Default) {
-                val files = DamageReport.sample(DamageReport.candidates(dir))
+                val files = DamageReport.sample(DamageReport.arwCandidates(dir))
                 total = files.size
                 if (files.isEmpty()) "No Sony ARW files in this batch. Other formats cannot be checked yet."
                 else DamageReport.test(files, { done = it }, { ensureActive() })
@@ -97,7 +97,7 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
         ) {
             Text("Damage check accuracy test", style = MaterialTheme.typography.titleLarge)
             Text(
-                "Verify backup looks for damaged data in uncompressed Sony ARW files. This test damages copies in " +
+                "Verify backup looks for damaged data in the files of a batch. For uncompressed Sony ARW this test damages copies in " +
                     "memory to show how reliable that check is on your photos. Files are only read.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -153,9 +153,13 @@ fun SuspectItem(s: DamageReport.Suspect, onOpen: (Zoom) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HorizontalDivider()
         Text(s.title, style = MaterialTheme.typography.titleSmall)
-        if (s.unreadable) Banner("Cannot be opened: no ARW header. Keep the card until you have a good copy.", Tone.Error)
+        if (s.unreadable) Banner("Cannot be opened. Keep the card until you have a good copy.", Tone.Error)
         s.overview?.let { Picture(it, s.orientation, "Whole photo, the suspicious place in a red box · tap to enlarge") { onOpen(Zoom.FIT) } }
         s.detail?.let { Picture(it, s.orientation, "Close-up of the suspicious place · tap for 100 %") { onOpen(Zoom.FULL) } }
+        // JPG bez obrázku v seznamu jde otevřít v prohlížeči.
+        if (s.overview == null && !s.unreadable && s.file.extension.lowercase() in setOf("jpg", "jpeg")) {
+            TextButton(onClick = { onOpen(Zoom.FIT) }) { Text("Open photo") }
+        }
         if (s.unreadable) Text("Technical details", style = MaterialTheme.typography.labelSmall)
         SelectionContainer {
             Text(s.lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)

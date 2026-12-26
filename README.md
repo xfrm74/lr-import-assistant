@@ -347,7 +347,12 @@ USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání 
 
 ## Kontrola poškozených souborů (pokusná)
 
-**Verify backup** (obě tlačítka) po porovnání projde i obsah ARW souborů dávky v telefonu a hledá poškozená data; porovnání s logem vadu z doby kopírování nepozná. Zatím jen **nekomprimovaný Sony ARW**, soubory jen čte. Poškozené soubory jsou v sekci **Look damaged** s obrázkem (celý snímek s červeným rámečkem a zvětšené místo, kreslené ze senzorových dat, barvy jen přibližné) a s původním názvem z karty; místo „OK“ se pak ukáže jantarové **Check needed**. „No damage found“ neznamená, že je soubor v pořádku (v hladké ploše poškození vidět není). Soubor ARW bez správné hlavičky se hlásí jako poškozený s popisem svého začátku. **Damage check accuracy test…** (Diagnostics & tools) na vašich fotkách ukáže, kolik zdravých souborů kontrola hlásí a kolik umělých poškození (jen v paměti) zachytí.
+**Verify backup** (obě tlačítka) po porovnání projde i obsah všech souborů dávky v telefonu; porovnání s logem vadu z doby kopírování nepozná. Hloubka se liší podle typu, soubory se jen čtou:
+- **nekomprimovaný Sony ARW**: hledá posunutá a cizí data a nuly v senzorových datech,
+- **JPG** (baseline): rozkóduje všechny bloky obrazu (ne každé poškození se tak projeví),
+- **ostatní RAW** (NEF, RAF, CR2, DNG, komprimovaný ARW) a **video**: jen stavba souboru, délky a dlouhé bloky nul (**File structure only**).
+
+Poškozené soubory jsou v sekci **Look damaged** s obrázkem (celý snímek s červeným rámečkem a zvětšené místo, kreslené ze senzorových dat, barvy jen přibližné) a s původním názvem z karty; místo „OK“ se pak ukáže jantarové **Check needed**. „No damage found“ neznamená, že je soubor v pořádku (v hladké ploše poškození vidět není). Soubor ARW bez správné hlavičky se hlásí jako poškozený s popisem svého začátku. **Damage check accuracy test…** (Diagnostics & tools) na vašich fotkách ukáže, kolik zdravých souborů kontrola hlásí a kolik umělých poškození (jen v paměti) zachytí.
 
 ## Import z telefonu (výběr v Galerii)
 
@@ -363,7 +368,7 @@ Menu **Import from phone…** otevře Samsung Galerii (jinak systémový výběr
 
 Při běhu se místo seznamu dávek ukáže průběh ve dvou krocích (porovnání a hledání poškozených dat v ARW): ukazatel, číslo a název souboru, co se s ním právě dělá, rychlost a odhad zbývajícího času.
 
-**Verdikt a další krok.** Zelené **OK** dá jen **Compare with card**, když sedí karta i kopie v telefonu a nic nezůstalo neověřené. Jantarová: poškozeně vypadající soubory, soubory bez kontrolního součtu nebo nezkontrolovatelné uvnitř, chybějící dávka v telefonu, nebo na kartě zůstaly soubory, které z ní nebyly zkopírované či mají nepodporovaný typ. Červená: neshoda nebo soubor, který nejde otevřít. **Check phone files** je jen informace (karta se neporovnala). Výsledek jde odshora: verdikt, **What to do now**, **This batch** (shoda a kontrola poškození), **Rest of the card**, nálezy a sbalené **Details**; když na kartě zbývají nezkopírované soubory, hlavní tlačítko je **Go to import**. **Copy report** zkopíruje celý výsledek a poslední výsledek je vidět u dávky v seznamu.
+**Verdikt a další krok.** Zelené **OK** dá jen **Compare with card**, když sedí karta i kopie v telefonu a nic nezůstalo neověřené. Jantarová: poškozeně vypadající soubory, soubory bez kontrolního součtu nebo nezkontrolovatelné uvnitř, chybějící dávka v telefonu, nebo na kartě zůstaly soubory, které z ní nebyly zkopírované či mají nepodporovaný typ. Červená: neshoda nebo soubor, který nejde otevřít. **Check phone files** je jen informace (karta se neporovnala). Výsledek jde odshora: verdikt, **What to do now**, **This batch** (shoda a kontrola poškození), **Rest of the card**, nálezy a sbalené **Details**; když na kartě zbývají nezkopírované soubory, hlavní tlačítko je **Go to import**. **Copy report** zkopíruje celý výsledek a poslední výsledek je vidět u dávky v seznamu; ikona seznamu na konci řádku otevře celou uloženou výsledkovou kartu (soubory v `files/verify`, obrázky poškozených se kreslí znovu).
 
 **Prohlížeč.** Klepnutím na zálohu v seznamu se otevře náhled (kolečko ji jen vybere). Klepnutím na fotku v náhledu nebo na obrázek poškozeného souboru se fotka otevře přes celý displej: **Fit / 50 % / 100 %**, posun prstem, dvojklepnutí přepíná Fit a 100 %. ARW se kreslí ze senzorových dat (barvy přibližné), JPG normálně.
 

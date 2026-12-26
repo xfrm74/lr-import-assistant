@@ -18,6 +18,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -73,6 +77,8 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
     /** Jaké porovnání výsledek ukazuje. */
     var method by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf<VerifySummary?>(null) }
+    /** Kdy vznikl zobrazený uložený výsledek; `null` = výsledek právě proběhlé kontroly. */
+    var savedAt by remember { mutableStateOf<Long?>(null) }
     var confirmStop by remember { mutableStateOf(false) }
     /** Otevřený prohlížeč: kolikátý poškozený soubor a v jakém přiblížení. */
     var viewing by remember { mutableStateOf<Pair<Int, Zoom>?>(null) }
@@ -104,7 +110,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
         b: VerifyBatch, title: String,
         check: (onProgress: (Long, Long) -> Unit, onStep: (BatchVerifier.Step) -> Unit) -> BatchVerifier.Report,
     ) {
-        stop.set(false); running = Running(b, title); failure = null; damage = null; contentNote = null; summary = null; rest = null; method = title
+        stop.set(false); running = Running(b, title); failure = null; damage = null; contentNote = null; summary = null; rest = null; method = title; savedAt = null
         scope.launch {
             try {
                 // Výsledek se ukáže až po obou krocích, aby se „OK“ neobjevilo před kontrolou obsahu.
@@ -166,7 +172,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                         notCopied = notCopied, unsupported = if (fromCard) scan?.ignored?.size ?: 0 else 0,
                     )
                     rest = if (fromCard && scan != null) CardRest(notCopied, scan.ignored.size) else null
-                    history.put(b, title, verdict)
+                    history.put(b, SavedCheck(System.currentTimeMillis(), title, verdict, contentNote, rest, result, damage))
                     summary = verdict
                     result
                 }
@@ -230,12 +236,13 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 now != null -> RunningView(now, stop.get(), File(inbox, now.batch.batch).isDirectory, Modifier.weight(1f))
                 r != null && summary != null -> ReportView(
                     r, summary!!, rest, damage, contentNote, fromCard = method == "Compare with card",
-                    header = "${picked?.batch?.let(RemoteBackup::prettyName)} · $method",
+                    header = "${picked?.batch?.let(RemoteBackup::prettyName)} · $method" + (savedAt?.let { " · saved result of ${lastCheckTime(it)}" } ?: ""),
                     onOpen = { at, zoom -> viewing = at to zoom }, modifier = Modifier.weight(1f),
                 )
                 else -> LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { "${it.cardUuid}/${it.batch}" }) { b ->
                         val there = File(inbox, b.batch).isDirectory
+                        val last = remember(b.cardUuid, b.batch, report) { history.get(b) }
                         Row(
                             // Klepnutí zálohu vybere a ukáže její obsah; smazaná z telefonu ukáže seznam souborů z logu.
                             Modifier.fillMaxWidth().clickable(enabled = running == null) {
@@ -258,8 +265,6 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                // Po kontrole se seznam kreslí znovu, takže je tu vždy poslední výsledek.
-                                val last = history.get(b)
                                 Text(
                                     if (last == null) "Not verified yet"
                                     else "${lastCheckTime(last.time)} · ${last.method}: ${last.headline}",
@@ -271,6 +276,19 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                 )
+                            }
+                            // Celý uložený výsledek poslední kontroly.
+                            last?.saved?.let { saved ->
+                                IconButton(enabled = running == null, onClick = {
+                                    picked = b
+                                    scope.launch {
+                                        val drawn = withContext(Dispatchers.IO) { saved.damage?.let(DamageReport::redraw) }
+                                        damage = drawn
+                                        summary = saved.summary; rest = saved.rest; contentNote = saved.contentNote
+                                        method = saved.method; savedAt = saved.time; failure = null
+                                        report = saved.report
+                                    }
+                                }) { Icon(Icons.AutoMirrored.Filled.List, contentDescription = "Last check result") }
                             }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
@@ -293,7 +311,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 Button(onClick = { confirmStop = true }, enabled = !stop.get(), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) { Text("Stop") }
             } else if (r != null) {
                 // Hlavní je to, co je teď potřeba udělat: s nezkopírovanými soubory jít na import.
-                val toImport = (rest?.notCopied ?: 0) > 0 && cardReady
+                val toImport = savedAt == null && (rest?.notCopied ?: 0) > 0 && cardReady
                 Button(
                     onClick = { if (toImport) close() else report = null },
                     modifier = Modifier.fillMaxWidth(),
@@ -387,7 +405,7 @@ private fun RunningView(run: Running, stopping: Boolean, folderThere: Boolean, m
         val first = if (run.firstProblems > 0) "Done · problems: ${Fmt.num(run.firstProblems)}" else "Done"
         CheckStep("1. ${run.title}", if (run.content) first else null, run.takeIf { !it.content })
         CheckStep(
-            "2. Look for damaged data (ARW)",
+            "2. Look for damaged data",
             if (run.content) null else if (folderThere) "Waiting" else "Will be skipped: the batch is no longer on this phone",
             run.takeIf { it.content },
         )

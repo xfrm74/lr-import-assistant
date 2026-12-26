@@ -92,13 +92,17 @@ fun ReportView(
                 val d = damage
                 when {
                     d == null -> Proof(Tone.Warning, "Damage check", "not done", contentNote)
-                    d.clean + d.suspects.size + d.skipped == 0 -> Proof(Tone.Neutral, "Damage check", "no ARW files", "Other formats are not checked.")
+                    d.clean + d.structure + d.suspects.size + d.skipped == 0 -> Proof(Tone.Neutral, "Damage check", "no files")
                     else -> Proof(
-                        if (d.suspects.isNotEmpty() || d.skipped > 0) Tone.Warning else Tone.Success,
-                        "Damage check (ARW)",
+                        if (d.suspects.isNotEmpty() || d.skipped > 0) Tone.Warning else if (d.clean > 0) Tone.Success else Tone.Neutral,
+                        "Damage check",
                         if (d.suspects.isNotEmpty()) "${Fmt.num(d.suspects.size)} found"
                         else if (d.skipped > 0) "${Fmt.num(d.skipped)} not checked" else "none found",
-                        "${Fmt.num(d.clean)} files clean. Smooth areas and other formats cannot be checked.",
+                        listOfNotNull(
+                            if (d.clean > 0) "Image data checked: ${Fmt.num(d.clean)}." else null,
+                            if (d.structure > 0) "File structure only: ${Fmt.num(d.structure)}." else null,
+                            "Damage in smooth areas cannot be seen.",
+                        ).joinToString(" "),
                     )
                 }
                 if (r.noChecksum > 0) Proof(Tone.Warning, "Compared by size only", Fmt.num(r.noChecksum))

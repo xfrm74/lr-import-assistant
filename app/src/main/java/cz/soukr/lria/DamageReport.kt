@@ -11,9 +11,13 @@ object DamageReport {
     private const val TRIALS = 20
     private const val SHOWN = 5
 
+    /** Všechny fotky a videa dávky. */
     fun candidates(dir: File): List<File> =
-        dir.listFiles { f -> f.isFile && f.extension.equals("arw", ignoreCase = true) && !f.name.startsWith(".") }
+        dir.listFiles { f -> f.isFile && f.extension.lowercase() in FileCheck.MEDIA && !f.name.startsWith(".") }
             .orEmpty().sortedBy { it.name }
+
+    /** Zkouška přesnosti umí jen ARW. */
+    fun arwCandidates(dir: File): List<File> = candidates(dir).filter { it.extension.equals("arw", ignoreCase = true) }
 
     /** Soubory rovnoměrně z celé dávky, ať zkouška neběží jen na sérii stejných záběrů. */
     fun sample(files: List<File>, count: Int = TEST_FILES): List<File> =
@@ -39,7 +43,10 @@ object DamageReport {
         val orientation: Int = 1,
     )
 
-    class CheckResult(val text: String, val suspects: List<Suspect>, val clean: Int = 0, val skipped: Int = 0)
+    /** [clean] = prošla se obrazová data, [structure] = jen stavba souboru, [skipped] = zkontrolovat nešlo. */
+    class CheckResult(
+        val text: String, val suspects: List<Suspect>, val clean: Int = 0, val skipped: Int = 0, val structure: Int = 0,
+    )
 
     /** Kolik podezřelých souborů dostane obrázek (kvůli paměti). */
     private const val PICTURES = 30
@@ -53,20 +60,34 @@ object DamageReport {
         val unchecked = StringBuilder()
         var clean = 0
         var skipped = 0
+        var structure = 0
         files.forEachIndexed { i, file ->
             tick()
             progress(i)
             val title = file.name + originals[file.name]?.let { " (was $it)" }.orEmpty()
-            val raw: DamageCheck.Raw
-            try {
+            var raw: DamageCheck.Raw? = null
+            if (file.extension.equals("arw", ignoreCase = true)) try {
                 raw = DamageCheck.load(file)
             } catch (e: DamageCheck.Damaged) {
                 suspects += Suspect(title, listOf(e.message.orEmpty()), null, null, file, unreadable = true)
                 return@forEachIndexed
-            } catch (e: Exception) {
-                val why = if (e is DamageCheck.Unsupported) e.message else "cannot be read (${e.javaClass.simpleName})"
-                skipped++
-                unchecked.appendLine("${file.name}: $why")
+            } catch (_: Exception) {
+                // Komprimovaný nebo neúplný ARW: ověří se aspoň stavba souboru níž.
+            }
+            if (raw == null) {
+                val r = try {
+                    FileCheck.check(file)
+                } catch (e: OutOfMemoryError) {
+                    FileCheck.Result(FileCheck.Depth.NONE, "not enough memory")
+                } catch (e: Exception) {
+                    FileCheck.Result(FileCheck.Depth.NONE, "cannot be read (${e.javaClass.simpleName})")
+                }
+                when {
+                    r.depth == FileCheck.Depth.NONE -> { skipped++; unchecked.appendLine("${file.name}: ${r.problem}") }
+                    r.problem != null -> suspects += Suspect(title, listOf(r.problem), null, null, file, unreadable = r.unreadable)
+                    r.depth == FileCheck.Depth.FULL -> clean++
+                    else -> structure++
+                }
                 return@forEachIndexed
             }
             val found = DamageCheck.analyse(raw, tick = tick).findings
@@ -83,7 +104,7 @@ object DamageReport {
             }
         }
         val text = buildString {
-            appendLine("Suspicious: ${suspects.size} · No damage found: $clean · Cannot check: $skipped")
+            appendLine("Suspicious: ${suspects.size} · No damage found: $clean · Cannot check: $skipped · Structure only: $structure")
             appendLine("“No damage found” does not prove a file is good: damage in smooth areas cannot be seen.")
             if (suspects.isNotEmpty()) {
                 appendLine(); appendLine("Suspicious:")
@@ -91,7 +112,22 @@ object DamageReport {
             }
             if (skipped > 0) { appendLine(); appendLine("Cannot check:"); append(unchecked) }
         }
-        return CheckResult(text, suspects, clean, skipped)
+        return CheckResult(text, suspects, clean, skipped, structure)
+    }
+
+    /** Obrázky k uloženému výsledku (neukládají se): nakreslí se znovu ze souborů, které v telefonu ještě jsou. */
+    fun redraw(result: CheckResult): CheckResult {
+        var drawn = 0
+        val suspects = result.suspects.map { s ->
+            if (s.findings.isEmpty() || drawn >= PICTURES) return@map s
+            val raw = try { DamageCheck.load(s.file) } catch (e: Exception) { return@map s } catch (e: OutOfMemoryError) { return@map s }
+            drawn++
+            Suspect(
+                s.title, s.lines, DamagePicture.overview(raw, s.findings), DamagePicture.detail(raw, s.findings),
+                s.file, s.findings, s.unreadable, s.orientation,
+            )
+        }
+        return CheckResult(result.text, suspects, result.clean, result.skipped, result.structure)
     }
 
     /** Zkouška kontroly: kolik zdravých souborů hlásí a kolik umělých poškození (jen v paměti) zachytí. */
