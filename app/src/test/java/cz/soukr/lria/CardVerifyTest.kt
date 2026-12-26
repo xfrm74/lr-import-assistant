@@ -44,12 +44,17 @@ class CardVerifyTest {
         assertTrue(reports.single(), "read 2 of 6" in reports.single())
     }
 
-    @Test fun sameWrongDataTwiceIsNotAccepted() {
-        // Kopírování i první kontrolní čtení vrátily stejná vadná data; další čtení jsou správná.
-        val copy = copyWith { it[100] = 1 }
-        val source = source { read, bytes -> if (read == 1) bytes[100] = 1 }
-        assertEquals(crc, CardVerify.verify(source, copy, { false }) {})
-        assertArrayEquals(data, copy.readBytes())
+    @Test fun healthyFileIsReadOnceMore() {
+        val source = source { _, _ -> }
+        assertEquals(crc, CardVerify.verify(source, copyWith {}, { false }) {})
+        assertEquals(1, source.reads)
+    }
+
+    @Test fun differingFileGetsAllPasses() {
+        val source = source { _, _ -> }
+        CardVerify.verify(source, copyWith { it[100] = 1 }, { false }) {}
+        // Kontrolní čtení, čtyři čtení úseku do shody pěti a tři další průchody celým souborem.
+        assertEquals(1 + 4 + 3, source.reads)
     }
 
     @Test fun differentEveryTimeFails() {

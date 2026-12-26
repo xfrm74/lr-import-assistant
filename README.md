@@ -423,9 +423,9 @@ bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.
 
 ### Čtení karty a kontrola
 
-Import čte kartu přes Android a každý soubor **pětkrát** (kopie a čtyři kontrolní čtení); před každým čtením se
-soubor vyhazuje z mezipaměti. Kde se cokoli liší, čte se úsek dál, dokud se pět čtení neshodne (`MISMATCH` v časové ose,
-nejvýš 12 čtení), jinak je soubor chyba. Proti dřívějšímu dvojímu čtení trvá čtení karty asi 2,5–3× déle.
+Import čte kartu přes Android a každý soubor **dvakrát** (kopie a jedno kontrolní čtení); před čtením se soubor
+vyhazuje z mezipaměti. Kde se čtení liší, čte se úsek dál, dokud se pět čtení neshodne (nejvýš 12, `MISMATCH` v časové
+ose), a celý soubor pak projde ještě dalšími kontrolními čteními; jinak je soubor chyba.
 
 Po zkopírování import projde obsah hotových souborů (viz Verify backup níže). Kontrolu jde přeskočit
 (**Skip the check**); při nálezu je výsledek jantarový. Výsledková karta se uloží k dávce (**Import check**).

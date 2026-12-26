@@ -162,9 +162,10 @@ class Importer(
                 var checkMillis: Long? = null
                 if (p.source.source is RereadSource) {
                     val checkFrom = System.nanoTime()
-                    crc = CardVerify.verify(p.source.source, part, cancelled) { onMismatch("${p.source.relativePath}: $it") }
+                    var suspect = false
+                    crc = CardVerify.verify(p.source.source, part, cancelled) { suspect = true; onMismatch("${p.source.relativePath}: $it") }
                     // Rychlost se uvádí na jedno kontrolní čtení.
-                    checkMillis = (System.nanoTime() - checkFrom) / 1_000_000 / (CardVerify.READS - 1)
+                    checkMillis = (System.nanoTime() - checkFrom) / 1_000_000 / (if (suspect) CardVerify.SUSPECT_PASSES else 1)
                 }
                 // Čtečka karty občas vrátí na začátku souboru samé nuly (soubor pak nemá platnou hlavičku a nejde otevřít).
                 // Žádný foto/video formát tak nezačíná; bere se to jako chyba čtení, takže se zkusí znovu.

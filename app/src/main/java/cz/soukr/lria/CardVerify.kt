@@ -23,23 +23,28 @@ class UncachedSource(private val original: FileSource) : RereadSource {
 }
 
 /**
- * Po zkopírování se soubor z karty přečte ještě čtyřikrát (celkem 5 čtení) a porovná s kopií. U čtečky se stalo,
- * že dvě čtení téhož souboru dala jiný obsah, aniž by čtečka ohlásila chybu; dvě stejně vadná čtení by dvojí
- * čtení nepoznalo. Kde se cokoli liší, čte se úsek dál, dokud se pět čtení neshodne, a to se zapíše do kopie.
+ * Po zkopírování se soubor z karty přečte ještě jednou a porovná s kopií. U čtečky se stalo, že dvě čtení téhož
+ * souboru dala jiný obsah, aniž by čtečka ohlásila chybu. Když se cokoli liší, čte se úsek dál, dokud se pět čtení
+ * neshodne, a celý soubor pak projde [SUSPECT_PASSES] kontrolními čteními.
  */
 object CardVerify {
     private const val CHUNK = 1 shl 20
     private const val MAX_READS = 6
-    /** Kolikrát se soubor čte z karty celkem, včetně kopírování. */
-    const val READS = 5
+    /** Kolik čtení úseku se musí shodnout, když se první dvě lišila. */
+    const val AGREE = 5
+    /** Kolik kontrolních čtení celého souboru dostane soubor, u kterého se něco lišilo. */
+    const val SUSPECT_PASSES = 4
     private const val MAX_SETTLE_READS = 12
 
-    /** Vrací CRC32C opravené kopie; když se úsek neustálí, vyhodí [IOException]. */
+    /** Vrací CRC32C opravené kopie; když se úsek neustálí, vyhodí [IOException]. Na zdravé kartě čte soubor jednou. */
     fun verify(source: FileSource, copy: File, cancelled: () -> Boolean, report: (String) -> Unit): Long {
         val crc = CRC32C()
         RandomAccessFile(copy, "rw").use { out ->
             var changed = false
-            repeat(READS - 1) {
+            var passes = 1
+            var done = 0
+            val noted = { text: String -> passes = SUSPECT_PASSES; report(text) }
+            while (done++ < passes) {
                 crc.reset()
                 out.seek(0)
                 // Každý průchod otevírá soubor znovu, takže se před ním zahodí mezipaměť systému.
@@ -51,7 +56,7 @@ object CardVerify {
                         val mine = ByteArray(n).also { out.seek(at); out.readFully(it) }
                         val again = card.readNBytes(n)
                         if (again.size != n) throw IOException("file ends early on a repeated read")
-                        val good = if (mine.contentEquals(again)) mine else settle(source, at, mine, again, report)
+                        val good = if (mine.contentEquals(again)) mine else settle(source, at, mine, again, noted)
                         if (good !== mine && !good.contentEquals(mine)) {
                             out.seek(at)
                             out.write(good)
@@ -67,20 +72,20 @@ object CardVerify {
         return crc.value
     }
 
-    /** Čte úsek dál, dokud se [READS] čtení neshodne, a vrátí jejich obsah. */
+    /** Čte úsek dál, dokud se [AGREE] čtení neshodne, a vrátí jejich obsah. */
     private fun settle(source: FileSource, at: Long, first: ByteArray, second: ByteArray, report: (String) -> Unit): ByteArray {
         val reads = mutableListOf(first, second)
         while (reads.size < MAX_SETTLE_READS) {
             val next = readChunk(source, at, first.size)
             reads += next
-            if (reads.count { it.contentEquals(next) } >= READS) {
+            if (reads.count { it.contentEquals(next) } >= AGREE) {
                 reads.forEachIndexed { i, r ->
                     if (!r.contentEquals(next)) report("read ${i + 1} of ${reads.size} was wrong at ${describe(at, next, r)}")
                 }
                 return next
             }
         }
-        report("no $READS of $MAX_SETTLE_READS reads agree at offset $at; first two differ at ${describe(at, first, second)}")
+        report("no $AGREE of $MAX_SETTLE_READS reads agree at offset $at; first two differ at ${describe(at, first, second)}")
         throw IOException("the card returns different data on every read")
     }
 

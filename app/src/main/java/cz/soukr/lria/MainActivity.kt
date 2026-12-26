@@ -720,7 +720,7 @@ class MainActivity : ComponentActivity() {
                     )
                     Text("${Bytes.format(p.bytesDone)} of ${Bytes.format(p.bytesTotal)}", style = MaterialTheme.typography.bodyLarge)
                     Text("File ${Fmt.num(p.done)} of ${Fmt.num(p.total)}${transferRate(p)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Each file is copied, then read ${CardVerify.READS - 1} more times to verify it.", style = MaterialTheme.typography.bodySmall)
+                    Text("Each file is copied, then read again to verify it.", style = MaterialTheme.typography.bodySmall)
                     Text(
                         p.current, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -853,7 +853,7 @@ class MainActivity : ComponentActivity() {
                 Hero(Icons.Default.Check, "Done", "Nothing new to save: all these files were copied before. You can unplug the reader.", Tone.Success)
             isSuccess(r) ->
                 Hero(Icons.Default.Check, "Done",
-                    "Every copied file was read ${CardVerify.READS} times and matched, and no damage was found. You can unplug the reader.\n" +
+                    "Every copied file was read twice and matched, and no damage was found. You can unplug the reader.\n" +
                         "Erase the card only when the photos are also in Lightroom or on the Raspberry Pi.", Tone.Success)
             r.outcome == Outcome.DONE && r.copied > 0 ->
                 Hero(Icons.Default.Warning, "Done with ${r.errors} errors",
@@ -903,7 +903,7 @@ class MainActivity : ComponentActivity() {
         )
         if (r.badReads > 0) Banner(
             "The reader returned wrong data ${if (r.badReads == 1) "once" else "${Fmt.num(r.badReads)} times"}. " +
-                "It was read again until ${CardVerify.READS} reads agreed.",
+                "It was read again until ${CardVerify.AGREE} reads agreed.",
             Tone.Warning, action = { TextButton(onClick = { Session.readerDiag = true }) { Text("Details") } },
         )
         if (r.losses > 0) Banner(
