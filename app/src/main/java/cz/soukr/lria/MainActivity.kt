@@ -295,9 +295,15 @@ class MainActivity : ComponentActivity() {
             if (prep == null) Session.pickDays = false
             else DayPickerDialog(prep, activeDays(prep), onApply = { days ->
                 Session.pickDays = false
+                Session.draftDays = null
+                Session.draftExpanded = emptySet()
                 // I když jsou zvolené všechny dny, zůstává označený ruční výběr; na všechny dny vrací jen tlačítko All days.
                 Session.pickedDays = PickedDays(prep.signature, days)
-            }, onClose = { Session.pickDays = false })
+            }, onClose = {
+                Session.pickDays = false
+                Session.draftDays = null
+                Session.draftExpanded = emptySet()
+            })
         }
         if (Session.readerDiag) ReaderDiagnosticsSheet { Session.readerDiag = false }
         if (Session.verifyBackup) VerifyBackupSheet(

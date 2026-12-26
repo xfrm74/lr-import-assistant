@@ -113,6 +113,10 @@ internal object Session {
      */
     var pickedDays by mutableStateOf<PickedDays?>(null)
 
+    /** Rozdělané zaškrtnutí a rozbalené dny v otevřeném okně výběru; přežije otočení displeje. */
+    var draftDays by mutableStateOf<PickedDays?>(null)
+    var draftExpanded by mutableStateOf(emptySet<java.time.LocalDate>())
+
     /** Výměnné svazky, pro které je [state] platný; změna znamená nové hledání. */
     @Volatile var volumeUuids: Set<String>? = null
 }

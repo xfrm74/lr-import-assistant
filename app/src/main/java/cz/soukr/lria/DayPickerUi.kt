@@ -314,12 +314,16 @@ internal fun DayPickerDialog(
 ) {
     val days = remember(prep) { DayGroups.build(prep.metas) }
     val allDates = remember(days) { days.map { it.date }.toSet() }
-    var checked by remember(prep) { mutableStateOf(initial?.intersect(allDates) ?: allDates) }
-    var expanded by remember(prep) { mutableStateOf(emptySet<LocalDate>()) }
+    // Zaškrtnutí je mimo okno (Session): po otočení displeje se okno staví znovu a nesmí skočit zpět na všechny dny.
+    val checked = Session.draftDays?.takeIf { it.signature == prep.signature }?.days ?: initial?.intersect(allDates) ?: allDates
+    fun check(dates: Set<LocalDate>) { Session.draftDays = PickedDays(prep.signature, dates) }
+    val expanded = Session.draftExpanded
     DisposableEffect(prep) { onDispose { ThumbLoader.clear() } }
 
     fun toggle(date: LocalDate) {
-        checked = if (date in checked) checked - date else checked + date
+        // Čte se čerstvý stav, ne hodnota z poslední kompozice.
+        val now = Session.draftDays?.takeIf { it.signature == prep.signature }?.days ?: checked
+        check(if (date in now) now - date else now + date)
     }
 
     val chosen = days.filter { it.date in checked }
@@ -338,16 +342,16 @@ internal fun DayPickerDialog(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = { checked = allDates }) { Text("All") }
-                    TextButton(onClick = { checked = emptySet() }) { Text("None") }
+                    TextButton(onClick = { check(allDates) }) { Text("All") }
+                    TextButton(onClick = { check(emptySet()) }) { Text("None") }
                 }
                 ThumbOptions()
                 ThumbGrid(Modifier.weight(1f).fillMaxWidth()) {
                     daySections(
                         days, limit = PREVIEW_PER_DAY, expanded = expanded,
-                        onExpand = { expanded = if (it in expanded) expanded - it else expanded + it },
+                        onExpand = { Session.draftExpanded = if (it in expanded) expanded - it else expanded + it },
                         checked = checked, onToggle = ::toggle,
-                        onToggleMonth = { dates -> checked = DayGroups.toggleMonth(checked, dates) },
+                        onToggleMonth = { dates -> check(DayGroups.toggleMonth(checked, dates)) },
                     )
                 }
                 Button(
