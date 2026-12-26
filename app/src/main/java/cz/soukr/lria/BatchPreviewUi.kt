@@ -33,8 +33,10 @@ import java.io.File
  * v telefonu, takže se čtou rychle. Jen prohlížení, nic se nemění.
  */
 @Composable
-internal fun BatchPreviewDialog(inbox: File, batch: String, onClose: () -> Unit) {
+internal fun BatchPreviewDialog(inbox: File, batch: String, originals: () -> Map<String, String>, onClose: () -> Unit) {
     var days by remember(batch) { mutableStateOf<List<Day>?>(null) }
+    var names by remember(batch) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    LaunchedEffect(batch) { names = withContext(Dispatchers.IO) { originals() } }
     LaunchedEffect(batch) { days = withContext(Dispatchers.IO) { BatchContents.days(File(inbox, batch)) } }
     DisposableEffect(batch) { onDispose { ThumbLoader.clear() } }
 
@@ -58,7 +60,10 @@ internal fun BatchPreviewDialog(inbox: File, batch: String, onClose: () -> Unit)
                 when {
                     list == null -> Unit
                     list.isEmpty() -> Text("No photos or videos in this folder.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-                    else -> ThumbGrid(Modifier.weight(1f).fillMaxWidth()) { daySections(list, limit = null) }
+                    else -> ThumbGrid(Modifier.weight(1f).fillMaxWidth()) { daySections(list, limit = null, label = { group ->
+                        // Původní název z karty (pořadové číslo foťáku), jinak název v telefonu.
+                        (names[group.lead.name] ?: group.lead.name).substringBeforeLast('.')
+                    }) }
                 }
             }
         }

@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -231,6 +233,8 @@ internal fun LazyGridScope.daySections(
     checked: Set<LocalDate>? = null,
     onToggle: ((LocalDate) -> Unit)? = null,
     onToggleMonth: ((List<LocalDate>) -> Unit)? = null,
+    /** Popisek pod náhledem (název souboru); `null` = bez popisku. */
+    label: ((PhotoGroup) -> String)? = null,
 ) {
     var month: YearMonth? = null
     days.forEach { day ->
@@ -254,7 +258,14 @@ internal fun LazyGridScope.daySections(
         }
         val dimmed = checked != null && day.date !in checked
         items(shown, key = { it.lead.relativePath }) { group ->
-            Thumb(group, dimmed, onToggle?.let { t -> { t(day.date) } })
+            val tap = onToggle?.let { t -> { t(day.date) } }
+            if (label == null) Thumb(group, dimmed, tap) else Column {
+                Thumb(group, dimmed, tap)
+                Text(
+                    label(group), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

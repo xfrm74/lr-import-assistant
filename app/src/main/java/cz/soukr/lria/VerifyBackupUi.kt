@@ -155,7 +155,12 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
         }
     }
 
-    previewBatch?.let { BatchPreviewDialog(inbox, it) { previewBatch = null } }
+    previewBatch?.let { name ->
+        BatchPreviewDialog(
+            inbox, name,
+            originals = { originalNames(log.verifyBatches().filter { it.batch == name }.flatMap { log.verifyEntries(it.cardUuid, it.batch) }) },
+        ) { previewBatch = null }
+    }
     filesOf?.let { BatchFilesDialog(log, it) { filesOf = null } }
 
     // Běžící kontrolu ukončí jen tlačítko Stop, ne klepnutí vedle nebo stažení okna.
@@ -185,7 +190,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 list == null -> Text("Reading the log…", style = MaterialTheme.typography.bodyMedium)
                 list.isEmpty() -> Text("The log has no batches yet.", style = MaterialTheme.typography.bodyMedium)
                 now != null -> RunningView(now, stop.get(), File(inbox, now.batch.batch).isDirectory, Modifier.weight(1f))
-                r != null -> ReportView(r, damage, contentNote, "${picked?.batch} · $method", Modifier.weight(1f))
+                r != null -> ReportView(r, damage, contentNote, "${picked?.batch?.let(RemoteBackup::prettyName)} · $method", Modifier.weight(1f))
                 else -> LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { "${it.cardUuid}/${it.batch}" }) { b ->
                         Row(
@@ -230,6 +235,16 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 if (chosen == null) Text("Select a batch to verify.", style = MaterialTheme.typography.bodySmall)
                 else if (!folderThere) Text("This batch is no longer on the phone.", style = MaterialTheme.typography.bodySmall)
             }
+            // Podrobnosti mají vlastní řádek, jinak se tlačítka vedle sebe nevejdou.
+            damage?.takeIf { now == null && r != null && (it.suspects.isNotEmpty() || it.skipped > 0) }?.let { d ->
+                OutlinedButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        context.getSystemService(android.content.ClipboardManager::class.java)
+                            .setPrimaryClip(android.content.ClipData.newPlainText("verify", "${picked?.batch}\n${d.text}"))
+                    },
+                ) { Text("Copy damage details") }
+            }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (now != null) {
                     Button(onClick = { stop.set(true) }, modifier = Modifier.weight(1f)) { Text("Stop") }
@@ -237,12 +252,6 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 }
                 TextButton(onClick = { close() }) { Text("Close") }
                 if (r != null) {
-                    damage?.let { d ->
-                        TextButton(onClick = {
-                            context.getSystemService(android.content.ClipboardManager::class.java)
-                                .setPrimaryClip(android.content.ClipData.newPlainText("verify", "${picked?.batch}\n${d.text}"))
-                        }) { Text("Copy damage details") }
-                    }
                     Button(onClick = { report = null }, modifier = Modifier.weight(1f)) { Text("Back to batches") }
                 } else {
                     OutlinedButton(
