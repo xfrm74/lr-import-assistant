@@ -359,9 +359,9 @@ class MainActivity : ComponentActivity() {
                             val prep = prepared
                             val count = prep?.let { selected(it).size }
                             val again = when {
-                                count == null -> "Copy files again…"
-                                count == prep.metas.size -> "Copy all ${Fmt.num(count)} files again…"
-                                else -> "Copy selected ${Fmt.num(count)} files again…"
+                                count == null -> "Save files again…"
+                                count == prep.metas.size -> "Save all ${Fmt.num(count)} files again…"
+                                else -> "Save selected ${Fmt.num(count)} files again…"
                             }
                             item(again, ready && count != 0) { confirmForce = true }
                             item("Re-read card", ready) { rereadCard() }
@@ -977,11 +977,17 @@ class MainActivity : ComponentActivity() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.heightIn(min = 20.dp),
                         )
                     }
-                    Button(
-                        onClick = { onSaveClicked(force = false) },
-                        enabled = unresolved.isEmpty() && sel.isNotEmpty() && busy == null,
-                        modifier = big,
-                    ) { Text(saveStatus(screen.prep, sel)?.saveLabel() ?: "Save") }
+                    val status = saveStatus(screen.prep, sel)
+                    val enabled = unresolved.isEmpty() && sel.isNotEmpty() && busy == null
+                    val label = status?.saveLabel() ?: "Save"
+                    // Když není nic nového, jde vedle kontroly i uložit znovu (zvolené dny, nebo vše); nejdřív se potvrdí počet.
+                    if (status != null && status.newFiles == 0 && sel.isNotEmpty()) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val half = big.weight(1f)
+                            Button(onClick = { onSaveClicked(force = false) }, enabled = enabled, modifier = half) { Text(label) }
+                            OutlinedButton(onClick = { confirmForce = true }, enabled = enabled, modifier = half) { Text("Save again") }
+                        }
+                    } else Button(onClick = { onSaveClicked(force = false) }, enabled = enabled, modifier = big) { Text(label) }
                 }
                 is Screen.Importing -> {
                     if (screen.progress.phase == Phase.INSPECTING) {
@@ -1026,7 +1032,7 @@ class MainActivity : ComponentActivity() {
             r.outcome == Outcome.CARD_PROBLEM -> listOf("Refresh" to { refresh(manual = true) }, done)
             r.test != null || isSuccess(r) -> listOf(done)
             // Úplný backup log nebere v úvahu, takže zopakování znamená všechno znovu.
-            r.force -> listOf("Copy again" to again, done)
+            r.force -> listOf("Save again" to again, done)
             r.outcome == Outcome.STOPPED || r.outcome == Outcome.TIMEOUT -> listOf("Save the rest" to again, done)
             r.outcome == Outcome.NO_SPACE -> listOf("Try again" to again, done)
             else -> listOf("Retry" to again, done)
@@ -1126,7 +1132,7 @@ class MainActivity : ComponentActivity() {
         AlertDialog(
             onDismissRequest = { confirmForce = false },
             title = {
-                Text(if (sel.size == prep.metas.size) "Copy all ${Fmt.num(sel.size)} files again?" else "Copy ${Fmt.num(sel.size)} selected files again?")
+                Text(if (sel.size == prep.metas.size) "Save all ${Fmt.num(sel.size)} files again?" else "Save ${Fmt.num(sel.size)} selected files again?")
             },
             text = {
                 Text(
@@ -1134,7 +1140,7 @@ class MainActivity : ComponentActivity() {
                         " (${Bytes.format(total)}) will be copied into a new batch folder, even if saved before. Nothing is overwritten and nothing changes on the card."
                 )
             },
-            confirmButton = { TextButton(onClick = { confirmForce = false; onSaveClicked(force = true) }) { Text("Copy ${Fmt.num(sel.size)} files") } },
+            confirmButton = { TextButton(onClick = { confirmForce = false; onSaveClicked(force = true) }) { Text("Save ${Fmt.num(sel.size)} files") } },
             dismissButton = { TextButton(onClick = { confirmForce = false }) { Text("Cancel") } },
         )
     }
@@ -1145,7 +1151,7 @@ class MainActivity : ComponentActivity() {
 
     // ================================================================ logika
 
-    /** Zahodí uložená metadata karty a načte ji od začátku. Log importu zůstává; kopírovat znovu umí „Copy … files again". */
+    /** Zahodí uložená metadata karty a načte ji od začátku. Log importu zůstává; kopírovat znovu umí „Save … files again". */
     private fun rereadCard() {
         val uuid = prepared?.cardUuid ?: return
         busy = Busy("Re-reading card…")
