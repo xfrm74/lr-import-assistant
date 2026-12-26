@@ -88,7 +88,7 @@ Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings
 
 Panel s kartou ukazuje počet a velikost **nových** souborů a kolik jich je na kartě celkem a už uložených. **Zelený je jen když je podle logu uložená celá karta a kopie pořád leží v `lria-inbox`**; když už v telefonu nejsou (smazané po importu do Lightroomu), je neutrální s textem „All copied before“ a znovu se nekopírují. Prázdná karta ani karta se soubory, které appka neumí uložit (HIF, CR3, MTS…), zelená není a takové soubory appka vypíše jantarově před importem i po něm; když jsou uložené jen zvolené dny, napíše, kolik souborů mimo ně uložených není. Shoda se tu počítá podle názvu a velikosti, otisk obsahu porovná až **Save** (u hotové karty **Check again**). Čtečka je na hlavní obrazovce jeden řádek (vpravo je zámek: zelený **Access allowed**, červený **Access blocked**; klepnutím na červený se povolí USB přístup k čtečce, import na něm nezávisí), celá dlaždice se ukáže až při problému. Přepínač **Back up to Raspberry Pi** zařadí novou dávku rovnou do zálohy; volba se pamatuje, výchozí je vypnuto. Konec importu ohlásí oznámení se zvukem (kanál „Import finished“).
 
-Menu: Refresh, Import from phone…, Verify backup…, Show/Hide inbox in Gallery, Delete from inbox…, Logs, Back up to Raspberry Pi…, Diagnostics & tools, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Save all again…, Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává) a Damage check accuracy test….
+Menu: Refresh, Import from phone…, Verify backup…, Delete from inbox…, Logs, Settings… (přepínač Show inbox in Gallery), Back up to Raspberry Pi…, Diagnostics & tools, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Save all again…, Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává) a Damage check accuracy test….
 
 **Poznámka ke čtečce:** po výměně karty ve čtečce je potřeba čtečku **odpojit od telefonu a zapojit znovu**. Jinak si Android pamatuje starou kartu (viz [kapitolu 9](#9-věci-které-nás-překvapily)).
 
@@ -185,7 +185,7 @@ Všechno je v `app/src/main/java/cz/soukr/lria/`.
 | `UsbLink.kt` | Rychlost linky a deklarovaný odběr z USB deskriptoru. |
 | `ExitReasons.kt` | Zápis, kdy a proč appka naposledy skončila. |
 | `FailureRecord.kt` | Samostatný záznam okolností první chyby čtení (řádek chyby, `power trail`, USB ping, 90 s po chybě); „Clear“ ho nemaže a přikládá se ke kopii diagnostiky. |
-| `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a okno **Preview** v ověření zálohy (čas z názvu souboru). |
+| `BatchContents.kt`, `BatchPreviewUi.kt` | Obsah jedné zálohované dávky po dnech a náhled dávky v ověření zálohy (čas z názvu souboru). |
 
 **Výběr dnů s náhledy (Choose days…).** Na obrazovce s načtenou kartou je blok **What to save** se dvěma tlačítky: **All days** a **Choose days…** (po výběru ukazuje počet dnů). Zvolené tlačítko je modře vyplněné se zaškrtnutím. **Choose days…** otevře celoobrazovkové okno podobné importu v Lightroomu: fotky po dnech (nejnovější nahoře), u každého dne zaškrtávátko s počtem souborů a velikostí, nahoře **All** a **None**. Nad prvním dnem každého měsíce je řádek **Whole month** se zaškrtávátkem pro celý měsíc (částečně zvolený měsíc je zaškrtnutý napůl; klepnutí ho zvolí celý, další klepnutí vypne). Klepnutí na náhled přepne celý jeho den, nezvolené dny jsou ztlumené. RAW+JPG dvojice je jedna položka (přípony jsou vidět na náhledu) a patří do dne podle času RAWu, stejně jako při importu. Výběr platí jen pro právě načtenou kartu (po výměně karty nebo změně souborů zaniká); tlačítko **All days** ho vrátí na všechny dny. Ruční výběr zůstane označený i tehdy, když v okně potvrdíš všechny dny. Dřívější čipy „posledních X dnů“ appka už nenabízí.
 
@@ -216,11 +216,11 @@ Vytažení čtečky není chyba (má vlastní počet). Mezera v měření nad 2 
 
 **Záznam napájení před chybou.** Každé 2 s se ukládá zdroj nabíjení, proud, napětí baterie, displej, doze a teplota (posledních 60 s, jen v paměti). Při první chybě čtení karty se do časové osy (Reader diagnostics) vypíše shrnutí a všechny vzorky (`power trail …`): je vidět, jestli těsně před resetem linky skočil proud, klesla baterie nebo se změnil zdroj. VBUS napětí na portu appka nezměří.
 
-**Velké náhledy a automatický jas.** Nad mřížkou (v **Choose days…** i v **Preview** dávky) jsou dva přepínače. **Large** zobrazí náhledy po dvou vedle sebe (půl šířky obrazovky), v lepším rozlišení a celé, bez ořezu. **Auto brightness** vyrovná histogram jasu (`AutoLevels.kt`), takže je poznat, co je na záměrně podexponovaných snímcích. Úprava je jen pro zobrazení (miniatura se bere z vloženého JPEGu, originál ani soubor se nemění), barvy se zachovávají a zesílení je omezené, ať se šum nenafoukne.
+**Velké náhledy a automatický jas.** Nad mřížkou (v **Choose days…** i v náhledu dávky) jsou dva přepínače. **Large** zobrazí náhledy po dvou vedle sebe (půl šířky obrazovky), v lepším rozlišení a celé, bez ořezu. **Auto brightness** vyrovná histogram jasu (`AutoLevels.kt`), takže je poznat, co je na záměrně podexponovaných snímcích. Úprava je jen pro zobrazení (miniatura se bere z vloženého JPEGu, originál ani soubor se nemění), barvy se zachovávají a zesílení je omezené, ať se šum nenafoukne.
 
 Aby se okno otevíralo rychle i u karty s mnoha dny, ukáže se u každého dne **prvních 6 náhledů** a zbytek dne se rozbalí klepnutím na **…more** vedle data dne (a zase sbalí přes **Show less**). Zaškrtávátko dne přitom platí pro celý den, ne jen pro viditelné náhledy.
 
-**Náhled zálohované složky.** V menu **Verify backup** je u každé dávky tlačítko **Preview**: ukáže celou složku dávky v `lria-inbox` po dnech (bez omezení počtu náhledů, soubory jsou v telefonu, takže se čtou rychle). Jen prohlížení, karta se nečte a nic se nemění.
+**Náhled zálohované složky.** Klepnutí na dávku ve **Verify backup** ukáže celou složku dávky v `lria-inbox` po dnech (bez omezení počtu náhledů, soubory jsou v telefonu, takže se čtou rychle). Jen prohlížení, karta se nečte a nic se nemění.
 
 ### Kopírování a log
 
@@ -283,7 +283,7 @@ Tohle jsou věci, které nejsou z kódu vidět a které se při vývoji ukázaly
 - **Foťák s chybně nastavenými hodinami** dá souborům špatný čas (appka věří foťáku). Výběr dnů se pak řídí tímto časem.
 - **Soubory bez času v metadatech** dostanou čas ze souboru na kartě (a v souhrnu na to appka upozorní).
 - Pokud proces zemře přesně po přejmenování souboru a před zápisem do logu, příští import soubor zkopíruje do nové dávky znovu (nic se neztratí).
-- **Galerie Samsung** soubory v `Pictures/lria-inbox` nezobrazuje: appka do složky dává `.nomedia`. Tím ji nevidí ani jiné appky, které berou fotky ze seznamu médií telefonu (může se to týkat i importu v Lightroomu). Menu **Show inbox in Gallery** ji zase zobrazí; soubory zůstávají na místě.
+- **Galerie Samsung** soubory v `Pictures/lria-inbox` nezobrazuje: appka do složky dává `.nomedia`. Tím ji nevidí ani jiné appky, které berou fotky ze seznamu médií telefonu (může se to týkat i importu v Lightroomu). Přepínač **Show inbox in Gallery** (menu → **Settings…**) ji zase zobrazí; soubory zůstávají na místě.
 - Texty v appce jsou **jen anglicky** a napevno v kódu.
 
 ## 11. Sestavení, testy, instalace
@@ -365,9 +365,9 @@ Při běhu se místo seznamu dávek ukáže průběh ve dvou krocích (porovnán
 
 **Verdikt a další krok.** Zelené **OK** dá jen **Compare with card**, když sedí karta i kopie v telefonu a nic nezůstalo neověřené. Jantarová: poškozeně vypadající soubory, soubory bez kontrolního součtu nebo nezkontrolovatelné uvnitř, chybějící dávka v telefonu, nebo na kartě zůstaly soubory, které z ní nebyly zkopírované či mají nepodporovaný typ. Červená: neshoda nebo soubor, který nejde otevřít. **Check phone files** je jen informace (karta se neporovnala). Výsledek jde odshora: verdikt, **What to do now**, **This batch** (shoda a kontrola poškození), **Rest of the card**, nálezy a sbalené **Details**; když na kartě zbývají nezkopírované soubory, hlavní tlačítko je **Go to import**. **Copy report** zkopíruje celý výsledek a poslední výsledek je vidět u dávky v seznamu.
 
-**Prohlížeč.** Klepnutím na náhled v **Preview** nebo na obrázek poškozeného souboru se fotka otevře přes celý displej: **Fit / 50 % / 100 %**, posun prstem, dvojklepnutí přepíná Fit a 100 %. ARW se kreslí ze senzorových dat (barvy přibližné), JPG normálně.
+**Prohlížeč.** Klepnutím na zálohu v seznamu se otevře náhled (kolečko ji jen vybere). Klepnutím na fotku v náhledu nebo na obrázek poškozeného souboru se fotka otevře přes celý displej: **Fit / 50 % / 100 %**, posun prstem, dvojklepnutí přepíná Fit a 100 %. ARW se kreslí ze senzorových dat (barvy přibližné), JPG normálně.
 
-Menu → **Verify backup…**. Vyberete jednu dávku z logu (ze všech karet i z telefonu; u každé je tlačítko **Preview**).
+Menu → **Verify backup…**. Vyberete jednu dávku z logu (ze všech karet i z telefonu; klepnutím se vybere a otevře se její náhled, kolečko ji jen vybere; u dávky smazané z telefonu se ukáže seznam souborů).
 **Check phone files** funguje i bez karty: zkontroluje, že soubory dávky v `lria-inbox` mají pořád velikost a CRC32C
 z logu (neukáže ale, jestli na kartě něco nezůstalo nezkopírované). **Compare with card** chce vloženou kartu, ze které
 dávka je: soubory se znovu přečtou z karty (jen čtení) a porovná se jejich CRC32C s hodnotou zapsanou při kopírování.

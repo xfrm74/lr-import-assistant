@@ -72,6 +72,7 @@ internal object Session {
     var cleanupInbox by mutableStateOf(false)
     var verifyBackup by mutableStateOf(false)
     var damageCheck by mutableStateOf(false)
+    var settings by mutableStateOf(false)
     /** Zvýší se při každém návratu do appky, aby se přepočítalo, co z karty je ještě v telefonu. */
     var returns by mutableStateOf(0)
     var readerDiag by mutableStateOf(false)

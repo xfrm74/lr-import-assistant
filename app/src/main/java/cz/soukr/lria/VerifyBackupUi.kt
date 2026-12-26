@@ -219,7 +219,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
             val now = running
             Text(if (now != null) "Verifying backup" else "Verify backup", style = MaterialTheme.typography.titleLarge)
             if (now == null && report == null) Text(
-                "Pick a batch. Nothing is written to the card.",
+                "Tap a batch to select it and see its photos. Nothing is written to the card.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val list = batches
@@ -235,13 +235,18 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 )
                 else -> LazyColumn(Modifier.weight(1f)) {
                     items(list, key = { "${it.cardUuid}/${it.batch}" }) { b ->
+                        val there = File(inbox, b.batch).isDirectory
                         Row(
-                            Modifier.fillMaxWidth().clickable(enabled = running == null) { picked = b }.padding(vertical = 4.dp),
+                            // Klepnutí zálohu vybere a ukáže její obsah; smazaná z telefonu ukáže seznam souborů z logu.
+                            Modifier.fillMaxWidth().clickable(enabled = running == null) {
+                                picked = b
+                                if (there) previewBatch = b.batch else filesOf = b
+                            }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val there = File(inbox, b.batch).isDirectory
-                            RadioButton(selected = chosen == b, onClick = null)
-                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                            // Kolečko jen vybírá, bez otevření náhledu.
+                            RadioButton(selected = chosen == b, onClick = { picked = b }, enabled = running == null)
+                            Column(Modifier.padding(start = 4.dp).weight(1f)) {
                                 Text(RemoteBackup.prettyName(b.batch), style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     "${b.batch} · ${Fmt.num(b.files)} files · ${Bytes.format(b.bytes)}",
@@ -266,12 +271,6 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     },
                                 )
-                            }
-                            // Náhled celé zálohované složky z telefonu (bez čtení karty).
-                            Column(horizontalAlignment = Alignment.End) {
-                                TextButton(onClick = { previewBatch = b.batch }, enabled = running == null && there) { Text("Preview") }
-                                // Seznam je z logu, takže funguje i po smazání dávky z telefonu.
-                                TextButton(onClick = { filesOf = b }, enabled = running == null) { Text("Files") }
                             }
                         }
                         HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)

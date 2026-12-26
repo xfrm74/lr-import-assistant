@@ -264,6 +264,30 @@ class MainActivity : ComponentActivity() {
         }
         if (Session.remoteBackup) RemoteBackupSheet(InboxLocation.dir()) { Session.remoteBackup = false }
         if (Session.cleanupInbox) InboxCleanupSheet(InboxLocation.dir()) { Session.cleanupInbox = false }
+        var inboxShown by remember { mutableStateOf(!InboxVisibility.hidden(this)) }
+        if (Session.settings) AlertDialog(
+            onDismissRequest = { Session.settings = false },
+            title = { Text("Settings") },
+            text = {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(value = inboxShown, role = Role.Switch) { show ->
+                        inboxShown = show
+                        InboxVisibility.setHidden(applicationContext, !show)
+                    },
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Show inbox in Gallery", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            "Photos in Pictures/lria-inbox appear in Samsung Gallery.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(checked = inboxShown, onCheckedChange = null)
+                }
+            },
+            confirmButton = { TextButton(onClick = { Session.settings = false }) { Text("Close") } },
+        )
         if (Session.damageCheck) DamageCheckSheet(InboxLocation.dir()) { Session.damageCheck = false }
         if (Session.howItWorks) HowItWorksSheet { Session.howItWorks = false }
         if (Session.pickDays) {
@@ -312,7 +336,6 @@ class MainActivity : ComponentActivity() {
     private fun TopBar(screen: Screen) {
         var menu by remember { mutableStateOf(false) }
         var tools by remember { mutableStateOf(false) }
-        var inboxHidden by remember { mutableStateOf(InboxVisibility.hidden(this)) }
         val importing = screen is Screen.Importing
         val ready = screen is Screen.Ready
         TopAppBar(
@@ -344,13 +367,10 @@ class MainActivity : ComponentActivity() {
                             HorizontalDivider()
                             item("Verify backup…") { Session.verifyBackup = true }
                         }
-                        item(if (inboxHidden) "Show inbox in Gallery" else "Hide inbox from Gallery") {
-                            inboxHidden = !inboxHidden
-                            InboxVisibility.setHidden(applicationContext, inboxHidden)
-                        }
                         if (!importing) item("Delete from inbox…") { Session.cleanupInbox = true }
                         HorizontalDivider()
                         item("Logs") { logs = LogStatus.ALL }
+                        item("Settings…") { Session.settings = true }
                         item("Back up to Raspberry Pi…") { Session.remoteBackup = true }
                         DropdownMenuItem(text = { Text("Diagnostics & tools ›") }, onClick = { tools = true })
                         HorizontalDivider()
