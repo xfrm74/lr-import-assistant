@@ -185,8 +185,15 @@ class SqliteImportLog(context: Context) : SQLiteOpenHelper(context, "import-log.
     @Synchronized
     fun clearActivity(): Int = hide("hidden=0")
 
-    private fun hide(where: String): Int =
-        writableDatabase.update("import_log", ContentValues().apply { put("hidden", 1) }, where, null)
+    /**
+     * Úklid dávek smazaných z telefonu: jejich záznamy zmizí z Logs. Zůstávají v databázi, takže se soubory dál
+     * poznají jako zkopírované.
+     */
+    @Synchronized
+    fun hideBatches(names: Collection<String>): Int = names.sumOf { hide("hidden=0 AND batch=?", arrayOf(it)) }
+
+    private fun hide(where: String, args: Array<String>? = null): Int =
+        writableDatabase.update("import_log", ContentValues().apply { put("hidden", 1) }, where, args)
 
     @Synchronized
     fun count(): Int =

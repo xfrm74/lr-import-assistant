@@ -17,13 +17,16 @@ class VerifyHistory(context: Context) {
     private fun file(b: VerifyBatch) = File(dir, key(b).replace(Regex("[^A-Za-z0-9._-]"), "_"))
 
     /**
-     * Dávky, které uživatel uklidil ze seznamu Verify. Log importu se nemění (kvůli duplicitám); skrytá je jen dávka,
-     * která v telefonu opravdu není, takže když se složka vrátí, ukáže se znovu.
+     * Dávky, které uživatel uklidil ze seznamu Verify. Záznamy importu v databázi zůstávají (kvůli duplicitám);
+     * skrytá je jen dávka, která v telefonu opravdu není.
      */
     fun cleared(): Set<String> = old.getStringSet(CLEARED, emptySet()).orEmpty()
 
     fun clear(batches: List<VerifyBatch>) {
-        old.edit().putStringSet(CLEARED, cleared() + batches.map(::key)).apply()
+        // Uložené výsledky kontrol se smažou nadobro.
+        val edit = old.edit()
+        batches.forEach { file(it).delete(); edit.remove(key(it)) }
+        edit.putStringSet(CLEARED, cleared() + batches.map(::key)).apply()
     }
 
     fun isCleared(b: VerifyBatch, cleared: Set<String>) = key(b) in cleared

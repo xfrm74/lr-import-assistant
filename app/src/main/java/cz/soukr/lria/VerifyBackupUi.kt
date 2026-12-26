@@ -311,13 +311,16 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 title = { Text("Remove ${Fmt.num(toClean.size)} deleted batches from this list?") },
                 text = {
                     Text(
-                        "Only batches that are no longer in lria-inbox. Nothing is deleted from the phone or the card, " +
-                            "and the app still remembers which files were copied. You will not be able to verify these batches here.",
+                        "These batches are no longer in lria-inbox. They disappear from this list and from Logs, and their saved " +
+                            "check results are deleted. This cannot be undone. The app still remembers the copied files, so " +
+                            "they will not be offered as new. Nothing changes on the card.",
                     )
                 },
                 confirmButton = {
                     TextButton(onClick = {
                         history.clear(toClean)
+                        // Jen dávky, jejichž složka v telefonu není, takže stejný název nepatří ničemu živému.
+                        log.hideBatches(toClean.map { it.batch }.distinct())
                         cleared = history.cleared()
                         if (picked in toClean) picked = null
                         confirmCleanUp = false
