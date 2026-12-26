@@ -62,8 +62,8 @@ internal fun BatchPreviewDialog(inbox: File, batch: String, originals: () -> Map
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    ThumbOptions()
                 }
-                ThumbOptions()
                 Text(
                     "Camera previews, they do not show file damage. Tap a photo to see it drawn from the file.",
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,

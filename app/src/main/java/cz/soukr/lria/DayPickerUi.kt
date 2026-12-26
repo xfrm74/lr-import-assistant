@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TriStateCheckbox
@@ -43,9 +42,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.material3.OutlinedIconToggleButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -194,15 +197,37 @@ private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM yyyy", Locale.EN
 /** Kolik náhledů se ukáže u každého dne, než se klepne na „…more“ (méně čtení z karty = rychlejší okno). */
 internal const val PREVIEW_PER_DAY = 6
 
-/** Přepínače náhledů: velké (2 vedle sebe) a automatické vyvážení jasu. */
+/** Dvě čtvercová tlačítka se symbolem: velké náhledy a automatický jas. */
 @Composable
 internal fun ThumbOptions() {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilterChip(selected = ThumbView.big, onClick = { ThumbView.big = !ThumbView.big }, label = { Text("Large") })
-        Spacer(Modifier.width(8.dp))
-        FilterChip(selected = ThumbView.auto, onClick = { ThumbView.auto = !ThumbView.auto }, label = { Text("Auto brightness") })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SquareToggle(ThumbView.big, ZoomIn, "Large thumbnails") { ThumbView.big = !ThumbView.big }
+        SquareToggle(ThumbView.auto, Brightness, "Auto brightness") { ThumbView.auto = !ThumbView.auto }
     }
 }
+
+@Composable
+private fun SquareToggle(on: Boolean, icon: ImageVector, label: String, onClick: () -> Unit) {
+    OutlinedIconToggleButton(checked = on, onCheckedChange = { onClick() }, shape = MaterialTheme.shapes.small) {
+        Icon(icon, contentDescription = label)
+    }
+}
+
+private fun symbol(name: String, path: String): ImageVector =
+    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
+
+/** Lupa s plusem a slunce; v základní sadě ikon Materialu nejsou. */
+private val ZoomIn = symbol(
+    "zoom_in",
+    "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16" +
+        "c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5" +
+        " 14,7.01 14,9.5 11.99,14 9.5,14zM12,10h-2v2H9v-2H7V9h2V7h1v2h2v1z",
+)
+private val Brightness = symbol(
+    "brightness",
+    "M20,15.31L23.31,12 20,8.69V4h-4.69L12,0.69 8.69,4H4v4.69L0.69,12 4,15.31V20h4.69L12,23.31 15.31,20H20v-4.69z" +
+        "M12,18V6c3.31,0 6,2.69 6,6s-2.69,6 -6,6z",
+)
 
 /** Mřížka náhledů, kterou plní [daySections]. */
 @Composable
@@ -342,10 +367,12 @@ internal fun DayPickerDialog(
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    TextButton(onClick = { check(allDates) }) { Text("All") }
-                    TextButton(onClick = { check(emptySet()) }) { Text("None") }
+                    ThumbOptions()
                 }
-                ThumbOptions()
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { check(allDates) }) { Text("All") }
+                    OutlinedButton(onClick = { check(emptySet()) }) { Text("None") }
+                }
                 ThumbGrid(Modifier.weight(1f).fillMaxWidth()) {
                     daySections(
                         days, limit = PREVIEW_PER_DAY, expanded = expanded,
