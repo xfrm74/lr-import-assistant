@@ -235,7 +235,7 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 list.isEmpty() -> Text("The log has no batches yet.", style = MaterialTheme.typography.bodyMedium)
                 now != null -> RunningView(now, stop.get(), File(inbox, now.batch.batch).isDirectory, Modifier.weight(1f))
                 r != null && summary != null -> ReportView(
-                    r, summary!!, rest, damage, contentNote, fromCard = method == "Compare with card",
+                    r, summary!!, rest, damage, contentNote, fromCard = method != "Check phone files",
                     header = "${picked?.batch?.let(RemoteBackup::prettyName)} · $method" + (savedAt?.let { " · saved result of ${lastCheckTime(it)}" } ?: ""),
                     onOpen = { at, zoom -> viewing = at to zoom }, modifier = Modifier.weight(1f),
                 )

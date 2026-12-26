@@ -32,7 +32,7 @@ class CardVerifyTest {
         assertEquals(crc, CardVerify.verify(source { _, _ -> }, copy, { false }, reports::add))
         assertArrayEquals(data, copy.readBytes())
         assertEquals(1, reports.size)
-        assertTrue(reports[0], "read 1 of 3" in reports[0] && "offset 2000000..2000511" in reports[0])
+        assertTrue(reports[0], "read 1 of 6" in reports[0] && "offset 2000000..2000511" in reports[0])
     }
 
     @Test fun badSecondReadLeavesTheCopy() {
@@ -41,7 +41,15 @@ class CardVerifyTest {
         val source = source { read, bytes -> if (read == 1) bytes[100] = 1 }
         assertEquals(crc, CardVerify.verify(source, copy, { false }, reports::add))
         assertArrayEquals(data, copy.readBytes())
-        assertTrue(reports.single(), "read 2 of 3" in reports.single())
+        assertTrue(reports.single(), "read 2 of 6" in reports.single())
+    }
+
+    @Test fun sameWrongDataTwiceIsNotAccepted() {
+        // Kopírování i první kontrolní čtení vrátily stejná vadná data; další čtení jsou správná.
+        val copy = copyWith { it[100] = 1 }
+        val source = source { read, bytes -> if (read == 1) bytes[100] = 1 }
+        assertEquals(crc, CardVerify.verify(source, copy, { false }) {})
+        assertArrayEquals(data, copy.readBytes())
     }
 
     @Test fun differentEveryTimeFails() {

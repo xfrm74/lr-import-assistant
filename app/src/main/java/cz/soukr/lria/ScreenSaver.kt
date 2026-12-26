@@ -61,6 +61,7 @@ object ScreenSaver {
         p.breakUntil > 0 -> "Break, the card is resting"
         p.test -> "Test import · ${Bytes.format(p.bytesDone)} read"
         p.phase == Phase.CHECKING -> "Checking duplicates ${Fmt.num(p.done)} / ${Fmt.num(p.total)}"
+        p.phase == Phase.INSPECTING -> "Checking files ${Fmt.num(p.done)} / ${Fmt.num(p.total)}"
         p.phase == Phase.COPYING && p.bytesTotal > 0 -> "Copying ${p.bytesDone * 100 / p.bytesTotal}%"
         else -> "Preparing…"
     }

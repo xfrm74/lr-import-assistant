@@ -55,6 +55,8 @@ object DamageReport {
         files: List<File>, progress: (Int) -> Unit = {}, tick: () -> Unit = {},
         /** Nový název → původní název z karty, aby šlo snímek dohledat. */
         originals: Map<String, String> = emptyMap(),
+        /** `false` = obrázky se nekreslí hned (nakreslí je až [redraw] při zobrazení). */
+        pictures: Boolean = true,
     ): CheckResult {
         val suspects = mutableListOf<Suspect>()
         val unchecked = StringBuilder()
@@ -94,7 +96,7 @@ object DamageReport {
             if (found.isEmpty()) clean++ else {
                 val lines = found.take(SHOWN).map { it.describe(raw.width) } +
                     listOfNotNull(if (found.size > SHOWN) "… ${found.size - SHOWN} more" else null)
-                val draw = suspects.count { it.overview != null } < PICTURES
+                val draw = pictures && suspects.count { it.overview != null } < PICTURES
                 suspects += Suspect(
                     title, lines,
                     if (draw) DamagePicture.overview(raw, found) else null,

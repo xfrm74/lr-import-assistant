@@ -713,7 +713,7 @@ class MainActivity : ComponentActivity() {
                     )
                     Text("${Bytes.format(p.bytesDone)} of ${Bytes.format(p.bytesTotal)}", style = MaterialTheme.typography.bodyLarge)
                     Text("File ${Fmt.num(p.done)} of ${Fmt.num(p.total)}${transferRate(p)}", style = MaterialTheme.typography.bodyMedium)
-                    Text("Each file is copied, then read again to verify it.", style = MaterialTheme.typography.bodySmall)
+                    Text("Each file is copied, then read ${CardVerify.READS - 1} more times to verify it.", style = MaterialTheme.typography.bodySmall)
                     Text(
                         p.current, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -721,6 +721,15 @@ class MainActivity : ComponentActivity() {
                 }
                 if (!Session.importingPhone) KeepUnlocked()
                 StorageCard(space, adding = (p.bytesTotal - p.bytesDone).coerceAtLeast(0), addingNote = "when finished")
+            }
+            p.phase == Phase.INSPECTING -> Hero(Icons.Default.Refresh, "Looking for damaged files") {
+                Text("${Fmt.num(p.done)} / ${Fmt.num(p.total)}", style = MaterialTheme.typography.titleMedium)
+                ThickProgress(if (p.total > 0) p.done.toFloat() / p.total else null, "Looking for damaged files")
+                Text(
+                    "${Fmt.num(p.copied)} files are saved. This check reads them on the phone" +
+                        if (Session.importingPhone) "." else ", so you can unplug the reader.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
             else -> Hero(Icons.Default.Refresh, if (p.phase == Phase.CHECKING) "Checking duplicates…" else "Preparing…") {
                 if (p.total > 0) {
@@ -813,6 +822,13 @@ class MainActivity : ComponentActivity() {
             return
         }
         when {
+            // Kontrola obsahu něco našla: to je důležitější než jakékoli „hotovo".
+            r.damaged > 0 ->
+                Hero(Icons.Default.Warning, "Saved, but ${Fmt.num(r.damaged)} ${if (r.damaged == 1) "file looks" else "files look"} damaged",
+                    "Do not erase the card. Open the result below and look at the pictures.", Tone.Warning)
+            isSuccess(r) && r.checkNote != null ->
+                Hero(Icons.Default.Info, "Saved, content not checked",
+                    "${r.checkNote} Keep the card until you run Verify backup.", Tone.Info)
             // Zvolené dny jsou uložené, ale zbytek karty tenhle import nekontroloval: nesmí to vypadat jako hotová karta.
             !r.isPhone && isSuccess(r) && r.outOfRange > 0 ->
                 Hero(Icons.Default.Check, "Selected days are saved",
@@ -830,7 +846,7 @@ class MainActivity : ComponentActivity() {
                 Hero(Icons.Default.Check, "Done", "Nothing new to save: all these files were copied before. You can unplug the reader.", Tone.Success)
             isSuccess(r) ->
                 Hero(Icons.Default.Check, "Done",
-                    "Every copied file was read twice and matched. You can unplug the reader.\n" +
+                    "Every copied file was read ${CardVerify.READS} times and matched, and no damage was found. You can unplug the reader.\n" +
                         "Erase the card only when the photos are also in Lightroom or on the Raspberry Pi.", Tone.Success)
             r.outcome == Outcome.DONE && r.copied > 0 ->
                 Hero(Icons.Default.Warning, "Done with ${r.errors} errors",
@@ -874,9 +890,13 @@ class MainActivity : ComponentActivity() {
                 TextButton(onClick = { logs = LogStatus.ERRORS }) { Text("View errors") }
             })
         }
+        if (r.damaged > 0) Banner(
+            "The list icon next to this batch in Verify backup opens the result.", Tone.Warning,
+            action = { TextButton(onClick = { Session.verifyBackup = true }) { Text("Verify backup") } },
+        )
         if (r.badReads > 0) Banner(
             "The reader returned wrong data ${if (r.badReads == 1) "once" else "${Fmt.num(r.badReads)} times"}. " +
-                "It was read again until two reads agreed, so the saved files are fine.",
+                "It was read again until ${CardVerify.READS} reads agreed.",
             Tone.Warning, action = { TextButton(onClick = { Session.readerDiag = true }) { Text("Details") } },
         )
         if (r.losses > 0) Banner(
@@ -956,7 +976,9 @@ class MainActivity : ComponentActivity() {
                     ) { Text(saveStatus(screen.prep, sel)?.saveLabel() ?: "Save") }
                 }
                 is Screen.Importing -> {
-                    if (ImportState.stopRequested) {
+                    if (screen.progress.phase == Phase.INSPECTING) {
+                        OutlinedButton(onClick = { ImportState.skipCheck = true }, modifier = big) { Text("Skip the check") }
+                    } else if (ImportState.stopRequested) {
                         Text(
                             "Finishing the current file…", style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.heightIn(min = 20.dp),

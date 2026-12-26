@@ -340,7 +340,7 @@ USB čtečka na telefonu občas na chvíli vypadne (slabé napájení, uspání 
    Obrazovka je mezitím jantarová „Card lost, reconnecting…“. Upozornění se ozve, až když je potřeba něco udělat: odemknout, povolit přístup, nebo přepojit ručně. Čeká se 5 minut, u zamčeného telefonu 30. Pak se soubor kopíruje znovu od začátku (nejvýš čtyři výpadky na soubor) a výsledek ukáže, kolikrát karta vypadla.
    Mimo import (i při Verify backup) dělá totéž zkušební čtení, nejvýš 5× za 15 minut. Vypíná se v Reader diagnostics (ozubené kolo → **Reconnect automatically**); **Reconnect reader now (test)** přepojí čtečku ručně, takže se to dá ověřit i bez výpadku. **Na telefonu zatím neověřeno.**
 3. Když se karta nevrátí, import skončí hláškou o problému s kartou a **zbytek se dokončí dalším Save** (už zkopírované soubory se přeskočí).
-4. **Výsledek importu** ukáže i vadná čtení zachycená druhým čtením a příčinu první chyby. Výsledek, který si žádá pozornost, po odpojení čtečky nezmizí sám.
+4. **Výsledek importu** ukáže i vadná čtení zachycená kontrolními čteními a příčinu první chyby. Výsledek, který si žádá pozornost, po odpojení čtečky nezmizí sám.
 5. Do logu se zapíše jen konečný výsledek souboru, ne každý neúspěšný pokus. Chybu `ENOSPC` (plný telefon) appka neopakuje.
 
 **Automatický přístup k čtečce.** V dialogu systému po zapojení čtečky (nebo po klepnutí na zámek) stačí jednou zaškrtnout „vždy“. Android pak přístup uděluje při každém zapojení sám a jen potichu spustí `UsbAttachActivity`, která nic neukáže. Pro každý typ čtečky se potvrzuje zvlášť; po přeinstalování appky znovu.
@@ -423,9 +423,12 @@ bezdrátové ladění: `adb logcat -b all | grep -iE 'usb|vold|storage'`.
 
 ### Čtení karty a kontrola
 
-Import čte kartu přes Android. Každý soubor se po zkopírování přečte z karty znovu a porovná s kopií; před čtením
-se vyhazuje z mezipaměti. Kde se čtení liší, čte se úsek dál, dokud se dvě neshodnou (`MISMATCH` v časové ose);
-když se neshodnou ani po šesti čteních, soubor se nahlásí jako chyba. Import kvůli tomu čte kartu dvakrát.
+Import čte kartu přes Android a každý soubor **pětkrát** (kopie a čtyři kontrolní čtení); před každým čtením se
+soubor vyhazuje z mezipaměti. Kde se cokoli liší, čte se úsek dál, dokud se pět čtení neshodne (`MISMATCH` v časové ose,
+nejvýš 12 čtení), jinak je soubor chyba. Proti dřívějšímu dvojímu čtení trvá čtení karty asi 2,5–3× déle.
+
+Po zkopírování import projde obsah hotových souborů (viz Verify backup níže). Kontrolu jde přeskočit
+(**Skip the check**); při nálezu je výsledek jantarový. Výsledková karta se uloží k dávce (**Import check**).
 
 Rychlost kopírování i kontroly je na obrazovce s výsledkem a v časové ose (`import: … copy X MB/s, check Y MB/s`).
 Když je kontrola mnohem rychlejší než kopírování, data přišla z paměti a nic neověřila; appka to k rychlosti připíše.

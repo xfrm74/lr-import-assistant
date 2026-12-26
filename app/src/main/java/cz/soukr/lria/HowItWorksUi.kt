@@ -34,9 +34,9 @@ private val sections: List<Pair<String, List<String>>> = listOf(
             "A CRC32C is computed on the way, the system cache is dropped first so the read really goes to the card, " +
             "and the data is flushed to storage at the end.",
         "2. The size must match the card.",
-        "3. Second read: the file is read from the card again (cache dropped again) and compared piece by piece with the copy. " +
-            "Where they differ, that piece is read again until two reads agree (at most 6); the agreeing data is kept " +
-            "and a MISMATCH note goes to the reader timeline. If no two reads agree, the file fails.",
+        "3. Four more reads: the file is read from the card again (cache dropped each time) and compared piece by piece " +
+            "with the copy, 5 reads in total. Where anything differs, that piece is read further until 5 reads agree " +
+            "(at most 12); the agreeing data is kept and a MISMATCH note goes to the reader timeline. Otherwise the file fails.",
         "4. A file whose first 4 KB are all zeros is treated as a read error.",
         "5. The finished .part file on the phone is read back and its CRC must equal the CRC of the verified card data " +
             "(catches a bad write to the phone).",
@@ -55,8 +55,13 @@ private val sections: List<Pair<String, List<String>>> = listOf(
         "A summary goes to the Reader diagnostics timeline: files, MB, copy and check speed, bad reads, failures. " +
             "Nothing is ever written to the card.",
     ),
+    "After copying" to listOf(
+        "The copied files are checked for damage on the phone: uncompressed Sony ARW by its picture data, JPG by decoding " +
+            "it, other RAW files and videos by their structure only. The result is saved with the batch in Verify backup.",
+    ),
     "What it does not catch" to listOf(
-        "A reader that returns the same wrong data on every read. The app also does not check that a file is a valid JPG or RAW.",
+        "A reader that returns the same wrong data on all reads, data already damaged on the card, and damage the " +
+            "check cannot see (smooth areas of a picture, other RAW formats).",
     ),
     "Logs" to listOf(
         "Menu → Logs lists imported files, errors and deleted batches, with filters. Clear all hides the list but the app still " +

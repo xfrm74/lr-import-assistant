@@ -201,10 +201,52 @@ class ImportService : Service() {
         val pi = if (job.markForPi && copied > 0) RemoteBackup.update(inbox, add = listOf(batch)) else null
         val piProblem = (pi as? RemoteBackup.SaveResult.Failed)?.reason
         if (piProblem != null) ReaderEvents.log(this, "import: batch $batch was not marked for the Raspberry Pi: $piProblem")
-        publish(ImportProgress(Phase.FINISHED, result = result(
+        val done = result(
             outcome, if (copied > 0 || failed > 0) batch else null, copied, failed,
             markedForPi = pi is RemoteBackup.SaveResult.Saved, piProblem = piProblem,
-        ).copy(speed = summary)))
+        ).copy(speed = summary)
+        val inspected = if (copied > 0 && !ImportState.cancelRequested) inspect(job, log, java.io.File(inbox, batch), done) else done
+        publish(ImportProgress(Phase.FINISHED, result = inspected))
+    }
+
+    /**
+     * Po zkopírování projde obsah hotových souborů ([DamageReport]) a výsledek uloží k dávce, ať jde znovu otevřít
+     * ve Verify backup. Kartu už nepotřebuje.
+     */
+    private fun inspect(job: ImportJob, log: SqliteImportLog, dir: java.io.File, done: ImportResult): ImportResult {
+        ImportState.skipCheck = false
+        var checked: DamageReport.CheckResult? = null
+        var note: String? = null
+        try {
+            val files = DamageReport.candidates(dir)
+            val originals = originalNames(log.verifyEntries(job.cardUuid, dir.name))
+            checked = DamageReport.check(
+                files, originals = originals, pictures = false,
+                progress = { publishThrottled(ImportProgress(Phase.INSPECTING, it + 1, files.size, copied = done.copied)) },
+                tick = { if (ImportState.skipCheck || ImportState.cancelRequested) throw CancellationException("skipped") },
+            )
+        } catch (e: CancellationException) {
+            note = "File contents were not checked: the check was skipped."
+        } catch (e: Throwable) {
+            note = "File contents were not checked: ${e.javaClass.simpleName}."
+        }
+        val unreadable = checked?.suspects?.count { it.unreadable } ?: 0
+        val damaged = checked?.suspects?.size ?: 0
+        // Co z importu do dávky nedošlo; o zbytku karty (starší dny) tahle kontrola nic neví.
+        val missing = done.errors + (done.toCopy - done.copied - done.failed).coerceAtLeast(0)
+        val report = BatchVerifier.Report(done.copied, done.copied, emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), 0)
+        val fromCard = job.cardUuid != PhoneSource.UUID
+        val summary = VerifySummary.of(
+            report, fromCard, unreadable = unreadable, damaged = damaged - unreadable,
+            uncheckedContent = checked?.skipped ?: 0, contentNote = note, notCopied = missing, unsupported = job.ignored,
+        )
+        val rest = if (missing > 0 || job.ignored > 0) CardRest(missing, job.ignored) else null
+        VerifyHistory(this).put(
+            VerifyBatch(dir.name, job.cardUuid, done.copied, 0),
+            SavedCheck(System.currentTimeMillis(), "Import check", summary, note, rest, report, checked),
+        )
+        if (damaged > 0) ReaderEvents.log(this, "import: $damaged of ${done.copied} files look damaged in ${dir.name}")
+        return done.copy(damaged = damaged, checkNote = note)
     }
 
     /** Kolik čtení z karty se při ověřování neshodovalo. */

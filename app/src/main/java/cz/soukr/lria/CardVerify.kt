@@ -23,40 +23,70 @@ class UncachedSource(private val original: FileSource) : RereadSource {
 }
 
 /**
- * Přečte soubor z karty znovu a porovná ho s kopií. U čtečky se stalo, že dvě čtení téhož souboru dala
- * jiný obsah, aniž by čtečka ohlásila chybu. Kde se čtení liší, čte se úsek dál, dokud se dvě čtení neshodnou,
- * a do kopie se zapíše shodný obsah.
+ * Po zkopírování se soubor z karty přečte ještě čtyřikrát (celkem 5 čtení) a porovná s kopií. U čtečky se stalo,
+ * že dvě čtení téhož souboru dala jiný obsah, aniž by čtečka ohlásila chybu; dvě stejně vadná čtení by dvojí
+ * čtení nepoznalo. Kde se cokoli liší, čte se úsek dál, dokud se pět čtení neshodne, a to se zapíše do kopie.
  */
 object CardVerify {
     private const val CHUNK = 1 shl 20
     private const val MAX_READS = 6
+    /** Kolikrát se soubor čte z karty celkem, včetně kopírování. */
+    const val READS = 5
+    private const val MAX_SETTLE_READS = 12
 
-    /** Vrací CRC32C opravené kopie; když se žádná dvě čtení úseku neshodnou, vyhodí [IOException]. */
+    /** Vrací CRC32C opravené kopie; když se úsek neustálí, vyhodí [IOException]. */
     fun verify(source: FileSource, copy: File, cancelled: () -> Boolean, report: (String) -> Unit): Long {
         val crc = CRC32C()
         RandomAccessFile(copy, "rw").use { out ->
-            source.openStream().use { card ->
-                var at = 0L
-                var changed = false
-                while (at < out.length()) {
-                    if (cancelled()) throw CancellationException("cancelled")
-                    val n = minOf(CHUNK.toLong(), out.length() - at).toInt()
-                    val mine = ByteArray(n).also { out.seek(at); out.readFully(it) }
-                    val again = card.readNBytes(n)
-                    if (again.size != n) throw IOException("file ends early on the second read")
-                    val good = if (mine.contentEquals(again)) mine else agree(source, at, mine, again, report)
-                    if (good !== mine && !good.contentEquals(mine)) {
-                        out.seek(at)
-                        out.write(good)
-                        changed = true
+            var changed = false
+            repeat(READS - 1) {
+                crc.reset()
+                out.seek(0)
+                // Každý průchod otevírá soubor znovu, takže se před ním zahodí mezipaměť systému.
+                source.openStream().use { card ->
+                    var at = 0L
+                    while (at < out.length()) {
+                        if (cancelled()) throw CancellationException("cancelled")
+                        val n = minOf(CHUNK.toLong(), out.length() - at).toInt()
+                        val mine = ByteArray(n).also { out.seek(at); out.readFully(it) }
+                        val again = card.readNBytes(n)
+                        if (again.size != n) throw IOException("file ends early on a repeated read")
+                        val good = if (mine.contentEquals(again)) mine else settle(source, at, mine, again, report)
+                        if (good !== mine && !good.contentEquals(mine)) {
+                            out.seek(at)
+                            out.write(good)
+                            changed = true
+                        }
+                        crc.update(good)
+                        at += n
                     }
-                    crc.update(good)
-                    at += n
                 }
-                if (changed) out.fd.sync()
             }
+            if (changed) out.fd.sync()
         }
         return crc.value
+    }
+
+    /** Čte úsek dál, dokud se [READS] čtení neshodne, a vrátí jejich obsah. */
+    private fun settle(source: FileSource, at: Long, first: ByteArray, second: ByteArray, report: (String) -> Unit): ByteArray {
+        val reads = mutableListOf(first, second)
+        while (reads.size < MAX_SETTLE_READS) {
+            val next = readChunk(source, at, first.size)
+            reads += next
+            if (reads.count { it.contentEquals(next) } >= READS) {
+                reads.forEachIndexed { i, r ->
+                    if (!r.contentEquals(next)) report("read ${i + 1} of ${reads.size} was wrong at ${describe(at, next, r)}")
+                }
+                return next
+            }
+        }
+        report("no $READS of $MAX_SETTLE_READS reads agree at offset $at; first two differ at ${describe(at, first, second)}")
+        throw IOException("the card returns different data on every read")
+    }
+
+    private fun readChunk(source: FileSource, at: Long, size: Int) = source.openStream().use { s ->
+        skipTo(s, at)
+        s.readNBytes(size)
     }
 
     /** Přesune proud na [at]; na kartě je to posun bez čtení. */
@@ -69,10 +99,7 @@ object CardVerify {
     internal fun agree(source: FileSource, at: Long, first: ByteArray, second: ByteArray, report: (String) -> Unit): ByteArray {
         val reads = mutableListOf(first, second)
         while (reads.size < MAX_READS) {
-            val next = source.openStream().use { s ->
-                skipTo(s, at)
-                s.readNBytes(first.size)
-            }
+            val next = readChunk(source, at, first.size)
             val match = reads.firstOrNull { it.contentEquals(next) }
             reads += next
             if (match != null) {

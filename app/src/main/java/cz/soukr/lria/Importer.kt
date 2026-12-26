@@ -163,7 +163,8 @@ class Importer(
                 if (p.source.source is RereadSource) {
                     val checkFrom = System.nanoTime()
                     crc = CardVerify.verify(p.source.source, part, cancelled) { onMismatch("${p.source.relativePath}: $it") }
-                    checkMillis = (System.nanoTime() - checkFrom) / 1_000_000
+                    // Rychlost se uvádí na jedno kontrolní čtení.
+                    checkMillis = (System.nanoTime() - checkFrom) / 1_000_000 / (CardVerify.READS - 1)
                 }
                 // Čtečka karty občas vrátí na začátku souboru samé nuly (soubor pak nemá platnou hlavičku a nejde otevřít).
                 // Žádný foto/video formát tak nezačíná; bere se to jako chyba čtení, takže se zkusí znovu.

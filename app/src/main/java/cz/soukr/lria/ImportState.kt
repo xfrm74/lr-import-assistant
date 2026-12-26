@@ -30,7 +30,8 @@ class ImportJob(
     val ignoredKinds: String = "",
 )
 
-enum class Phase { PREPARING, CHECKING, COPYING, FINISHED }
+/** [INSPECTING] = po zkopírování se hledá poškození v hotových souborech (karta už není potřeba). */
+enum class Phase { PREPARING, CHECKING, COPYING, INSPECTING, FINISHED }
 
 enum class Outcome { DONE, STOPPED, NO_SPACE, CARD_PROBLEM, TIMEOUT, FAILED }
 
@@ -70,11 +71,15 @@ data class ImportResult(
     val piProblem: String? = null,
     /** Kolikrát karta při importu vypadla a zase se vrátila. */
     val losses: Int = 0,
+    /** Kolik zkopírovaných souborů kontrola obsahu hlásí jako poškozené nebo podezřelé. */
+    val damaged: Int = 0,
+    /** Proč kontrola obsahu neproběhla celá; `null` = proběhla (nebo nebylo co). */
+    val checkNote: String? = null,
 ) {
     /** Je tu něco, co má uživatel vidět? Takový výsledek se po odpojení čtečky sám neodloží. */
     val needsAttention: Boolean
         get() = if (test != null) !test.ok && !test.empty
-        else outcome !in setOf(Outcome.DONE, Outcome.STOPPED) || errors > 0 || badReads > 0 || ignored > 0 || piProblem != null
+        else outcome !in setOf(Outcome.DONE, Outcome.STOPPED) || errors > 0 || badReads > 0 || ignored > 0 || piProblem != null || damaged > 0 || checkNote != null
 
     val isPhone: Boolean get() = cardUuid == PhoneSource.UUID
 
@@ -147,6 +152,9 @@ object ImportState {
 
     /** Tvrdé zrušení (vypršel limit služby): kopírování se přeruší i uprostřed souboru. */
     @Volatile var cancelRequested = false
+
+    /** Uživatel přeskočil kontrolu obsahu po importu. */
+    @Volatile var skipCheck = false
 
     /** Uživatel chce skončit: dokončí se právě kopírovaný soubor a další se nezačnou. */
     var stopRequested by mutableStateOf(false)
