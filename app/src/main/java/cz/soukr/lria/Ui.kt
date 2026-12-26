@@ -60,7 +60,7 @@ import androidx.compose.ui.unit.dp
 enum class Tone { Neutral, Success, Warning, Info, Error }
 
 @Composable
-private fun toneColors(tone: Tone): Pair<Color, Color> {
+internal fun toneColors(tone: Tone): Pair<Color, Color> {
     val c = MaterialTheme.colorScheme
     return when (tone) {
         Tone.Neutral -> c.surfaceContainerHigh to c.onSurface

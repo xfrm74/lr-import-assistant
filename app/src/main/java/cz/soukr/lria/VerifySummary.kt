@@ -1,10 +1,13 @@
 package cz.soukr.lria
 
 /**
- * Verdikt Verify backup: barva, jedna věta a co udělat dál. Zelená jen s důkazem (shoda s kartou i s telefonem a nic,
- * co by zůstalo neověřené); pořadí pravidel je od nejhoršího.
+ * Verdikt Verify backup: barva, krátký nadpis, jedna věta a co udělat teď. Zelená jen s důkazem (shoda s kartou
+ * i s telefonem a nic, co by zůstalo neověřené); pořadí pravidel je od nejhoršího.
  */
-data class VerifySummary(val tone: Tone, val headline: String, val next: String) {
+data class VerifySummary(val tone: Tone, val title: String, val line: String, val next: String) {
+    /** Jedním řádkem, pro seznam dávek a zkopírovanou zprávu. */
+    val headline get() = "$title. $line"
+
     companion object {
         fun of(
             r: BatchVerifier.Report,
@@ -22,54 +25,60 @@ data class VerifySummary(val tone: Tone, val headline: String, val next: String)
             notCopied: Int = 0,
             unsupported: Int = 0,
         ): VerifySummary {
-            val counts = "${Fmt.num(r.ok)} of ${Fmt.num(r.checked)} checked files match."
-            fun s(tone: Tone, headline: String, next: String) = VerifySummary(tone, headline, "Next: $next")
+            val counts = "${Fmt.num(r.ok)} of ${Fmt.num(r.checked)} files match."
+            fun files(n: Int) = if (n == 1) "1 file" else "${Fmt.num(n)} files"
+            fun s(tone: Tone, title: String, line: String, next: String) = VerifySummary(tone, title, line, next)
+            val keep = "Do not erase the card."
             return when {
                 r.verdict == BatchVerifier.Verdict.PROBLEMS -> s(
-                    Tone.Error, "Problems found. $counts",
-                    "keep the card, do not erase it. Use Save all again (Diagnostics & tools), then verify again.",
+                    Tone.Error, "Backup has problems", "$counts $keep",
+                    "Use Save all again (Diagnostics & tools), then verify again.",
                 )
                 unreadable > 0 -> s(
-                    Tone.Error, "Cannot be opened: ${Fmt.num(unreadable)} files. $counts",
-                    "keep the card until you have a good copy of these shots (Save all again).",
+                    Tone.Error, "${files(unreadable)} cannot be opened", keep,
+                    "Get a good copy of these shots (Save all again).",
                 )
                 gone -> s(
-                    Tone.Warning, "No copy of this batch on this phone. $counts",
-                    "do not erase the card unless you have these photos somewhere else.",
+                    Tone.Warning, "Batch is not on this phone", keep,
+                    "Erase the card only if you have these photos somewhere else.",
                 )
                 damaged > 0 -> s(
-                    Tone.Warning, "Check needed. Damaged-looking files: ${Fmt.num(damaged)}. $counts",
-                    "keep the card and open the pictures below. If the shot is broken, copy it again (Save all again).",
+                    Tone.Warning, "Check damaged-looking files: ${Fmt.num(damaged)}", keep,
+                    "Open the pictures below. If a shot is broken, copy it again (Save all again).",
                 )
-                r.verdict == BatchVerifier.Verdict.STOPPED -> s(Tone.Info, "Stopped, the result is incomplete. $counts", "run the check again.")
+                r.verdict == BatchVerifier.Verdict.STOPPED -> s(Tone.Info, "Check stopped", "The result is incomplete.", "Run the check again.")
                 r.verdict == BatchVerifier.Verdict.INCOMPLETE -> s(
-                    Tone.Warning, if (r.checked == 0) "Nothing could be compared." else "Incomplete. $counts Some files were not there to compare.",
-                    "keep the card and run the check again.",
+                    Tone.Warning, "Check incomplete",
+                    if (r.checked == 0) "Nothing could be compared." else "Some files were not there to compare.",
+                    "Keep the card and run the check again.",
                 )
-                notCopied > 0 || unsupported > 0 -> s(
-                    Tone.Warning,
-                    "This batch matches, but the card has files that were not copied: " + listOfNotNull(
-                        if (notCopied > 0) "${Fmt.num(notCopied)} never copied" else null,
-                        if (unsupported > 0) "${Fmt.num(unsupported)} of unsupported types" else null,
-                    ).joinToString(", ") + ".",
-                    "save or copy the remaining files before you erase the card.",
+                notCopied > 0 -> s(
+                    Tone.Warning, "Do not erase the card yet",
+                    "${files(notCopied)} on it never copied" +
+                        (if (unsupported > 0) ", ${Fmt.num(unsupported)} of unsupported types" else "") + ". This batch matches.",
+                    "Copy the remaining files first.",
                 )
-                contentNote != null -> s(Tone.Info, "$counts $contentNote", "run the check again to check the file contents.")
+                unsupported > 0 -> s(
+                    Tone.Warning, "Do not erase the card yet",
+                    "${files(unsupported)} on it cannot be saved by this app. This batch matches.",
+                    "Copy those files another way first.",
+                )
+                contentNote != null -> s(Tone.Info, "File contents not checked", "$counts $contentNote", "Run the check again.")
                 r.noChecksum > 0 || uncheckedContent > 0 -> s(
-                    Tone.Warning,
-                    "Check needed. $counts " + listOfNotNull(
-                        if (r.noChecksum > 0) "${Fmt.num(r.noChecksum)} compared by size only." else null,
-                        if (uncheckedContent > 0) "${Fmt.num(uncheckedContent)} could not be checked inside." else null,
+                    Tone.Warning, "Some files not fully checked",
+                    listOfNotNull(
+                        if (r.noChecksum > 0) "${files(r.noChecksum)} compared by size only." else null,
+                        if (uncheckedContent > 0) "${files(uncheckedContent)} could not be checked inside." else null,
                     ).joinToString(" "),
-                    "keep the card until you have opened these files.",
+                    "Open these files before you erase the card.",
                 )
                 !fromCard -> s(
-                    Tone.Info, "Phone copies unchanged since import. The card was not compared.",
-                    "before erasing the card, insert it and use Compare with card.",
+                    Tone.Info, "Phone copies unchanged", "The card was not compared.",
+                    "Before erasing the card, insert it and use Compare with card.",
                 )
                 else -> s(
-                    Tone.Success, "OK. $counts",
-                    "keep the card until the photos also have a second copy (Lightroom or Raspberry Pi).",
+                    Tone.Success, "Batch verified", "${Fmt.num(r.ok)} of ${Fmt.num(r.checked)} files match the card and the phone.",
+                    "Keep the card until the photos also have a second copy (Lightroom or Raspberry Pi).",
                 )
             }
         }

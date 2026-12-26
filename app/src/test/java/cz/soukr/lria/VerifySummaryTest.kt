@@ -29,7 +29,8 @@ class VerifySummaryTest {
     }
 
     @Test fun everyResultSaysWhatNext() {
-        assertTrue(VerifySummary.of(report(), true).next.startsWith("Next: "))
+        assertTrue(VerifySummary.of(report(), true).next.isNotBlank())
+        assertTrue(VerifySummary.of(report(), true, notCopied = 1401).line.startsWith("${Fmt.num(1401)} files on it never copied"))
     }
 
     @Test fun regionKeepsSizeAtBothZooms() {
