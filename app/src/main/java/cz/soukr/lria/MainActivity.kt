@@ -713,8 +713,7 @@ class MainActivity : ComponentActivity() {
             }
             p.phase == Phase.COPYING -> {
                 val pct = if (p.bytesTotal > 0) (p.bytesDone * 100 / p.bytesTotal).toInt() else 0
-                Hero(Icons.Default.Refresh, "Copying", null) {
-                    Text("$pct%", style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"))
+                ProgressCard("Copying", "$pct%") {
                     ThickProgress(
                         if (p.bytesTotal > 0) p.bytesDone.toFloat() / p.bytesTotal else null,
                         "Copying, $pct percent",
@@ -730,8 +729,7 @@ class MainActivity : ComponentActivity() {
                 if (!Session.importingPhone) KeepUnlocked()
                 StorageCard(space, adding = (p.bytesTotal - p.bytesDone).coerceAtLeast(0), addingNote = "when finished")
             }
-            p.phase == Phase.INSPECTING -> Hero(Icons.Default.Refresh, "Looking for damaged files") {
-                Text("${Fmt.num(p.done)} / ${Fmt.num(p.total)}", style = MaterialTheme.typography.titleMedium)
+            p.phase == Phase.INSPECTING -> ProgressCard("Looking for damage", "${Fmt.num(p.done)} / ${Fmt.num(p.total)}") {
                 ThickProgress(if (p.total > 0) p.done.toFloat() / p.total else null, "Looking for damaged files")
                 Text(
                     "${Fmt.num(p.copied)} files are saved. This check reads them on the phone" +
@@ -739,11 +737,12 @@ class MainActivity : ComponentActivity() {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            else -> Hero(Icons.Default.Refresh, if (p.phase == Phase.CHECKING) "Checking duplicates…" else "Preparing…") {
-                if (p.total > 0) {
-                    Text("${Fmt.num(p.done)} / ${Fmt.num(p.total)}", style = MaterialTheme.typography.titleMedium)
-                    ThickProgress(p.done.toFloat() / p.total, "Checking duplicates")
-                } else ThickProgress(null, "Preparing")
+            else -> ProgressCard(
+                if (p.phase == Phase.CHECKING) "Checking duplicates" else "Preparing…",
+                if (p.total > 0) "${Fmt.num(p.done)} / ${Fmt.num(p.total)}" else "",
+            ) {
+                if (p.total > 0) ThickProgress(p.done.toFloat() / p.total, "Checking duplicates")
+                else ThickProgress(null, "Preparing")
                 if (!Session.importingPhone) KeepUnlocked()
             }
         }

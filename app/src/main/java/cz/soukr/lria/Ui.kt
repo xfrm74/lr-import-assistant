@@ -99,6 +99,31 @@ fun Hero(
     }
 }
 
+/** Karta průběhu bez ikony: co se děje a vpravo kolik, na jednom řádku; pod tím [content]. */
+@Composable
+fun ProgressCard(title: String, value: String, content: @Composable ColumnScope.() -> Unit) {
+    val (container, onContainer) = toneColors(Tone.Neutral)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    title, style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f).alignByBaseline().semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                Text(
+                    value, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
+            content()
+        }
+    }
+}
+
 /** Řádek s upozorněním (ikona + text, volitelně akce vpravo) v barevném pozadí. */
 @Composable
 fun Banner(text: String, tone: Tone = Tone.Warning, action: (@Composable () -> Unit)? = null) {
