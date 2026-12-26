@@ -11,8 +11,22 @@ class VerifyHistory(context: Context) {
     /** Výsledky z dřívější verze: jen jednou větou, bez celé zprávy. */
     private val old = context.applicationContext.getSharedPreferences("verify_history", Context.MODE_PRIVATE)
 
+    private companion object { const val CLEARED = "cleared_batches" }
+
     private fun key(b: VerifyBatch) = "${b.cardUuid}/${b.batch}"
     private fun file(b: VerifyBatch) = File(dir, key(b).replace(Regex("[^A-Za-z0-9._-]"), "_"))
+
+    /**
+     * Dávky, které uživatel uklidil ze seznamu Verify. Log importu se nemění (kvůli duplicitám); skrytá je jen dávka,
+     * která v telefonu opravdu není, takže když se složka vrátí, ukáže se znovu.
+     */
+    fun cleared(): Set<String> = old.getStringSet(CLEARED, emptySet()).orEmpty()
+
+    fun clear(batches: List<VerifyBatch>) {
+        old.edit().putStringSet(CLEARED, cleared() + batches.map(::key)).apply()
+    }
+
+    fun isCleared(b: VerifyBatch, cleared: Set<String>) = key(b) in cleared
 
     fun put(b: VerifyBatch, check: SavedCheck) {
         runCatching { VerifyStore.write(file(b), check) }

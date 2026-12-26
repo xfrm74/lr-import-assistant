@@ -372,7 +372,7 @@ Při běhu se místo seznamu dávek ukáže průběh ve dvou krocích (porovnán
 
 **Prohlížeč.** Klepnutím na zálohu v seznamu se otevře náhled (kolečko ji jen vybere). Klepnutím na fotku v náhledu nebo na obrázek poškozeného souboru se fotka otevře přes celý displej: **Fit / 50 % / 100 %**, posun prstem, dvojklepnutí přepíná Fit a 100 %. ARW se kreslí ze senzorových dat (barvy přibližné), JPG normálně.
 
-Menu → **Verify backup…**. Vyberete jednu dávku z logu (ze všech karet i z telefonu; klepnutím se vybere a otevře se její náhled, kolečko ji jen vybere; u dávky smazané z telefonu se ukáže seznam souborů).
+Menu → **Verify backup…**. Vyberete jednu dávku z logu (ze všech karet i z telefonu; klepnutím se vybere a otevře se její náhled, kolečko ji jen vybere; u dávky smazané z telefonu se ukáže seznam souborů). Dávky smazané z telefonu jde ze seznamu uklidit tlačítkem **Clean up N deleted**; log importu se nemění (duplicity fungují dál) a když se složka vrátí, dávka se zase ukáže.
 **Check phone files** funguje i bez karty: zkontroluje, že soubory dávky v `lria-inbox` mají pořád velikost a CRC32C
 z logu (neukáže ale, jestli na kartě něco nezůstalo nezkopírované). **Compare with card** chce vloženou kartu, ze které
 dávka je: soubory se znovu přečtou z karty (jen čtení) a porovná se jejich CRC32C s hodnotou zapsanou při kopírování.

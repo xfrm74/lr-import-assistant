@@ -80,9 +80,11 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
     /** Kdy vznikl zobrazený uložený výsledek; `null` = výsledek právě proběhlé kontroly. */
     var savedAt by remember { mutableStateOf<Long?>(null) }
     var confirmStop by remember { mutableStateOf(false) }
+    var confirmCleanUp by remember { mutableStateOf(false) }
     /** Otevřený prohlížeč: kolikátý poškozený soubor a v jakém přiblížení. */
     var viewing by remember { mutableStateOf<Pair<Int, Zoom>?>(null) }
     val history = remember { VerifyHistory(context) }
+    var cleared by remember { mutableStateOf(history.cleared()) }
     /** Zbytek karty mimo dávky; `null` = karta se neporovnávala. */
     var rest by remember { mutableStateOf<CardRest?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -228,11 +230,17 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                 "Tap a batch to select it and see its photos. Nothing is written to the card.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val list = batches
+            val all = batches
+            // Dávky smazané z telefonu; bez přístupu k inboxu se za smazanou nepovažuje nic.
+            val deleted = remember(all, report) {
+                if (!inbox.isDirectory) emptyList() else all.orEmpty().filter { !File(inbox, it.batch).isDirectory }
+            }
+            val list = all?.filter { !(it in deleted && history.isCleared(it, cleared)) }
+            val toClean = deleted.filter { !history.isCleared(it, cleared) }
             val r = report
             when {
                 list == null -> Text("Reading the log…", style = MaterialTheme.typography.bodyMedium)
-                list.isEmpty() -> Text("The log has no batches yet.", style = MaterialTheme.typography.bodyMedium)
+                list.isEmpty() -> Text("No batches to verify.", style = MaterialTheme.typography.bodyMedium)
                 now != null -> RunningView(now, stop.get(), File(inbox, now.batch.batch).isDirectory, Modifier.weight(1f))
                 r != null && summary != null -> ReportView(
                     r, summary!!, rest, damage, contentNote, fromCard = method != "Check phone files",
@@ -295,6 +303,28 @@ fun VerifyBackupSheet(cardUuid: String?, scan: CardScan?, inbox: File, sourceLab
                     }
                 }
             }
+            if (now == null && r == null && toClean.isNotEmpty()) TextButton(
+                onClick = { confirmCleanUp = true }, modifier = Modifier.align(Alignment.End),
+            ) { Text("Clean up ${Fmt.num(toClean.size)} deleted") }
+            if (confirmCleanUp) AlertDialog(
+                onDismissRequest = { confirmCleanUp = false },
+                title = { Text("Remove ${Fmt.num(toClean.size)} deleted batches from this list?") },
+                text = {
+                    Text(
+                        "Only batches that are no longer in lria-inbox. Nothing is deleted from the phone or the card, " +
+                            "and the app still remembers which files were copied. You will not be able to verify these batches here.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        history.clear(toClean)
+                        cleared = history.cleared()
+                        if (picked in toClean) picked = null
+                        confirmCleanUp = false
+                    }) { Text("Remove") }
+                },
+                dismissButton = { TextButton(onClick = { confirmCleanUp = false }) { Text("Cancel") } },
+            )
             failure?.let { Banner(it, Tone.Error) }
             if (running == null && r == null && chosen != null && !cardReady && chosen.cardUuid != PhoneSource.UUID) {
                 Text(
