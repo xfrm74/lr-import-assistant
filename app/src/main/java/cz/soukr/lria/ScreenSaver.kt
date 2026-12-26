@@ -9,16 +9,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,17 +59,16 @@ object ScreenSaver {
     fun dimmed(now: Long, lastTouch: Long, progress: ImportProgress?): Boolean =
         progress != null && !progress.finished && !needsUser(progress) && now - lastTouch >= IDLE_MS
 
-    /** Druhý řádek na černé obrazovce při kopírování: který soubor a kolik zbývá. */
-    fun details(p: ImportProgress, now: Long = System.currentTimeMillis()): String {
-        val file = "File ${Fmt.num(p.done)} of ${Fmt.num(p.total)}"
-        val elapsed = now - p.copyStartedAt
-        if (p.copyStartedAt == 0L || elapsed < 3_000 || p.bytesDone <= 0) return file
-        val left = (p.bytesTotal - p.bytesDone).coerceAtLeast(0) * elapsed / p.bytesDone / 1000
-        return "$file · ${Fmt.duration(left)} left"
-    }
-
     /** Čeká appka na to, až uživatel něco udělá? */
     fun needsUser(p: ImportProgress): Boolean = p.waiting && p.advice != RecoveryAdvice.RECONNECTING
+
+    /** Kolik času po dokončení drží černá obrazovka displej rozsvícený; pak se telefon zamkne jako obvykle. */
+    const val DONE_HOLD_MS = 10 * 60_000L
+
+    /** Zelená fajfka jen s důkazem: něco se opravdu uložilo a nic není k řešení. */
+    fun allSaved(r: ImportResult): Boolean =
+        r.test == null && r.outcome == Outcome.DONE && r.copied > 0 && r.errors == 0 && r.damaged == 0 &&
+            r.checkNote == null && r.ignored == 0 && r.piProblem == null
 
     fun status(p: ImportProgress): String = when {
         p.waiting -> "Reconnecting the reader…"
@@ -79,24 +81,30 @@ object ScreenSaver {
     }
 }
 
-/** Černá obrazovka přes celý displej; klepnutím se vrátí appka. [enabled] = běží čtení karty a nic nepřekáží. */
+/**
+ * Černá obrazovka přes celý displej; klepnutím se vrátí appka. [enabled] = karta se čte a nic nepřekáží, nebo se čtení
+ * právě skončilo. Když skončí za tmy, zůstane na černé výsledek (zelená fajfka), dokud na ni uživatel neklepne.
+ */
 @Composable
 fun ScreenSaverOverlay(progress: ImportProgress?, enabled: Boolean) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(enabled) {
+    var wasDark by remember { mutableStateOf(false) }
+    val running = enabled && progress != null && !progress.finished
+    LaunchedEffect(running) {
         // Nové čtení začíná se světlým displejem, i když se appky dlouho nikdo nedotkl.
-        if (enabled) ScreenSaver.touched()
-        while (enabled) { now = SystemClock.elapsedRealtime(); delay(1_000) }
+        if (running) { ScreenSaver.touched(); wasDark = false }
+        while (running) { now = SystemClock.elapsedRealtime(); delay(1_000) }
     }
     // Po zásahu uživatele (odemknout, přepojit) zůstane displej světlý celou minutu.
     val needs = progress != null && ScreenSaver.needsUser(progress)
-    LaunchedEffect(needs) { if (!needs && enabled) ScreenSaver.touched() }
-    if (!enabled || progress == null || !ScreenSaver.dimmed(maxOf(now, ScreenSaver.touchedAt), ScreenSaver.touchedAt, progress)) return
+    LaunchedEffect(needs) { if (!needs && running) ScreenSaver.touched() }
+    val dark = running && ScreenSaver.dimmed(maxOf(now, ScreenSaver.touchedAt), ScreenSaver.touchedAt, progress)
+    SideEffect { if (running) wasDark = dark }
+    val result = progress?.result?.takeIf { enabled && progress.finished && wasDark && it.test == null }
+    if (!dark && result == null) return
+    val close = { ScreenSaver.touched(); wasDark = false }
 
-    Dialog(
-        onDismissRequest = { ScreenSaver.touched() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         DisposableEffect(window) {
             window?.apply {
@@ -108,34 +116,46 @@ fun ScreenSaverOverlay(progress: ImportProgress?, enabled: Boolean) {
             }
             onDispose {}
         }
+        LaunchedEffect(window, result != null) {
+            if (result != null) {
+                delay(ScreenSaver.DONE_HOLD_MS)
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
         // Text se po minutě posouvá, ať se na displeji nevypálí.
         val step = ((now / 60_000) % 5).toInt()
+        // Černé body na OLED nesvítí, takže velký stav skoro nic nestojí a je vidět i na dálku.
         Box(
-            Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Show the app") { ScreenSaver.touched() },
+            Modifier.fillMaxSize().background(Color.Black).clickable(onClickLabel = "Show the app") { close() },
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier.offset(y = ((step - 2) * 48).dp).padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 val grey = Color(0xFFBDBDBD)
-                // Černé body na OLED nesvítí, takže velký stav skoro nic nestojí a je vidět i na dálku.
-                if (progress.phase == Phase.COPYING && !progress.test && !progress.waiting && progress.bytesTotal > 0) {
-                    val part = progress.bytesDone.toFloat() / progress.bytesTotal
-                    Text("Copying", color = grey, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${(part * 100).toInt()}%", color = grey,
-                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                val big = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum")
+                when {
+                    result == null -> Text(ScreenSaver.status(progress!!), color = grey, style = big, textAlign = TextAlign.Center)
+                    ScreenSaver.allSaved(result) -> Icon(
+                        Icons.Default.Check, contentDescription = "Saved", tint = LocalSuccess.current.strong,
+                        modifier = Modifier.size(220.dp),
                     )
-                    LinearProgressIndicator(
-                        progress = { part }, color = grey, trackColor = Color(0xFF303030), drawStopIndicator = {},
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                    )
-                    Text(ScreenSaver.details(progress), color = grey, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                } else {
-                    Text(ScreenSaver.status(progress), color = grey, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                    else -> {
+                        // Cokoli k řešení: žádná fajfka, ale vykřičník a jednou větou co se stalo.
+                        Icon(
+                            Icons.Default.Warning, contentDescription = "Needs attention", tint = LocalWarning.current.strong,
+                            modifier = Modifier.size(160.dp),
+                        )
+                        Text(
+                            if (result.damaged > 0) "Some files look damaged" else result.summaryLine(),
+                            color = grey, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+                        )
+                    }
                 }
-                Text("Do not lock the phone. Tap to show the app.", color = grey, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
+                if (result != null && ScreenSaver.allSaved(result) && result.outOfRange > 0) {
+                    Text("Selected days saved", color = grey, style = MaterialTheme.typography.titleLarge)
+                }
             }
         }
     }

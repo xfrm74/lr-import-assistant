@@ -235,7 +235,7 @@ class MainActivity : ComponentActivity() {
         // Displej se při čtení a importu nezhasíná (služba na popředí drží jen proces, ne displej).
         KeepScreenOn(importRunning || busy != null)
         // Při čtení karty se po minutě bez dotyku displej ztmaví na černou; diagnostiku otevřenou uživatelem nezakrývá.
-        ScreenSaverOverlay(progress, enabled = importRunning && !Session.importingPhone && !Session.readerDiag)
+        ScreenSaverOverlay(progress, enabled = !Session.importingPhone && !Session.readerDiag)
 
         Scaffold(
             topBar = { TopBar(screen) },
