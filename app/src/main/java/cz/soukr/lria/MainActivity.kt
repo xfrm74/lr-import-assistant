@@ -334,7 +334,7 @@ class MainActivity : ComponentActivity() {
                             item("Test import…", ready) { Session.repeatTestDialog = true }
                             item("Save all again…", ready) { confirmForce = true }
                             item("Re-read card", ready) { rereadCard() }
-                            item("Test damage check…") { Session.damageCheck = true }
+                            item("Damage check accuracy test…") { Session.damageCheck = true }
                         }
                     } else {
                         // Pořadí: karta a import → zálohy v telefonu → ostatní.

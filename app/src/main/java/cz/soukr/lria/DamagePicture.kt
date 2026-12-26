@@ -34,7 +34,58 @@ class DamagePicture(val width: Int, val height: Int, val argb: IntArray) {
             }
         }
 
-        private fun render(raw: DamageCheck.Raw, left: Int, top: Int, w: Int, h: Int, step: Int): DamagePicture {
+        /** Jas, který se ukáže jako bílý: 99. percentil zelené z řídkého vzorku, ať mají všechny výřezy stejný jas. */
+        fun white(raw: DamageCheck.Raw): Float {
+            val p = raw.pixels
+            val sample = IntArray(p.size / 997) { (p[it * 997].toInt() and 0xFFFF) - 512 }.also { it.sort() }
+            return if (sample.isEmpty()) 64f else sample[sample.size * 99 / 100].coerceAtLeast(64).toFloat()
+        }
+
+        /**
+         * Výřez [w]×[h] pixelů senzoru od ([left], [top]), zmenšený [step]krát ([step] 1 = plné rozlišení, barvy se
+         * dopočítají ze sousedů; jinak sudý a jeden bod je jedna čtveřice RGGB). Nálezy v [findings] se orámují.
+         */
+        fun region(
+            raw: DamageCheck.Raw, left: Int, top: Int, w: Int, h: Int, step: Int, white: Float,
+            findings: List<DamageCheck.Finding> = emptyList(),
+        ): DamagePicture {
+            val picture = if (step == 1) full(raw, left, top, w, h, white)
+            else render(raw, left, top, w / step, h / step, step, white)
+            findings.forEach { picture.mark(it, raw.width, left, top, step, 8) }
+            return picture
+        }
+
+        private fun tone(v: Float, white: Float) = (sqrt((v / white).coerceIn(0f, 1f)) * 255).toInt()
+
+        private fun full(raw: DamageCheck.Raw, left: Int, top: Int, w: Int, h: Int, white: Float): DamagePicture {
+            val p = raw.pixels
+            val width = raw.width
+            val height = p.size / width
+            fun at(x: Int, y: Int): Float {
+                val cx = if (x < 0) 1 else if (x >= width) width - 2 else x
+                val cy = if (y < 0) 1 else if (y >= height) height - 2 else y
+                return ((p[cy * width + cx].toInt() and 0xFFFF) - 512).coerceAtLeast(0).toFloat()
+            }
+            val argb = IntArray(w * h)
+            for (j in 0 until h) for (i in 0 until w) {
+                val x = left + i
+                val y = top + j
+                val here = at(x, y)
+                val sides = (at(x - 1, y) + at(x + 1, y)) / 2
+                val updown = (at(x, y - 1) + at(x, y + 1)) / 2
+                val cross = (sides + updown) / 2
+                val corners = (at(x - 1, y - 1) + at(x + 1, y - 1) + at(x - 1, y + 1) + at(x + 1, y + 1)) / 4
+                val evenX = x % 2 == 0
+                val evenY = y % 2 == 0
+                val r = if (evenY && evenX) here else if (evenY) sides else if (evenX) updown else corners
+                val g = if (evenX == evenY) cross else here
+                val b = if (!evenY && !evenX) here else if (!evenY) sides else if (!evenX) updown else corners
+                argb[j * w + i] = (0xFF shl 24) or (tone(r * 2.2f, white) shl 16) or (tone(g, white) shl 8) or tone(b * 1.6f, white)
+            }
+            return DamagePicture(w, h, argb)
+        }
+
+        private fun render(raw: DamageCheck.Raw, left: Int, top: Int, w: Int, h: Int, step: Int, fixedWhite: Float? = null): DamagePicture {
             val p = raw.pixels
             val width = raw.width
             fun at(i: Int) = ((p[i].toInt() and 0xFFFF) - 512).coerceAtLeast(0).toFloat()
@@ -48,11 +99,9 @@ class DamagePicture(val width: Int, val height: Int, val argb: IntArray) {
                 rgb[o + 2] = at(i + width + 1) * 1.6f
             }
             // Jas podle 99. percentilu zelené, ať je něco vidět i na nočních záběrech.
-            val greens = FloatArray(w * h) { rgb[it * 3 + 1] }.also { it.sort() }
-            val white = greens[greens.size * 99 / 100].coerceAtLeast(64f)
-            fun tone(v: Float) = (sqrt((v / white).coerceIn(0f, 1f)) * 255).toInt()
+            val white = fixedWhite ?: FloatArray(w * h) { rgb[it * 3 + 1] }.also { it.sort() }[w * h * 99 / 100].coerceAtLeast(64f)
             val argb = IntArray(w * h) {
-                (0xFF shl 24) or (tone(rgb[it * 3]) shl 16) or (tone(rgb[it * 3 + 1]) shl 8) or tone(rgb[it * 3 + 2])
+                (0xFF shl 24) or (tone(rgb[it * 3], white) shl 16) or (tone(rgb[it * 3 + 1], white) shl 8) or tone(rgb[it * 3 + 2], white)
             }
             return DamagePicture(w, h, argb)
         }

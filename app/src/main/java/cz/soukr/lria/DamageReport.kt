@@ -30,7 +30,14 @@ object DamageReport {
     }
 
     /** Podezřelý soubor s náhledy; [title] má i původní název z karty. */
-    class Suspect(val title: String, val lines: List<String>, val overview: DamagePicture?, val detail: DamagePicture?)
+    class Suspect(
+        val title: String, val lines: List<String>, val overview: DamagePicture?, val detail: DamagePicture?,
+        val file: File, val findings: List<DamageCheck.Finding> = emptyList(),
+        /** Soubor nejde otevřít vůbec (chybí hlavička). */
+        val unreadable: Boolean = false,
+        /** EXIF Orientation, ať snímek na výšku neleží na boku. */
+        val orientation: Int = 1,
+    )
 
     class CheckResult(val text: String, val suspects: List<Suspect>, val clean: Int = 0, val skipped: Int = 0)
 
@@ -54,7 +61,7 @@ object DamageReport {
             try {
                 raw = DamageCheck.load(file)
             } catch (e: DamageCheck.Damaged) {
-                suspects += Suspect(title, listOf(e.message.orEmpty()), null, null)
+                suspects += Suspect(title, listOf(e.message.orEmpty()), null, null, file, unreadable = true)
                 return@forEachIndexed
             } catch (e: Exception) {
                 val why = if (e is DamageCheck.Unsupported) e.message else "cannot be read (${e.javaClass.simpleName})"
@@ -71,6 +78,7 @@ object DamageReport {
                     title, lines,
                     if (draw) DamagePicture.overview(raw, found) else null,
                     if (draw) DamagePicture.detail(raw, found) else null,
+                    file, found, orientation = ExifReader.thumbnail(LocalFileSource(file))?.orientation ?: 1,
                 )
             }
         }

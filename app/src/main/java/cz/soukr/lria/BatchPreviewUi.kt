@@ -39,6 +39,14 @@ internal fun BatchPreviewDialog(inbox: File, batch: String, originals: () -> Map
     LaunchedEffect(batch) { names = withContext(Dispatchers.IO) { originals() } }
     LaunchedEffect(batch) { days = withContext(Dispatchers.IO) { BatchContents.days(File(inbox, batch)) } }
     DisposableEffect(batch) { onDispose { ThumbLoader.clear() } }
+    var open by remember(batch) { mutableStateOf<Int?>(null) }
+    fun title(file: String) = names[file]?.let { "$it · $file" } ?: file
+    val photos = remember(days, names) {
+        days.orEmpty().flatMap { it.groups }.filter { !it.isVideo }.map { it.lead.name }
+    }
+    open?.let { at ->
+        ImageViewer(photos.map { ViewerItem(File(File(inbox, batch), it), title(it)) }, at) { open = null }
+    }
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
@@ -56,11 +64,16 @@ internal fun BatchPreviewDialog(inbox: File, batch: String, originals: () -> Map
                     }
                 }
                 ThumbOptions()
+                Text(
+                    "Camera previews, they do not show file damage. Tap a photo to see it drawn from the file.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 val list = days
                 when {
                     list == null -> Unit
                     list.isEmpty() -> Text("No photos or videos in this folder.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-                    else -> ThumbGrid(Modifier.weight(1f).fillMaxWidth()) { daySections(list, limit = null, label = { group ->
+                    else -> ThumbGrid(Modifier.weight(1f).fillMaxWidth()) { daySections(list, limit = null, onOpen = { g -> photos.indexOf(g.lead.name).takeIf { it >= 0 }?.let { open = it } }, label = { group ->
                         // Původní název z karty (pořadové číslo foťáku), jinak název v telefonu.
                         (names[group.lead.name] ?: group.lead.name).substringBeforeLast('.')
                     }) }

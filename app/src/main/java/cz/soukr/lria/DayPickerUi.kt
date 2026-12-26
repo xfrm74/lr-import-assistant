@@ -235,6 +235,8 @@ internal fun LazyGridScope.daySections(
     onToggleMonth: ((List<LocalDate>) -> Unit)? = null,
     /** Popisek pod náhledem (název souboru); `null` = bez popisku. */
     label: ((PhotoGroup) -> String)? = null,
+    /** Klepnutí na náhled v přehledu (bez zaškrtávání). */
+    onOpen: ((PhotoGroup) -> Unit)? = null,
 ) {
     var month: YearMonth? = null
     days.forEach { day ->
@@ -258,7 +260,7 @@ internal fun LazyGridScope.daySections(
         }
         val dimmed = checked != null && day.date !in checked
         items(shown, key = { it.lead.relativePath }) { group ->
-            val tap = onToggle?.let { t -> { t(day.date) } }
+            val tap: (() -> Unit)? = onToggle?.let { t -> { t(day.date) } } ?: onOpen?.let { o -> { o(group) } }
             if (label == null) Thumb(group, dimmed, tap) else Column {
                 Thumb(group, dimmed, tap)
                 Text(

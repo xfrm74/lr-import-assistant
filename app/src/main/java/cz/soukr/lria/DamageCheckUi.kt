@@ -95,7 +95,7 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
             Modifier.fillMaxHeight(0.92f).padding(horizontal = 16.dp).windowInsetsPadding(WindowInsets.navigationBars),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Test damage check", style = MaterialTheme.typography.titleLarge)
+            Text("Damage check accuracy test", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Verify backup looks for damaged data in uncompressed Sony ARW files. This test damages copies in " +
                     "memory to show how reliable that check is on your photos. Files are only read.",
@@ -149,12 +149,14 @@ fun DamageCheckSheet(inbox: File, onClose: () -> Unit) {
 
 /** Podezřelý soubor s obrázky: celý snímek s rámečkem a pod ním zvětšené okolí prvního nálezu. */
 @Composable
-fun SuspectItem(s: DamageReport.Suspect) {
+fun SuspectItem(s: DamageReport.Suspect, onOpen: (Zoom) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         HorizontalDivider()
         Text(s.title, style = MaterialTheme.typography.titleSmall)
-        s.overview?.let { Picture(it, "Whole photo, the suspicious place in a red box") }
-        s.detail?.let { Picture(it, "Close-up of the suspicious place") }
+        if (s.unreadable) Banner("Cannot be opened: no ARW header. Keep the card until you have a good copy.", Tone.Error)
+        s.overview?.let { Picture(it, s.orientation, "Whole photo, the suspicious place in a red box · tap to enlarge") { onOpen(Zoom.FIT) } }
+        s.detail?.let { Picture(it, s.orientation, "Close-up of the suspicious place · tap for 100 %") { onOpen(Zoom.FULL) } }
+        if (s.unreadable) Text("Technical details", style = MaterialTheme.typography.labelSmall)
         SelectionContainer {
             Text(s.lines.joinToString("\n"), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
         }
@@ -162,8 +164,8 @@ fun SuspectItem(s: DamageReport.Suspect) {
 }
 
 @Composable
-private fun Picture(p: DamagePicture, label: String) {
-    val image = remember(p) { Bitmap.createBitmap(p.argb, p.width, p.height, Bitmap.Config.ARGB_8888).asImageBitmap() }
+private fun Picture(p: DamagePicture, orientation: Int, label: String, onClick: () -> Unit) {
+    val image = remember(p) { Bitmap.createBitmap(p.argb, p.width, p.height, Bitmap.Config.ARGB_8888).turn(orientation).asImageBitmap() }
     Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Image(image, contentDescription = label, modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+    Image(image, contentDescription = label, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), contentScale = ContentScale.FillWidth)
 }
