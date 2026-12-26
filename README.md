@@ -88,7 +88,7 @@ Spodní lišta má vždy **jedno hlavní tlačítko** podle stavu (Open settings
 
 Panel s kartou ukazuje počet a velikost **nových** souborů a kolik jich je na kartě celkem a už uložených. **Zelený je jen když je podle logu uložená celá karta a kopie pořád leží v `lria-inbox`**; když už v telefonu nejsou (smazané po importu do Lightroomu), je neutrální s textem „All copied before“ a znovu se nekopírují. Prázdná karta ani karta se soubory, které appka neumí uložit (HIF, CR3, MTS…), zelená není a takové soubory appka vypíše jantarově před importem i po něm; když jsou uložené jen zvolené dny, napíše, kolik souborů mimo ně uložených není. Shoda se tu počítá podle názvu a velikosti, otisk obsahu porovná až **Save** (u hotové karty **Check again**). Čtečka je na hlavní obrazovce jeden řádek (vpravo je zámek: zelený **Access allowed**, červený **Access blocked**; klepnutím na červený se povolí USB přístup k čtečce, import na něm nezávisí), celá dlaždice se ukáže až při problému. Přepínač **Back up to Raspberry Pi** zařadí novou dávku rovnou do zálohy; volba se pamatuje, výchozí je vypnuto. Konec importu ohlásí oznámení se zvukem (kanál „Import finished“).
 
-Menu: Refresh, Import from phone…, Verify backup…, Delete from inbox…, Logs, Settings… (přepínač Show inbox in Gallery), Back up to Raspberry Pi…, Diagnostics & tools, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Save all again…, Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává) a Damage check accuracy test….
+Menu: Refresh, Import from phone…, Verify backup…, Delete from inbox…, Logs, Settings… (přepínač Show inbox in Gallery), Back up to Raspberry Pi…, Diagnostics & tools, Quit. Pod **Diagnostics & tools ›** jsou Reader diagnostics, Test import…, Copy all/selected N files again…, Re-read card (zahodí uložená metadata karty a načte ji znovu; log zůstává) a Damage check accuracy test….
 
 **Poznámka ke čtečce:** po výměně karty ve čtečce je potřeba čtečku **odpojit od telefonu a zapojit znovu**. Jinak si Android pamatuje starou kartu (viz [kapitolu 9](#9-věci-které-nás-překvapily)).
 
@@ -117,7 +117,7 @@ Soubor se přeskočí **jen při shodě všech tří věcí**:
 
 Proč tři: falešná shoda by znamenala **ztracenou fotku**, což je mnohem horší než zbytečný duplikát. Plný kontrolní součet celého souboru se počítá při kopírování a ukládá do logu (jako důkaz integrity), ale pro dedup se nepoužívá, protože by znamenal přečíst celou kartu přes USB.
 
-Když chcete znovu zkopírovat všechno (třeba jste smazal dávky): menu → **Diagnostics & tools** → **Save all again…**. Log se nikdy nemaže.
+Když chcete znovu zkopírovat všechno (třeba jste smazal dávky): menu → **Diagnostics & tools** → **Copy all N files again…** (při zvolených dnech **Copy selected N files again…**, zkopíruje jen je). Log se nikdy nemaže.
 
 ## 6. Technologie a proč právě ty
 

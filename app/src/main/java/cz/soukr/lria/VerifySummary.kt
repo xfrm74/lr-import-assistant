@@ -32,11 +32,11 @@ data class VerifySummary(val tone: Tone, val title: String, val line: String, va
             return when {
                 r.verdict == BatchVerifier.Verdict.PROBLEMS -> s(
                     Tone.Error, "Backup has problems", "$counts $keep",
-                    "Use Save all again (Diagnostics & tools), then verify again.",
+                    "Copy the files again (menu, Diagnostics & tools), then verify again.",
                 )
                 unreadable > 0 -> s(
                     Tone.Error, "${files(unreadable)} cannot be opened", keep,
-                    "Get a good copy of these shots (Save all again).",
+                    "Copy these shots again (menu, Diagnostics & tools).",
                 )
                 gone -> s(
                     Tone.Warning, "Batch is not on this phone", keep,
@@ -44,7 +44,7 @@ data class VerifySummary(val tone: Tone, val title: String, val line: String, va
                 )
                 damaged > 0 -> s(
                     Tone.Warning, "Check damaged-looking files: ${Fmt.num(damaged)}", keep,
-                    "Open the pictures below. If a shot is broken, copy it again (Save all again).",
+                    "Open the pictures below. If a shot is broken, copy it again (menu, Diagnostics & tools).",
                 )
                 r.verdict == BatchVerifier.Verdict.STOPPED -> s(Tone.Info, "Check stopped", "The result is incomplete.", "Run the check again.")
                 r.verdict == BatchVerifier.Verdict.INCOMPLETE -> s(

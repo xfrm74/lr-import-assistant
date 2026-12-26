@@ -355,7 +355,15 @@ class MainActivity : ComponentActivity() {
                         item("Reader diagnostics") { Session.readerDiag = true }
                         if (!importing) {
                             item("Test import…", ready) { Session.repeatTestDialog = true }
-                            item("Save all again…", ready) { confirmForce = true }
+                            // Popisek říká, kolik souborů se zkopíruje a jestli jsou to všechny, nebo jen vybrané dny.
+                            val prep = prepared
+                            val count = prep?.let { selected(it).size }
+                            val again = when {
+                                count == null -> "Copy files again…"
+                                count == prep.metas.size -> "Copy all ${Fmt.num(count)} files again…"
+                                else -> "Copy selected ${Fmt.num(count)} files again…"
+                            }
+                            item(again, ready && count != 0) { confirmForce = true }
                             item("Re-read card", ready) { rereadCard() }
                             item("Damage check accuracy test…") { Session.damageCheck = true }
                         }
@@ -1018,7 +1026,7 @@ class MainActivity : ComponentActivity() {
             r.outcome == Outcome.CARD_PROBLEM -> listOf("Refresh" to { refresh(manual = true) }, done)
             r.test != null || isSuccess(r) -> listOf(done)
             // Úplný backup log nebere v úvahu, takže zopakování znamená všechno znovu.
-            r.force -> listOf("Save all again" to again, done)
+            r.force -> listOf("Copy again" to again, done)
             r.outcome == Outcome.STOPPED || r.outcome == Outcome.TIMEOUT -> listOf("Save the rest" to again, done)
             r.outcome == Outcome.NO_SPACE -> listOf("Try again" to again, done)
             else -> listOf("Retry" to again, done)
@@ -1117,14 +1125,16 @@ class MainActivity : ComponentActivity() {
         val total = sel.sumOf { it.key.size }
         AlertDialog(
             onDismissRequest = { confirmForce = false },
-            title = { Text("Save all files again?") },
+            title = {
+                Text(if (sel.size == prep.metas.size) "Copy all ${Fmt.num(sel.size)} files again?" else "Copy ${Fmt.num(sel.size)} selected files again?")
+            },
             text = {
                 Text(
-                    "All ${Fmt.num(sel.size)} files in the selected range (${Bytes.format(total)}) will be copied again into a new " +
-                        "batch folder, even if they were saved before. Nothing is overwritten and nothing changes on the card."
+                    (if (sel.size == prep.metas.size) "Every file on the card" else "Only the files from the selected days, ${Fmt.num(sel.size)} of ${Fmt.num(prep.metas.size)},") +
+                        " (${Bytes.format(total)}) will be copied into a new batch folder, even if saved before. Nothing is overwritten and nothing changes on the card."
                 )
             },
-            confirmButton = { TextButton(onClick = { confirmForce = false; onSaveClicked(force = true) }) { Text("Save all") } },
+            confirmButton = { TextButton(onClick = { confirmForce = false; onSaveClicked(force = true) }) { Text("Copy ${Fmt.num(sel.size)} files") } },
             dismissButton = { TextButton(onClick = { confirmForce = false }) { Text("Cancel") } },
         )
     }
@@ -1135,7 +1145,7 @@ class MainActivity : ComponentActivity() {
 
     // ================================================================ logika
 
-    /** Zahodí uložená metadata karty a načte ji od začátku. Log importu zůstává; kopírovat znovu umí Save all again. */
+    /** Zahodí uložená metadata karty a načte ji od začátku. Log importu zůstává; kopírovat znovu umí „Copy … files again". */
     private fun rereadCard() {
         val uuid = prepared?.cardUuid ?: return
         busy = Busy("Re-reading card…")
