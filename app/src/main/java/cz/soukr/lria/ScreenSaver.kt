@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +56,15 @@ object ScreenSaver {
     fun dimmed(now: Long, lastTouch: Long, progress: ImportProgress?): Boolean =
         progress != null && !progress.finished && !needsUser(progress) && now - lastTouch >= IDLE_MS
 
+    /** Druhý řádek na černé obrazovce při kopírování: který soubor a kolik zbývá. */
+    fun details(p: ImportProgress, now: Long = System.currentTimeMillis()): String {
+        val file = "File ${Fmt.num(p.done)} of ${Fmt.num(p.total)}"
+        val elapsed = now - p.copyStartedAt
+        if (p.copyStartedAt == 0L || elapsed < 3_000 || p.bytesDone <= 0) return file
+        val left = (p.bytesTotal - p.bytesDone).coerceAtLeast(0) * elapsed / p.bytesDone / 1000
+        return "$file · ${Fmt.duration(left)} left"
+    }
+
     /** Čeká appka na to, až uživatel něco udělá? */
     fun needsUser(p: ImportProgress): Boolean = p.waiting && p.advice != RecoveryAdvice.RECONNECTING
 
@@ -89,7 +101,7 @@ fun ScreenSaverOverlay(progress: ImportProgress?, enabled: Boolean) {
         DisposableEffect(window) {
             window?.apply {
                 addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                attributes = attributes.apply { screenBrightness = 0.01f }
+                attributes = attributes.apply { screenBrightness = 0.1f }
                 setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
                 setDimAmount(1f)
                 insetsController?.hide(WindowInsets.Type.systemBars())
@@ -107,7 +119,22 @@ fun ScreenSaverOverlay(progress: ImportProgress?, enabled: Boolean) {
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val grey = Color(0xFFBDBDBD)
-                Text(ScreenSaver.status(progress), color = grey, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                // Černé body na OLED nesvítí, takže velký stav skoro nic nestojí a je vidět i na dálku.
+                if (progress.phase == Phase.COPYING && !progress.test && !progress.waiting && progress.bytesTotal > 0) {
+                    val part = progress.bytesDone.toFloat() / progress.bytesTotal
+                    Text("Copying", color = grey, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        "${(part * 100).toInt()}%", color = grey,
+                        style = MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum"),
+                    )
+                    LinearProgressIndicator(
+                        progress = { part }, color = grey, trackColor = Color(0xFF303030), drawStopIndicator = {},
+                        modifier = Modifier.fillMaxWidth().height(8.dp),
+                    )
+                    Text(ScreenSaver.details(progress), color = grey, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                } else {
+                    Text(ScreenSaver.status(progress), color = grey, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                }
                 Text("Do not lock the phone. Tap to show the app.", color = grey, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
             }
         }
