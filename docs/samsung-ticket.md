@@ -1,7 +1,7 @@
 # Samsung support ticket (draft): USB 3 link on Galaxy S26 Ultra resets intermittently, USB storage volume stays mounted but unreadable
 
 ## Summary
-A USB 3 SD card reader (Lexar RW470) plugged **directly** into the S26 Ultra USB-C port is **intermittently** reset by the kernel.
+A USB 3 SD card reader (Lexar RW470) connected to the S26 Ultra USB-C port with only its original cable (no hub or adapter) is **intermittently** reset by the kernel.
 All link resets so far happened with the phone on **battery**, 33 s – 41 min after plugging in
 (8 of 8 attempts on 21–22 December, all with only light periodic reads). Battery power alone does not explain it: on 24 December
 the same setup copied 535 GB on battery for 3 h 17 min without a single error, down to an empty battery. Under continuous load on battery the reads
@@ -16,7 +16,7 @@ No error was seen with the same reader and card on a MacBook or on a Galaxy Tab 
 - Battery 47–100 % (Lexar failures), temperature 22–33 °C, thermal state normal; power saving off on 21–22 December, on during the 23 December tests
 
 ## Accessories
-- Lexar RW470 USB 3 card reader (VID:PID 21c4:0253, mass storage, bMaxPower 112 = declares up to 896 mA on a SuperSpeed link), plugged directly into the phone: **no adapter, no extra cable, no hub**
+- Lexar RW470 USB 3 card reader (VID:PID 21c4:0253, mass storage, bMaxPower 112 = declares up to 896 mA on a SuperSpeed link), connected with its original USB-C cable (about 10 cm): **no adapter, no hub, nothing else in between**, the same way on the phone and on the tablets
 - Camera SD card, exFAT, about 380 GB of data (the test app only reads it, never writes)
 - Controls: same reader + card on a MacBook (348 GB read, no error) and on a Galaxy Tab S10 (no error); both are limited tests, not repeated over many plug-ins or on comparable battery conditions. A Sony A7C II camera in USB mass-storage mode also works on the S26 (73 MB/s) without a drop.
 
@@ -157,6 +157,16 @@ Same Lexar reader and card on USB 3, tablet on battery (99 to 91 %), power savin
 8 rounds, 3 219 files, 205 GB, **0 failed, 0 differences, 0 wrong reads**. Then the reader was unplugged and plugged in again
 for another 30 min run (1 494 files, 95 GB), also without any error. Two plug-ins are still few for a fault that often appears
 shortly after plugging in.
+
+## Longer control on the same tablet, on battery (27–28 December)
+SM-X920 again, same Lexar reader with the same original cable, USB 3, tablet on battery, power saving off (card volume 5B2E-A632).
+Continuous read test (every file read twice from the card and compared, nothing written to the device) for 240 min, battery from
+about 90 % to 53 %: 11 793 files, 739.7 GB, **0 failed, 0 differences, 0 wrong reads**, about 106 MB/s. The reader then stayed readable
+with a small probe read every 5 min until at least 02:17 (battery 35 %), 10 h 22 min after it was plugged in.
+The app's total for this tablet: 12 h 17 min monitored on battery, 0 failures; it also recorded 2 removals of the reader or card
+(not counted as failures, cause not confirmed).
+
+For comparison, the S26 Ultra with a Lexar RW470 on battery had 20 failures in 6 h 08 min of monitoring (25–26 December).
 
 ## Second reader (USB 2.0, no-name): a different failure mode
 Generic USB 2.0 reader, VID:PID 14cd:1212, declares 100 mA, same card, plugged into the same phone. Unlike the Lexar, the **whole device
