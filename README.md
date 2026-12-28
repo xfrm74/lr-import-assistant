@@ -40,6 +40,18 @@ takže se v Lightroomu **řadí podle času pořízení, nekolidují a vždy je 
 
 Fotky se ukládají do `Pictures/lria-inbox/YYYYMMDD-HHMMSS/`. Je to **vstupní schránka (inbox)**: každé klepnutí na „Save" vytvoří jednu novou složku („dávku") a z ní si fotky vezmete do Lightroomu (import s kopií nebo přesunem, případně se synchronizací do počítače). Aplikace **s Lightroomem sama nemluví** a nic v něm nemění. Jen připravuje soubory.
 
+### Cesta fotek do archivu
+
+```
+SD karta → LRIA (Pictures/lria-inbox) → Lightroom v mobilu (ruční přidání)
+        → Lightroom cloud → Lightroom Classic (stáhne originály) → archiv na disku → zálohy
+```
+
+- LRIA je první krok: bezpečně přečte kartu a soubory pojmenuje. Do archivu je dopraví Lightroom.
+- Fotky z foťáku v telefonu jdou do Lightroomu rovnou, ne přes **Import from phone** (ten je přejmenuje).
+- [Záloha na Raspberry Pi](#záloha-na-raspberry-pi-syncthing) přes Syncthing **není součástí této cesty**; je to volitelná druhá kopie, například na cestách.
+- Kartu a `lria-inbox` mazat, až když jsou fotky v archivu i v záloze. Cloud se za zálohu nepovažuje.
+
 ## 2. Co aplikace dělá a co ne
 
 ### Dělá

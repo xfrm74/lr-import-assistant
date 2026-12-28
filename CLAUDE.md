@@ -47,5 +47,8 @@ Menu → „Diagnostics & tools" → „Test import…": čte kartu dokola, do i
   4. Kontrola karty mimo telefon: `tools/card-read-test.py` na Macu (jen čtení).
   Když selhání přijde jen u `pwr=batt`, jde o napájení USB portu telefonu (řešení: napájený hub). Když i na nabíječce, hypotéza padá a hledá se dál (kabel, čtečka, jádro).
 
+## Cesta fotek do archivu (rozhodnuto 28. 12. 2026)
+SD karta → LRIA → Lightroom v mobilu (ručně) → cloud → Lightroom Classic → archiv → zálohy. Archiv je samostatný projekt (`foto-archiv`). Záloha přes Syncthing do této cesty nepatří, je volitelná; funkci kvůli tomu neodstraňovat bez dotazu. Popis v `README.md`, oddíl „Cesta fotek do archivu“.
+
 ## Zálohování na Raspberry Pi
 Transport řeší Syncthing (telefon Send Only `Pictures/lria-inbox`, Pi Receive Only). Appka nemá internet a jen zapisuje výběr dávek do `.stignore` (menu „Back up to Raspberry Pi…"). Přístupové údaje k Pi do repa nepatří.
